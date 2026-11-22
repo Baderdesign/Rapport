@@ -309,6 +309,13 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .f-time .tw[hidden], .tw-add[hidden] { display: none; }
 .f-time .tw-del { flex: 0 0 42px; width: 42px; height: 42px; align-self: flex-end; font-size: 1.4rem; line-height: 1; padding: 0; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; }
 .f-time .tw-add { flex: 0 0 100%; height: auto; min-height: 34px; font-size: .85rem; }
+.f-time .nacht { flex: 0 0 100%; display: flex; align-items: center; gap: 10px; font-size: .85rem; font-weight: 600; cursor: pointer; min-height: 32px; }
+.f-time .nacht .nsw { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.f-time .nacht .nswt { flex: 0 0 40px; width: 40px; height: 24px; border-radius: 12px; background: #b9bcc6; position: relative; transition: background .15s; }
+.f-time .nacht .nswt::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s, background .15s; }
+.f-time .nacht .nsw:checked + .nswt { background: #2c2166; }
+.f-time .nacht .nsw:checked + .nswt::after { left: 19px; background: #f0cf6a; }
+.f-time .nacht .nsw:focus-visible + .nswt { outline: 2px solid #c9a13a; outline-offset: 2px; }
 .f-pause { grid-column: span 2; order: 4; }
 .f-hin { order: 5; } .f-zur { order: 6; } .f-abs { order: 7; }
 .f-hin, .f-zur, .f-abs { grid-column: span 2; }
@@ -704,7 +711,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     else return null;
     return (h < 24 && m < 60) ? h * 60 + m : null;
   }
-  function fmtT(min) { return Math.floor(min / 60) + "." + pad(min % 60); }
+  function fmtT(min) { if (min >= 1440) min -= 1440; return Math.floor(min / 60) + "." + pad(min % 60); }
   function num(s) { var v = parseFloat(String(s == null ? "" : s).replace(",", ".")); return isFinite(v) && v > 0 ? v : 0; }
   function hm(min) { min = Math.round(min); return Math.floor(min / 60) + "." + pad(min % 60); }
   function hdn(min) { return Math.round(Math.round(min) / 60 * 100) / 100; }
@@ -715,7 +722,8 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     var out = [];
     ["", "2", "3"].forEach(function (k) {
       var v = e["von" + k], bs = e["bis" + k]; if (!v && !bs) return;
-      var a = tmin(v), b = tmin(bs), bad = !!((v && a === null) || (bs && b === null) || (a !== null && b !== null && b <= a));
+      var a = tmin(v), b = tmin(bs); if (e.nacht && a !== null && b !== null && b < a) b += 1440; /* Nachtschicht: «bis» liegt am nächsten Tag */
+      var bad = !!((v && a === null) || (bs && b === null) || (a !== null && b !== null && b <= a));
       out.push({ a: a, b: b, bad: bad, ok: a !== null && b !== null && b > a });
     });
     return out;
@@ -728,7 +736,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     for (var i = 0; i + 1 < pts.length; i++) {
       var p = pts[i], q = pts[i + 1], best = -1, bl = 1e9;
       R.forEach(function (l, k) { l.forEach(function (x) { if (x.a <= p && x.b >= q && (x.b - x.a) < bl) { bl = x.b - x.a; best = k; } }); });
-      if (best >= 0) { out[best].gross += q - p; out[best].night += ovl(p, q, 0, 360) + ovl(p, q, 1200, 1440); out[best].n1 = (out[best].n1 || 0) + ovl(p, q, 0, 360); out[best].n2 = (out[best].n2 || 0) + ovl(p, q, 1200, 1440); }
+      if (best >= 0) { out[best].gross += q - p; out[best].night += ovl(p, q, 0, 360) + ovl(p, q, 1200, 1440) + ovl(p, q, 1440, 1800) + ovl(p, q, 2640, 2880); out[best].n1 = (out[best].n1 || 0) + ovl(p, q, 0, 360) + ovl(p, q, 1440, 1800); out[best].n2 = (out[best].n2 || 0) + ovl(p, q, 1200, 1440) + ovl(p, q, 2640, 2880); }
     }
     return out;
   }
@@ -755,7 +763,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     days.forEach(function (d) { var s = dayStats(d); Object.keys(t).forEach(function (k) { t[k] += s[k]; }); });
     return t;
   }
-  function blank() { return { nr: "", obj: "", obj2: "", von: "", bis: "", von2: "", bis2: "", von3: "", bis3: "", pause: "", hin: "", zur: "", abs: "" }; }
+  function blank() { return { nr: "", obj: "", obj2: "", von: "", bis: "", von2: "", bis2: "", von3: "", bis3: "", pause: "", hin: "", zur: "", abs: "", nacht: "" }; }
   function emptyWeek() { return DAYS.map(function () { return [blank()]; }); }
   function isEmptyEntry(e) { return !(e.nr || e.obj || e.von || e.bis || e.pause || e.hin || e.zur || e.abs); }
 
@@ -1209,7 +1217,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
       '<div class="f f-obj"><span>Baustelle / Objekt' + ' <button type="button" class="o2add" data-o2="1" aria-label="Zweite Zeile hinzufügen"' + (e.obj2 ? ' hidden' : '') + '>+</button><button type="button" class="o2add o2del" data-o2x="1" aria-label="Zweite Zeile entfernen"' + (e.obj2 ? '' : ' hidden') + '>×</button></span>' +
         '<input type="text" id="' + p + 'obj" data-k="obj" autocomplete="off" placeholder="Baustelle suchen" value="' + esc(e.obj) + '">' +
         '<input type="text" id="' + p + 'obj2" data-k="obj2" autocomplete="off" aria-label="Baustelle, zweite Zeile" placeholder="2. Zeile"' + (e.obj2 ? '' : ' hidden') + ' value="' + esc(e.obj2) + '"></div>' +
-      '<div class="f f-time">' + fieldInput(p + "von", "", "Arbeitszeit von", 'type="text" inputmode="decimal" data-k="von" autocomplete="off" placeholder="6.25"', e.von) + fieldInput(p + "bis", "", "bis", 'type="text" inputmode="decimal" data-k="bis" autocomplete="off" placeholder="16.14"', e.bis) + '<div class="f f-hrs"><span>Stunden</span><div class="calc" data-c="gross"></div></div>' + twHtml(p, e, "2") + twHtml(p, e, "3") + '<button type="button" class="add tw-add" data-tw-add' + ((e.von3 || e.bis3) ? " hidden" : "") + '>+ Zeitfenster</button></div>' +
+      '<div class="f f-time">' + fieldInput(p + "von", "", "Arbeitszeit von", 'type="text" inputmode="decimal" data-k="von" autocomplete="off" placeholder="6.25"', e.von) + fieldInput(p + "bis", "", "bis", 'type="text" inputmode="decimal" data-k="bis" autocomplete="off" placeholder="16.14"', e.bis) + '<div class="f f-hrs"><span>Stunden</span><div class="calc" data-c="gross"></div></div>' + twHtml(p, e, "2") + twHtml(p, e, "3") + '<button type="button" class="add tw-add" data-tw-add' + ((e.von3 || e.bis3) ? " hidden" : "") + '>+ Zeitfenster</button><label class="nacht"><input type="checkbox" class="nsw" data-k="nacht" aria-label="Nachtschicht (über Mitternacht)"' + (e.nacht ? " checked" : "") + '><span class="nswt"></span>Nachtschicht (über Mitternacht)</label></div>' +
       fieldInput(p + "pause", "f-pause", "Pause in Min.", 'type="text" inputmode="numeric" data-k="pause" autocomplete="off" placeholder="60"', e.pause) +
       '<div class="f f-total"><span>Total ohne Pausen</span><div class="calc" data-c="work"></div></div>' +
       fieldInput(p + "hin", "f-hin", "Reise hin (Min.)", 'type="text" inputmode="numeric" data-k="hin" autocomplete="off"', e.hin) +
@@ -1297,7 +1305,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     var inp = ev.target;
     if (inp.dataset && inp.dataset.ah !== undefined) { state.days[+inp.dataset.ah][0].abs = inp.value; recalc(); persist(); return; }
     var row = inp.closest(".row"); if (!row || !inp.dataset.k) return;
-    state.days[+row.dataset.d][+row.dataset.r][inp.dataset.k] = inp.value;
+    state.days[+row.dataset.d][+row.dataset.r][inp.dataset.k] = inp.type === "checkbox" ? (inp.checked ? "1" : "") : inp.value;
     if (inp.dataset.k === "hin" || inp.dataset.k === "zur") state.days[+row.dataset.d][+row.dataset.r].ta = 0; /* von Hand geändert: die Reise wird nicht mehr automatisch angepasst */
     recalc(); persist();
   });
@@ -1373,7 +1381,9 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     function cell(i, y, h) { doc.setLineWidth(0.15); doc.rect(cx[i], y, cw[i], h); }
     function txt(i, y, s, size, bold, align) {
       doc.setFont("helvetica", bold ? "bold" : "normal"); doc.setFontSize((size || 7) * fk);
-      var str = doc.splitTextToSize(String(s), cw[i] - 1.6)[0] || "";
+      var str = String(s);
+      if (i === 3 && doc.getTextWidth) { var sz = (size || 7) * fk, g = 0; while (g++ < 16 && sz > 4.6 && doc.getTextWidth(str) > cw[i] - 1.6) { sz -= 0.1; doc.setFontSize(sz); } } /* lange Zeiteinträge: Schrift kleiner statt abgeschnitten */
+      str = doc.splitTextToSize(str, cw[i] - 1.6)[0] || "";
       var by = y + rh * 0.7;
       if (align === "r") doc.text(str, cx[i] + cw[i] - 1, by, { align: "right" });
       else if (align === "c") doc.text(str, cx[i] + cw[i] / 2, by, { align: "center" });
