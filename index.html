@@ -770,7 +770,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
   /* ---------- Zustand ---------- */
   var state = { week: key(mondayOf(new Date())), name: "", days: emptyWeek(), sp: {}, sig: { m: null, v: null } };
   var index = {}; /* weekKey -> Gesamtminuten */
-  var dirty = false, saveTimer = null, sb = null, user = null, flushing = Promise.resolve(), syncBusy = false, syncErr = "", cloudOff = "";
+  var pendingRun = null, dirty = false, saveTimer = null, sb = null, user = null, flushing = Promise.resolve(), syncBusy = false, syncErr = "", cloudOff = "";
 
   function serialize() { var o = {}; state.days.forEach(function (d, i) { o["d" + i] = d; }); return o; }
   function deserialize(o) {
@@ -779,7 +779,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     return out;
   }
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { window.__lsFail = true; return false; } }
   function setStatus(msg, cls) { var s = $("status"); s.textContent = msg; s.className = "status" + (cls ? " " + cls : ""); }
 
   /* ---------- Speichern: lokal zuerst, Cloud (Supabase) sobald angemeldet ---------- */
@@ -989,30 +989,36 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
       });
       localKeys().forEach(function (wk) { var l = localWeek(wk), rd = remote[wk]; if (l && (!rd || String(l.updated || "") > String(rd.updated || ""))) qAdd(wk); });
       syncErr = ""; syncBusy = false; fillPicker();
-      if (cur && !dirty) loadWeek(state.week);
+      if (cur && !dirty && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) loadWeek(state.week);
     } catch (e) { syncBusy = false; syncErr = String((e && e.message) || e); }
     pullSites();
     await flush();
   }
 
+  function flushPending() { /* wartende Eingabe sofort speichern (Wochenwechsel, App verlassen) */
+    if (!pendingRun) return; clearTimeout(saveTimer); var r = pendingRun; pendingRun = null; try { r(); } catch (e) { }
+  }
   function persist(now) {
     dirty = true;
     clearTimeout(saveTimer);
     var run = function () {
+      pendingRun = null; window.__lsFail = false;
       var wk = state.week, body = { days: serialize(), sp: state.sp || {}, sig: sigNorm(state.sig), name: state.name, sent: state.sent || "", updated: new Date().toISOString() };
-      lsSet(WK + wk, JSON.stringify(body)); lsSet("wr2:name", state.name);
+      lsSet(WK + wk, JSON.stringify(body)); lsSet("wr2:name", state.name); dirty = false;
       index[wk] = totals(state.days).tot; fillPicker();
+      if (window.__lsFail) setStatus("Achtung: Auf diesem Gerät ist kein Speicherplatz mehr frei, die Woche konnte nicht gespeichert werden. Bitte das PDF sichern.", "bad"); else
       setStatus("Gespeichert um " + nowHM() + (user ? (navigator.onLine ? "" : " · offline, wird später synchronisiert") : " · nur auf diesem Gerät"), "ok");
       if (user) { qAdd(wk); return flush(); }
       setSync(); return Promise.resolve();
     };
     if (now) return run();
     setStatus("Speichert …");
-    saveTimer = setTimeout(run, 500);
+    pendingRun = run; saveTimer = setTimeout(run, 500);
     return Promise.resolve();
   }
 
   function loadWeek(wk) {
+    flushPending();
     state.week = wk; dirty = false;
     var o = localWeek(wk);
     state.days = deserialize(o && o.days); state.sp = (o && o.sp && typeof o.sp === "object") ? o.sp : {}; state.sent = (o && o.sent) || ""; state.sig = sigNorm(o && o.sig);
@@ -1056,7 +1062,10 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     setSync();
   }
   function gateOn() { return !cloudOff && !user && lsGet(LI) !== "1"; } /* beim ersten Start ist die Anmeldung Pflicht; danach bleibt die App auch ohne Netz benutzbar */
-  function wipeLocal() { localKeys().forEach(function (k) { try { localStorage.removeItem(WK + k); } catch (e) { } }); try { localStorage.removeItem(SK); localStorage.removeItem(SH); localStorage.removeItem(MB); } catch (e) { } renderSitesInfo(); qSet([]); index = {}; loadWeek(state.week); fillPicker(); }
+  function wipeAll() { /* Kontowechsel auf demselben Gerät: alle Daten des Vorgängers entfernen (Einstellungen zu Rechtshinweis, Anmeldung und Darstellung bleiben) */
+    try { var ks = [], i, k; for (i = 0; i < localStorage.length; i++) { k = localStorage.key(i); if (k && k.indexOf("wr2:") === 0 && ["wr2:legal", "wr2:owner", "wr2:li"].indexOf(k) < 0) ks.push(k); } ks.forEach(function (x) { localStorage.removeItem(x); }); } catch (e) { }
+  }
+  function wipeLocal() { clearTimeout(saveTimer); pendingRun = null; wipeAll(); localKeys().forEach(function (k) { try { localStorage.removeItem(WK + k); } catch (e) { } }); try { localStorage.removeItem(SK); localStorage.removeItem(SH); localStorage.removeItem(MB); } catch (e) { } renderSitesInfo(); qSet([]); index = {}; loadWeek(state.week); fillPicker(); }
   function onSession(u) {
     var nid = u ? u.id : null, oid = user ? user.id : null;
     user = u || null; if (user) lsSet(LI, "1");
@@ -1200,7 +1209,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     } catch (e) { authMsg(authError(e && e.message), "bad"); }
   });
   $("syncNow").addEventListener("click", function () { authMsg("Abgleich läuft …"); pullAll().then(function () { authMsg(syncErr ? "Sync-Fehler: " + syncErr : "Abgeglichen um " + nowHM(), syncErr ? "bad" : "ok"); }); });
-  $("doLogout").addEventListener("click", async function () { lsSet(LI, "0"); try { await rcClear(); } catch (e) { } try { await sb.auth.signOut(); } catch (e) { } onSession(null); try { spBuild(); } catch (e) { } authMsg("Abgemeldet. Die Daten bleiben auf diesem Gerät."); });
+  $("doLogout").addEventListener("click", async function () { try { flushPending(); if (navigator.onLine && sb && user) await Promise.race([flush(), new Promise(function (r) { setTimeout(r, 4000); })]); } catch (e) { } lsSet(LI, "0"); try { await rcClear(); } catch (e) { } try { await sb.auth.signOut(); } catch (e) { } onSession(null); try { spBuild(); } catch (e) { } authMsg("Abgemeldet. Die Daten bleiben auf diesem Gerät."); });
 
   /* ---------- Darstellung ---------- */
   function esc(v) { return String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;"); }
@@ -1571,13 +1580,16 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
   });
   function pdfGo() {
     var btn = $("pdf"); btn.disabled = true;
-    var saved = persist(true).catch(function () { }); /* nicht abwarten: Teilen muss direkt auf das Tippen folgen */
+    var saved; try { saved = persist(true).catch(function () { }); } catch (e) { saved = Promise.resolve(); } /* nicht abwarten: Teilen muss direkt auf das Tippen folgen */
     if (!spReady()) { setStatus("Die Belegfotos werden noch geladen. Bitte kurz warten und nochmals tippen.", "warn"); btn.disabled = false; spPrefetch(); return; }
-    var doc = null; try { doc = buildPdf(); if (doc) spBelegePdf(doc, state); } catch (e) { }
+    var doc = null, belegErr = false; try { doc = buildPdf(); } catch (e) { }
+    if (doc) { try { spBelegePdf(doc, state); } catch (e) { belegErr = true; } }
+    if (belegErr) { saved.then(function () { setStatus("Die Belegfotos konnten nicht ins PDF eingefügt werden, das PDF wurde deshalb nicht erstellt. Bitte nochmals tippen. Die Woche ist gespeichert.", "bad"); btn.disabled = false; }); return; }
     if (!doc) { saved.then(function () { setStatus("Das PDF konnte nicht erstellt werden. Seite neu laden und nochmals versuchen. Die Woche ist gespeichert.", "bad"); btn.disabled = false; }); return; }
     var iso = isoWeek(fromKey(state.week)), nm = (state.name || "").trim().replace(/[^\wäöüÄÖÜéèàÉ\- ]+/g, "").replace(/\s+/g, "_");
     var nw = new Date(), fn = "Wochenrapport_" + iso.y + "-KW" + pad(iso.w) + (nm ? "_" + nm : "") + "_" + key(nw) + "_" + pad(nw.getHours()) + pad(nw.getMinutes()) + ".pdf"; /* eigener Name pro Erstellung: Mail-Apps hängen sonst eine ältere Datei mit gleichem Namen an */
-    deliver(doc.output("blob"), doc, fn, saved, state.week).catch(function (e) {
+    var blob0 = null; try { blob0 = doc.output("blob"); } catch (e) { saved.then(function () { setStatus("Das PDF konnte nicht erstellt werden. Die Woche ist gespeichert.", "bad"); btn.disabled = false; }); return; }
+    deliver(blob0, doc, fn, saved, state.week).catch(function (e) {
       setStatus("Das PDF konnte nicht abgelegt werden. Die Woche ist trotzdem gespeichert.", "bad");
     }).then(function () { btn.disabled = false; });
   }
@@ -4593,14 +4605,15 @@ function openReport(pre) {
     var yy = D.y, z = new window.JSZip(), fehler = [], crit = 0, firma = (memberGet() || {}).firma || "";
     var von = yy + "-01-01", bis = yy + "-12-31";
     function bad(t, c) { fehler.push(t); if (c) crit++; }
+    function lerr(e) { return !!e && !/schema cache|could not find|does not exist/i.test(String(e.message || "")); }
     var J = { app: "wochenrapport", archiv: yy, erstellt: new Date().toISOString(), firma: firma, mitarbeiter: D.members, wochen: D.rows, konten: D.kx };
     say("Baustellen und Rapporte werden gelesen …");
     var sites = []; try { var sr = await sb.from("sites").select("nr,name,name2,hin,zur,farben"); if (sr.error) sr = await sb.from("sites").select("nr,name,name2,hin,zur"); if (sr.error) throw sr.error; sites = sr.data || []; } catch (e) { bad("Baustellenliste nicht gelesen", 1); }
     J.baustellen = sites;
     try { var rr = await sb.rpc("firma_reports", { p_von: von, p_bis: bis }); if (rr.error) throw rr.error; J.baustellenrapporte = rr.data || []; } catch (e) { bad("Baustellenrapporte nicht gelesen", 1); }
     try { var sp = await sb.rpc("firma_spesen"); if (!sp.error) J.spesen_einstellung = sp.data; } catch (e) { }
-    try { var kl = await sb.rpc("kalk_list"); if (!kl.error) J.kalkulator = kl.data; } catch (e) { }
-    try { var al = await sb.rpc("ausmass_list"); if (!al.error) J.ausmass = al.data; } catch (e) { }
+    try { var kl = await sb.rpc("kalk_list"); if (!kl.error) J.kalkulator = kl.data; else if (lerr(kl.error)) bad("Kalkulationen nicht gelesen", 1); } catch (e) { bad("Kalkulationen nicht gelesen", 1); }
+    try { var al = await sb.rpc("ausmass_list"); if (!al.error) J.ausmass = al.data; else if (lerr(al.error)) bad("Ausmass nicht gelesen", 1); } catch (e) { bad("Ausmass nicht gelesen", 1); }
     J.regie = []; J.stundenvorgaben = {}; var nrs = sites.map(function (x) { return String(x.nr); });
     var fileN = 0;
     for (var i = 0; i < nrs.length; i++) {
@@ -4608,15 +4621,15 @@ function openReport(pre) {
       say("Baustelle " + (i + 1) + " von " + nrs.length + ": " + nr + " …");
       try { var rg = await sb.rpc("regie_list", { p_site: nr }); if (rg.error) throw rg.error; (rg.data || []).forEach(function (x) { J.regie.push({ site_nr: nr, nr: x.nr, data: x.data, updated: x.updated, autor: x.autor }); }); } catch (e) { bad("Regie " + nr + " nicht gelesen", 1); }
       try { var so = await sb.rpc("soll_get", { p_site: nr }); if (!so.error && so.data && so.data[0]) J.stundenvorgaben[nr] = so.data[0]; } catch (e) { }
-      try { var dl = await sb.rpc("dateien_list", { p_site: nr });
+      try { var dl = await sb.rpc("dateien_list", { p_site: nr }); if (dl.error && lerr(dl.error)) bad("Dateiliste " + nr + " nicht gelesen", 1);
         if (!dl.error && Array.isArray(dl.data)) for (var q = 0; q < dl.data.length; q++) { var f = dl.data[q];
-          try { var g = await sb.rpc("datei_get", { p_id: f.id }); var gd = Array.isArray(g.data) ? g.data[0] : g.data; if (g.error || !gd) throw 0; var nm = abName(gd.name || f.name || ("Datei" + f.id)); z.file("Dateien/" + sn + "/" + abName(f.ordner || "") + "/" + nm + abExt(gd.mime, nm), abB64(gd.data), { base64: true }); fileN++; } catch (e) { bad("Datei " + (f.name || f.id) + " (" + nr + ") nicht gelesen"); } } } catch (e) { bad("Dateien " + nr + " nicht gelesen"); }
+          try { var g = await sb.rpc("datei_get", { p_id: f.id }); var gd = Array.isArray(g.data) ? g.data[0] : g.data; if (g.error || !gd) throw 0; var nm = abName(gd.name || f.name || ("Datei" + f.id)); z.file("Dateien/" + sn + "/" + abName(f.ordner || "") + "/" + nm + abExt(gd.mime, nm), abB64(gd.data), { base64: true }); fileN++; } catch (e) { bad("Datei " + (f.name || f.id) + " (" + nr + ") nicht gelesen", 1); } } } catch (e) { bad("Dateien " + nr + " nicht gelesen"); }
       try { var ofr = await offRpc("offerte_get", { p_site: nr }); var od = ofr && !ofr.er && (Array.isArray(ofr.data) ? ofr.data[0] : ofr.data);
         if (od && Array.isArray(od.o_seiten)) od.o_seiten.forEach(function (pg, k) { z.file("Offerten/" + sn + "/Offerte_Seite" + (k + 1) + ".jpg", abB64(pg), { base64: true }); fileN++; }); } catch (e) { bad("Offerte " + nr + " nicht gelesen"); }
       for (var kk = 0; kk < 2; kk++) { var kd = ["rapport", "regie"][kk];
-        try { var fl = await sb.rpc("foto_list_site", { p_kind: kd, p_site: nr });
+        try { var fl = await sb.rpc("foto_list_site", { p_kind: kd, p_site: nr }); if (fl.error && lerr(fl.error)) bad("Fotoliste " + nr + " nicht gelesen", 1);
           if (!fl.error && Array.isArray(fl.data)) for (var u = 0; u < fl.data.length; u++) { var x = fl.data[u];
-            try { var gf = await sb.rpc("foto_get", { p_id: x.id }); var fd = Array.isArray(gf.data) ? gf.data[0] : gf.data; if (gf.error || !fd) throw 0; var pr = String(x.ref || "").split("|"); z.file("Fotos/" + sn + "/" + kd + "/" + abName((pr[2] || "") + "_" + x.id) + ".jpg", abB64(fd.data), { base64: true }); fileN++; } catch (e) { bad("Foto " + x.id + " (" + nr + ") nicht gelesen"); } } } catch (e) { } }
+            try { var gf = await sb.rpc("foto_get", { p_id: x.id }); var fd = Array.isArray(gf.data) ? gf.data[0] : gf.data; if (gf.error || !fd) throw 0; var pr = String(x.ref || "").split("|"); z.file("Fotos/" + sn + "/" + kd + "/" + abName((pr[2] || "") + "_" + x.id) + ".jpg", abB64(fd.data), { base64: true }); fileN++; } catch (e) { bad("Foto " + x.id + " (" + nr + ") nicht gelesen", 1); } } } catch (e) { bad("Fotoliste " + nr + " nicht gelesen", 1); } }
     }
     say("Excel wird erstellt …");
     try { await expLoad(AB_JSZIP, function () { return window.JSZip; }); var X = await expCollect(D.rows, von, bis, "*", true, true); var xb = await expXlsx(X); z.file("Auswertung_" + yy + ".xlsx", xb); } catch (e) { bad("Excel nicht erstellt: " + ((e && e.message) || e), 1); }
@@ -4648,11 +4661,12 @@ function openReport(pre) {
     var yi = el("input", { type: "number", inputmode: "numeric", min: "2020", max: "2100", value: String(yy0), "aria-label": "Jahr, das abgeschlossen wird" });
     var b1 = el("button", { type: "button", "class": "btn primary", text: "1. Archiv erstellen und sichern" }), b2 = el("button", { type: "button", "class": "btn", text: "2. Übertrag prüfen" });
     var cf = el("input", { type: "text", autocomplete: "off", autocapitalize: "characters", placeholder: "ABSCHLIESSEN", "aria-label": "Zur Bestätigung ABSCHLIESSEN schreiben" }), b3 = el("button", { type: "button", "class": "btn primary", text: "3. Jahr abschliessen" }), cl = el("button", { type: "button", "class": "btn", text: "Schliessen" });
-    var msg = el("div", { "class": "status", role: "status" }), tab = el("div", {}), D = null, arch = false;
+    var msg = el("div", { "class": "status", role: "status" }), tab = el("div", {}), D = null, arch = false, archY = 0, archSig = "";
     b3.disabled = true;
+    function abSig(d) { var t = JSON.stringify((d && d.rows) || []), h = 0, i; for (i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return t.length + ":" + h; }
     function say(t, c) { msg.textContent = t; msg.className = "status" + (c ? " " + c : ""); }
     function upd() { b3.disabled = !(arch && D && cf.value.trim().toUpperCase() === "ABSCHLIESSEN"); }
-    cf.addEventListener("input", upd);
+    cf.addEventListener("input", upd); yi.addEventListener("input", function () { arch = false; upd(); });
     function yr() { var v = parseInt(yi.value, 10); return v >= 2020 && v <= 2100 ? v : 0; }
     function guard() { if (isDemo()) { say(DEMO_MSG, "bad"); return false; } if (!sb || !user || !navigator.onLine) { say("Dafür brauchst du Internet und die Anmeldung.", "bad"); return false; } if (!yr()) { say("Bitte ein gültiges Jahr eingeben.", "bad"); return false; } return true; }
     async function load() { try { await flush(); } catch (e) { } D = await abData(yr()); return D; }
@@ -4669,22 +4683,24 @@ function openReport(pre) {
         say("Daten werden geladen …"); await load();
         var R = await abZip(D, function (t) { say(t); });
         var fn = "Archiv_" + D.y + "_Wochenrapport.zip", file = null; try { file = new File([R.blob], fn, { type: "application/zip" }); } catch (e) { }
+        var archOk = !R.crit, shared = true;
         if (R.crit) { say("Das Archiv ist unvollständig (" + R.fehler.slice(0, 3).join("; ") + "). Bitte nochmals versuchen, bevor du abschliesst.", "bad"); }
-        else {
-          arch = true;
-          say("Archiv fertig (" + Math.round(R.blob.size / 1024 / 1024 * 10) / 10 + " MB, " + R.files + " Dateien)" + (R.fehler.length ? ". Hinweis: " + R.fehler.length + " Datei(en) konnten nicht gelesen werden, siehe LIESMICH.txt im Archiv." : ".") + " Bitte jetzt am PC ablegen und kontrollieren.", "ok");
-        }
-        if (isMobile() && file && navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) { try { await navigator.share({ files: [file], title: fn }); } catch (e) { if (!e || e.name !== "AbortError") abFallback(R.blob, fn, file); } }
+        if (isMobile() && file && navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) { try { await navigator.share({ files: [file], title: fn }); } catch (e) { if (e && e.name === "AbortError") shared = false; else abFallback(R.blob, fn, file); } }
         else abFallback(R.blob, fn, file);
+        if (archOk && shared) {
+          arch = true; archY = D.y; archSig = abSig(D);
+          say("Archiv fertig (" + Math.round(R.blob.size / 1024 / 1024 * 10) / 10 + " MB, " + R.files + " Dateien)" + (R.fehler.length ? ". Hinweis: " + R.fehler.length + " Datei(en) konnten nicht gelesen werden, siehe LIESMICH.txt im Archiv." : ".") + " Bitte jetzt am PC ablegen und kontrollieren.", "ok");
+        } else if (archOk) { say("Das Teilen wurde abgebrochen, das Archiv ist nicht gesichert. Bitte nochmals «1. Archiv erstellen» tippen und die Datei speichern.", "bad"); }
         showCarry();
       } catch (e) { say("Das Archiv konnte nicht erstellt werden: " + ((e && e.message) || e), "bad"); } finally { b1.disabled = false; upd(); }
     });
-    b2.addEventListener("click", async function () { if (!guard()) return; b2.disabled = true; try { say("Wird berechnet …"); await load(); showCarry(); say(""); } catch (e) { say((e && e.message) || String(e), "bad"); } finally { b2.disabled = false; upd(); } });
+    b2.addEventListener("click", async function () { if (!guard()) return; b2.disabled = true; try { say("Wird berechnet …"); await load(); showCarry(); if (arch && (D.y !== archY || abSig(D) !== archSig)) { arch = false; say("Seit dem Archiv haben sich Daten geändert. Bitte das Archiv nochmals erstellen.", "bad"); } else say(""); } catch (e) { say((e && e.message) || String(e), "bad"); } finally { b2.disabled = false; upd(); } });
     b3.addEventListener("click", async function () {
       if (!guard() || !D || !arch) return; if (cf.value.trim().toUpperCase() !== "ABSCHLIESSEN") return;
       if (Date.now() < new Date(D.y + "-12-20T00:00:00").getTime()) { say("Zu früh: Der Jahresabschluss ist erst ab dem 20. Dezember " + D.y + " möglich. Das Archiv kannst du schon jetzt erstellen.", "bad"); return; }
       b3.disabled = true; b1.disabled = true; b2.disabled = true;
       try {
+        await load(); if (D.y !== archY || abSig(D) !== archSig) { arch = false; throw new Error("Seit dem Archiv haben sich Daten geändert. Bitte das Archiv nochmals erstellen. Es wurde nichts gelöscht."); }
         var C = abCarry(D), ny = D.y + 1;
         for (var i = 0; i < C.length; i++) {
           say("Überträge werden gespeichert (" + (i + 1) + " von " + C.length + ") …");
@@ -4782,7 +4798,7 @@ function openReport(pre) {
     sv.addEventListener("click", async function () {
       if (isDemo()) { msg.textContent = DEMO_MSG; msg.className = "status bad"; return; }
       var u = iu.value.trim().replace(",", "."), a = ia.value.trim().replace(",", "."), v = iv.value.trim().replace(",", "."), us = is.value.trim().replace(",", ".");
-      if ((us && !/^[-+]?\d{1,4}([.:]\d{1,2})?$/.test(us)) || (u && !/^[-+]?\d{1,4}([.:]\d{1,2})?$/.test(u)) || (a && !(rate(a) > 0 || a === "0")) || (v && !(rate(v) > 0 || v === "0"))) { msg.textContent = "Bitte nur Zahlen eingeben. Überstunden z. B. 12.30, Ferien in Tagen z. B. 25."; msg.className = "status bad"; return; }
+      if ((us && !/^[-+]?\d{1,4}([.:][0-5]?\d)?$/.test(us)) || (u && !/^[-+]?\d{1,4}([.:][0-5]?\d)?$/.test(u)) || (a && !/^\d{1,3}(\.\d{1,2})?$/.test(a)) || (v && !/^\d{1,3}(\.\d{1,2})?$/.test(v))) { msg.textContent = "Bitte nur Zahlen eingeben. Überstunden z. B. 12.30 (Minuten höchstens 59), Ferien in Tagen z. B. 25."; msg.className = "status bad"; return; }
       try { var r = await sb.rpc("konten_set", { p_email: o.em, p_jahr: y, p_ue: u, p_fa: a, p_fv: v, p_us: us }); if (r.error && /schema cache|could not find|does not exist/i.test(String(r.error.message || ""))) { if (us) { msg.textContent = "In Supabase fehlt noch das Zusatz-SQL «konten_start». Bitte zuerst ausführen."; msg.className = "status bad"; return; } r = await sb.rpc("konten_set", { p_email: o.em, p_jahr: y, p_ue: u, p_fa: a, p_fv: v }); } if (r.error) { msg.textContent = sharedMsg(r.error); msg.className = "status bad"; return; } shut(); toast("Konten gespeichert ✓"); again(); }
       catch (e) { msg.textContent = sharedMsg(e); msg.className = "status bad"; }
     });
@@ -5223,8 +5239,8 @@ function openReport(pre) {
         if (r.error) throw r.error; await oqDel(f.id); f.gone = true;
       }
       for (var i = 0; i < recs.length; i++) {
-        var q = recs[i], r = await sb.rpc(q.rpc, { p_site: q.site, p_nr: q.nr, p_data: q.data });
-        if (r.error) { if (isNetErr(r.error)) return done; continue; }
+        if (OQ.fails && OQ.fails[String(recs[i].id)] >= 5) continue; var q = recs[i], r = await sb.rpc(q.rpc, { p_site: q.site, p_nr: q.nr, p_data: q.data });
+        if (r.error) { if (isNetErr(r.error)) return done; var fk = String(q.id); OQ.fails = OQ.fails || {}; OQ.fails[fk] = (OQ.fails[fk] || 0) + 1; if (OQ.fails[fk] === 5) { try { toast("Ein gespeicherter Eintrag konnte nicht gesendet werden: " + sharedMsg(r.error)); } catch (e) { } } continue; }
         var nr = r.data, nref = q.abn ? "ABN|" + q.site + "|" + nr : q.site + "|" + nr;
         if (q.rpc === "aufgabe_save") {
           if (q.tmp && nr) { var sf = ["v", "e"]; for (var si = 0; si < sf.length; si++) { var oref = "AUF|" + sf[si] + "|n" + q.tmp, nrf = "AUF|" + nr + "|" + sf[si]; try { await sb.rpc("foto_move", { p_kind: "regie", p_old: oref, p_new: nrf }); } catch (e) { } for (var sk2 = 0; sk2 < fotos.length; sk2++) { var sf1 = fotos[sk2]; if (!sf1.gone && sf1.ref === oref) await up(sf1, nrf); } } }
@@ -5544,7 +5560,7 @@ function openReport(pre) {
     sb.rpc("members_list").then(function (r) { if (r.error || !Array.isArray(r.data)) return; mem = r.data.map(function (x) { return String(x.email).toLowerCase(); }); drawMem(); }).catch(function () { });
     sv.addEventListener("click", async function () {
       if (isDemo()) { msg.textContent = DEMO_MSG; msg.className = "status bad"; return; }
-      var n = { m: ms.value, t: spNum(ti.value) || 23, mo: spNum(mi.value) || 275, ein: {} };
+      var n = { m: ms.value, t: (function (v, d) { var q = spNum(v); return String(v).trim() === "" || !isFinite(q) ? d : q; })(ti.value, 23), mo: (function (v, d) { var q = spNum(v); return String(v).trim() === "" || !isFinite(q) ? d : q; })(mi.value, 275), ein: {} };
       Object.keys(eins).forEach(function (e) { if (eins[e].value) n.ein[e] = eins[e].value; });
       msg.textContent = "Einen Moment …"; msg.className = "status";
       try { var r = await sb.rpc("firma_spesen_set", { p_cfg: JSON.stringify(n) }); if (r.error) { msg.textContent = /schema cache|does not exist|could not find/i.test(String(r.error.message)) ? "In Supabase fehlt noch das Zusatz-SQL «Spesen»." : String(r.error.message).slice(0, 160); msg.className = "status bad"; return; } lsSet(SPK, JSON.stringify(n)); spBuild(); closeSpesen(); toast("Spesen-Einstellung gespeichert ✓"); }
@@ -5666,7 +5682,7 @@ function openReport(pre) {
     newB.addEventListener("click", function () { if (D.pos.length && !confirm("Aktuelle Offerte verwerfen und neu beginnen? (Nicht gespeicherte Angaben und die Fotos gehen verloren.)")) return; var of0 = D.fid; D = fresh(); sv(); if (of0 && !lst().some(function (y) { return y.d && y.d.fid === of0; })) fotoPurge("offerte", of0); draw(); drawTot(); msg.textContent = ""; });
     lstB.addEventListener("click", function () {
       var l = lst(), box = el("div", { "class": "fc" }); if (!l.length) box.appendChild(el("div", { "class": "status", text: "Noch keine gespeicherten Offerten." }));
-      l.forEach(function (x, i) { var n = el("button", { type: "button", "class": "btn", text: (x.d.nr || "") + " · " + (String(x.d.kunde || "").split("\n")[0] || "ohne Kunde") }); n.addEventListener("click", function () { D = x.d; sv(); wrap.removeChild(box); draw(); drawTot(); }); var rm = el("button", { type: "button", "class": "btn", text: "Löschen", style: "color:var(--bad)" }); rm.addEventListener("click", function () { if (!confirm("Offerte löschen? Die zugehörigen Fotos werden auch gelöscht.")) return; var fid = x.d.fid; l.splice(i, 1); lsSet(LK, JSON.stringify(l)); n.remove(); rm.remove(); if (fid) { fotoPurge("offerte", fid); if (D.fid === fid) { D.fid = fotoRid(); sv(); draw(); drawTot(); } } }); box.appendChild(n); box.appendChild(rm); });
+      l.forEach(function (x, i) { var n = el("button", { type: "button", "class": "btn", text: (x.d.nr || "") + " · " + (String(x.d.kunde || "").split("\n")[0] || "ohne Kunde") }); n.addEventListener("click", function () { D = x.d; sv(); wrap.removeChild(box); draw(); drawTot(); }); var rm = el("button", { type: "button", "class": "btn", text: "Löschen", style: "color:var(--bad)" }); rm.addEventListener("click", function () { if (!confirm("Offerte löschen? Die zugehörigen Fotos werden auch gelöscht.")) return; var fid = x.d.fid, ix = l.indexOf(x); if (ix >= 0) l.splice(ix, 1); lsSet(LK, JSON.stringify(l)); n.remove(); rm.remove(); if (fid) { fotoPurge("offerte", fid); if (D.fid === fid) { D.fid = fotoRid(); sv(); draw(); drawTot(); } } }); box.appendChild(n); box.appendChild(rm); });
       var old = wrap.querySelector(".of-list"); if (old) old.remove(); box.className += " of-list"; wrap.insertBefore(box, wrap.firstChild);
     });
     cl.addEventListener("click", closeOF);
@@ -6699,6 +6715,8 @@ function openReport(pre) {
     if (dirty) persist(true);
     loadWeek(k); setStatus("Neue Woche: " + dmy(fromKey(k)) + ".", "ok");
   }
+  document.addEventListener("visibilitychange", function () { if (document.hidden) flushPending(); });
+  window.addEventListener("pagehide", flushPending);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) { checkNewWeek(); if (user) pullAll(); setTimeout(dienstagCheck, 1500); setTimeout(feierCheck, 2500); } });
   window.addEventListener("pageshow", checkNewWeek); window.addEventListener("focus", checkNewWeek);
   setInterval(checkNewWeek, 60000);
