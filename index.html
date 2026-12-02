@@ -1033,6 +1033,21 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
   /* ---------- Konto (Anmelden / Registrieren) ---------- */
   var LEGAL_VER = "2026-10-31";
   function legalOk() { return lsGet("wr2:legal") === LEGAL_VER; }
+  /* Einmaliger Hinweis, wenn der Reisezeitabzug sinkt (ab 1.4.2027 20 Min., ab 1.4.2028 15 Min.). Pro Gerät einmal je Stufe. */
+  function taraHinweis() {
+    var lv = taraFor(key(new Date())); if (lv >= 25 || $("taraHint") || $("legalGate")) return;
+    if (lsGet("wr2:taraHinweis") === String(lv)) return;
+    var vor = lv === 20 ? 25 : 20, jahr = lv === 20 ? 2027 : 2028;
+    var go = el("button", { type: "button", "class": "btn primary", text: "Ok, verstanden" });
+    var sheet = el("div", { "class": "sheet" }, [
+      el("h2", { text: "Neu ab 1. April " + jahr }),
+      el("p", {}, [document.createTextNode("Für die "), el("b", { text: "Reisezeit" }), document.createTextNode(" gilt ab heute ein Abzug von "), el("b", { text: lv + " Minuten" }), document.createTextNode(" pro Tag (bisher " + vor + " Minuten).")]),
+      el("p", { "class": "mut", text: "Grundlage: GAV Maler und Gipser, Art. 8.8. " + (lv === 20 ? "Der Abzug sinkt am 1. April 2028 auf 15 Minuten. " : "") + "Bereits eingetragene Tage bis 31. März " + jahr + " bleiben unverändert." }),
+      el("div", { "class": "actions" }, [go])]);
+    var ov = el("div", { "class": "overlay sites", id: "taraHint", role: "dialog", "aria-modal": "true", "aria-label": "Neuer Reisezeitabzug" }, [sheet]);
+    go.addEventListener("click", function () { lsSet("wr2:taraHinweis", String(lv)); ov.remove(); });
+    document.body.appendChild(ov);
+  }
   function legalGate() {
     if (!user || legalOk() || $("legalGate") || window.__demoAs || isDemo()) return;
     var ok = el("input", { type: "checkbox", id: "lgOk", style: "width:22px;height:22px;flex:0 0 auto;margin:1px 0 0" });
@@ -1067,7 +1082,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
   }
   function gateOn() { return !cloudOff && !user && lsGet(LI) !== "1"; } /* beim ersten Start ist die Anmeldung Pflicht; danach bleibt die App auch ohne Netz benutzbar */
   function wipeAll() { /* Kontowechsel auf demselben Gerät: alle Daten des Vorgängers entfernen (Einstellungen zu Rechtshinweis, Anmeldung und Darstellung bleiben) */
-    try { var ks = [], i, k; for (i = 0; i < localStorage.length; i++) { k = localStorage.key(i); if (k && k.indexOf("wr2:") === 0 && ["wr2:legal", "wr2:owner", "wr2:li"].indexOf(k) < 0) ks.push(k); } ks.forEach(function (x) { localStorage.removeItem(x); }); } catch (e) { }
+    try { var ks = [], i, k; for (i = 0; i < localStorage.length; i++) { k = localStorage.key(i); if (k && k.indexOf("wr2:") === 0 && ["wr2:legal", "wr2:owner", "wr2:li", "wr2:taraHinweis"].indexOf(k) < 0) ks.push(k); } ks.forEach(function (x) { localStorage.removeItem(x); }); } catch (e) { }
   }
   function wipeLocal() { clearTimeout(saveTimer); pendingRun = null; wipeAll(); localKeys().forEach(function (k) { try { localStorage.removeItem(WK + k); } catch (e) { } }); try { localStorage.removeItem(SK); localStorage.removeItem(SH); localStorage.removeItem(MB); } catch (e) { } renderSitesInfo(); qSet([]); index = {}; loadWeek(state.week); fillPicker(); }
   function onSession(u) {
@@ -6646,6 +6661,7 @@ function openReport(pre) {
   } catch (e) { }
   localKeys().forEach(function (wk) { var o = localWeek(wk); if (o) index[wk] = totals(deserialize(o.days), wk).tot; });
   loadWeek(state.week);
+  setTimeout(taraHinweis, 1500); document.addEventListener("visibilitychange", function () { if (!document.hidden) setTimeout(taraHinweis, 500); });
 
   var ok = /^https?:\/\//.test(SUPABASE_URL) && SUPABASE_URL.indexOf("DEIN-") < 0 && SUPABASE_ANON_KEY && SUPABASE_ANON_KEY.indexOf("DEIN-") < 0;
   if (!ok) cloudOff = "Die Cloud ist noch nicht eingerichtet. Trage oben in der Datei SUPABASE_URL und SUPABASE_ANON_KEY ein. Bis dahin speichert die App nur auf diesem Gerät.";
