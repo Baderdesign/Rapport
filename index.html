@@ -687,7 +687,10 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
       return '<button type="button" class="typb' + (cur === k ? " on" : "") + '" data-typ="' + di + '" data-t="' + k + '" aria-pressed="' + (cur === k) + '">' + ABS_T[k] + "</button>";
     }).join("") + "</div>";
   }
-  var MAXROWS = 5, TARA = 25; /* Reisezeit wird am Ende abgezogen, höchstens TARA Minuten pro Tag */
+  var MAXROWS = 5;
+  /* Reisezeit wird am Ende abgezogen, höchstens so viele Minuten pro Tag (GAV Art. 8.8): bis 31.3.2027 25, ab 1.4.2027 20, ab 1.4.2028 15. Gilt nach dem Datum des Tages. */
+  function taraFor(dk) { dk = String(dk || ""); return dk >= "2028-04-01" ? 15 : dk >= "2027-04-01" ? 20 : 25; }
+  function taraTxt(a, b) { var x = taraFor(a), y = taraFor(b); return x === y ? String(x) : x + "/" + y; }
   var $ = function (id) { return document.getElementById(id); };
   var pad = function (n) { return (n < 10 ? "0" : "") + n; };
 
@@ -751,16 +754,17 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
   function rowTara(ds, c) { /* Reisezeit-Abzug gehört zur Baustelle, bei der die Reisezeit eingetragen ist (insgesamt höchstens der Tagesabzug) */
     return ds.reise > 0 ? Math.min(c.work, ds.tara * c.reise / ds.reise) : 0;
   }
-  function dayStats(rows) {
+  function dayStats(rows, dk) {
     var s = { gross: 0, work: 0, pause: 0, hin: 0, zur: 0, reise: 0, abs: 0 };
     var ef = effs(rows); rows.forEach(function (e, i) { var c = calcRow(e, ef[i]); s.gross += c.gross; s.work += c.work; s.pause += c.pause; s.hin += c.hin; s.zur += c.zur; s.reise += c.reise; s.abs += c.abs; });
-    s.tara = Math.min(s.reise, TARA, s.work); s.net = s.work - s.tara;
+    s.tara = Math.min(s.reise, taraFor(dk), s.work); s.net = s.work - s.tara;
     s.frei = typOf(rows) === "frei" ? Math.round(s.abs * 60) : 0; s.tot = s.net + s.frei; /* Frei / Üstd zählt als Tagestotal */
     return s;
   }
-  function totals(days) {
+  function totals(days, mon) { /* mon: Montag der Woche (Datum oder "JJJJ-MM-TT"), nötig für den Reisezeitabzug nach Datum */
+    var m0 = mon ? (typeof mon === "string" ? fromKey(mon) : mon) : null;
     var t = { gross: 0, work: 0, pause: 0, hin: 0, zur: 0, reise: 0, abs: 0, tara: 0, net: 0, frei: 0, tot: 0 };
-    days.forEach(function (d) { var s = dayStats(d); Object.keys(t).forEach(function (k) { t[k] += s[k]; }); });
+    days.forEach(function (d, i) { var s = dayStats(d, m0 ? key(addDays(m0, i)) : ""); Object.keys(t).forEach(function (k) { t[k] += s[k]; }); });
     return t;
   }
   function blank() { return { nr: "", obj: "", obj2: "", von: "", bis: "", von2: "", bis2: "", von3: "", bis3: "", pause: "", hin: "", zur: "", abs: "", nacht: "" }; }
@@ -985,7 +989,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
       } catch (e) { }
       Object.keys(remote).forEach(function (wk) {
         var l = localWeek(wk), rd = remote[wk];
-        if (!l || String(rd.updated || "") > String(l.updated || "")) { lsSet(WK + wk, JSON.stringify(rd)); index[wk] = totals(deserialize(rd.days)).tot; if (wk === state.week) cur = true; }
+        if (!l || String(rd.updated || "") > String(l.updated || "")) { lsSet(WK + wk, JSON.stringify(rd)); index[wk] = totals(deserialize(rd.days), wk).tot; if (wk === state.week) cur = true; }
       });
       localKeys().forEach(function (wk) { var l = localWeek(wk), rd = remote[wk]; if (l && (!rd || String(l.updated || "") > String(rd.updated || ""))) qAdd(wk); });
       syncErr = ""; syncBusy = false; fillPicker();
@@ -1005,7 +1009,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
       pendingRun = null; window.__lsFail = false;
       var wk = state.week, body = { days: serialize(), sp: state.sp || {}, sig: sigNorm(state.sig), name: state.name, sent: state.sent || "", updated: new Date().toISOString() };
       lsSet(WK + wk, JSON.stringify(body)); lsSet("wr2:name", state.name); dirty = false;
-      index[wk] = totals(state.days).tot; fillPicker();
+      index[wk] = totals(state.days, wk).tot; fillPicker();
       if (window.__lsFail) setStatus("Achtung: Auf diesem Gerät ist kein Speicherplatz mehr frei, die Woche konnte nicht gespeichert werden. Bitte das PDF sichern.", "bad"); else
       setStatus("Gespeichert um " + nowHM() + (user ? (navigator.onLine ? "" : " · offline, wird später synchronisiert") : " · nur auf diesem Gerät"), "ok");
       if (user) { qAdd(wk); return flush(); }
@@ -1271,13 +1275,15 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
   }
 
   function recalc() {
-    var t = totals(state.days);
+    var t = totals(state.days, state.week), tfs = [];
+    state.days.forEach(function (rows, di) { var dk0 = key(addDays(fromKey(state.week), di)); if (dayStats(rows, dk0).work > 0) tfs.push(taraFor(dk0)); });
+    var TT = tfs.length ? (Math.max.apply(null, tfs) === Math.min.apply(null, tfs) ? String(tfs[0]) : Math.max.apply(null, tfs) + "/" + Math.min.apply(null, tfs)) : String(taraFor(state.week));
     $("summary").innerHTML =
-      '<div class="total" title="Reisezeit max. ' + TARA + ' Min./Tag abgezogen"><span class="lbl">Diese Woche' + (t.frei ? ' inkl. Frei / Üstd' : '') + '<small>Reisezeit max. ' + TARA + ' Min./Tag abgezogen</small></span><b>' + hm(t.tot) + '<small>Std.Min</small></b></div>' +
+      '<div class="total" title="Reisezeit max. ' + TT + ' Min./Tag abgezogen"><span class="lbl">Diese Woche' + (t.frei ? ' inkl. Frei / Üstd' : '') + '<small>Reisezeit max. ' + TT + ' Min./Tag abgezogen</small></span><b>' + hm(t.tot) + '<small>Std.Min</small></b></div>' +
       '<div><span class="lbl">Absenzen</span><b>' + (fmtAbs(t.abs) || "0") + '<small>Std.</small></b></div>';
     var secs = document.querySelectorAll(".day");
     state.days.forEach(function (rows, di) {
-      var ds = dayStats(rows);
+      var ds = dayStats(rows, key(addDays(fromKey(state.week), di)));
       try { var sm = daySummary(rows, ds), db = secs[di].querySelector(".dsum"); db.className = "dsum" + (sm.leer ? " leer" : ""); db.innerHTML = '<span class="dd">' + DAYS[di].slice(0, 2) + '</span><span class="dm"></span><span class="dh">' + esc(sm.h) + '</span><span class="dv">⌄</span>'; var dmEl = db.querySelector(".dm"); sm.t.split("\n").forEach(function (ln, li) { var l = document.createElement("div"), a = document.createElement("span"); a.textContent = ln; l.appendChild(a); if (sm.hl) { var hh = document.createElement("span"); hh.className = "lh"; hh.textContent = sm.hl[li] || ""; l.appendChild(hh); } dmEl.appendChild(l); }); } catch (e) { }
       if (absDay(rows)) { secs[di].querySelector("[data-dt]").innerHTML = ds.abs ? "Absenz <b>" + fmtAbs(ds.abs) + " Std.</b>" : ""; return; }
       var ef = effs(rows);
@@ -1429,7 +1435,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
       for (var r = 0; r < n; r++) { for (var i = 0; i < 10; i++) cell(i, y + r * rh, rh); kcell(y + r * rh, rh); }
       txt(0, y, DAYS[di], 8);
       if (!absDay(rows) && typOf(rows)) txt(2, y, ABS_T[typOf(rows)], 7.5);
-      var ds = dayStats(rows), ry = startOf(rows);
+      var ds = dayStats(rows, key(addDays(mon, di))), ry = startOf(rows);
       txt(0, y + rh, dayLbl(mon, di), 8, false, "r"); if (ds.gross || ds.work) ktxt(y + rh, hm(ds.net), 8, false);
       var ef = effs(rows);
       rows.forEach(function (e, k) {
@@ -1448,7 +1454,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
       doc.setLineWidth(0.5); doc.line(cx[0], y, kx + KW, y);
       y += h;
     });
-    var t = totals(st.days), th = rh + 0.6;
+    var t = totals(st.days, mon), th = rh + 0.6;
     for (var k = 0; k < 10; k++) cell(k, y, th);
     kcell(y, th);
     doc.setLineWidth(0.5); doc.rect(mx, y, W + KW, th);
@@ -2592,14 +2598,14 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
 
   /* ---------- Auswertung pro Baustelle (nur Administratoren) ---------- */
   function bilanz(rows, von, bis) {
-    /* rows: [{email, week, data}] aus firma_wochen. Reisezeit-Abzug (max. TARA/Tag) wird nach Arbeitszeit auf die Baustellen des Tages verteilt, damit die Summe stimmt. */
+    /* rows: [{email, week, data}] aus firma_wochen. Reisezeit-Abzug (max. taraFor(Tag) Min.) wird nach Arbeitszeit auf die Baustellen des Tages verteilt, damit die Summe stimmt. */
     var sites = {}, people = {}, tot = { net: 0, work: 0, abs: 0, reise: 0, absBy: {} };
     rows.forEach(function (r) {
       var mon = fromKey(r.week), d = r.data || {}, days = deserialize(d.days), em = String(r.email || "").toLowerCase();
       var nm = String(d.name || "").trim(); if (nm) people[em] = nm; else if (!people[em]) people[em] = "";
       days.forEach(function (list, di) {
         var dk = key(addDays(mon, di)); if (dk < von || dk > bis) return;
-        var ds = dayStats(list);
+        var ds = dayStats(list, dk);
         var ef = effs(list);
         list.forEach(function (e, ei) {
           var c = calcRow(e, ef[ei]); tot.abs += c.abs; if (c.abs) { var tk = e.typ && ABS_T[e.typ] ? ABS_T[e.typ] : "Andere"; tot.absBy[tk] = (tot.absBy[tk] || 0) + c.abs; }
@@ -2646,7 +2652,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
         var arr = Object.keys(P).map(function (k) {
           var p = P[k], nm = p.name || p.em.split("@")[0], st = "bad", tx = "nichts eingetragen";
           if (p.cur) {
-            var days = deserialize(p.cur.days), t = totals(days).tot, any = days.some(function (d) { return d.some(function (e) { return !isEmptyEntry(e) || e.typ; }); });
+            var days = deserialize(p.cur.days), t = totals(days, wk).tot, any = days.some(function (d) { return d.some(function (e) { return !isEmptyEntry(e) || e.typ; }); });
             if (any && p.cur.sent) { st = "ok"; tx = "PDF verschickt " + p.cur.sent + " · " + hm(t) + " Std."; }
             else if (any) { st = "warn"; tx = "angefangen · " + hm(t) + " Std. · PDF fehlt"; }
           }
@@ -2873,7 +2879,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
       var nm = String(d.name || "").trim(); if (nm) people[em] = nm; else if (!people[em]) people[em] = "";
       dl.forEach(function (list, di) {
         var dk = key(addDays(mon, di)); if (dk < von || dk > bis) return;
-        var ds = dayStats(list);
+        var ds = dayStats(list, dk);
         var ef = effs(list);
         list.forEach(function (e, ei) {
           var c = calcRow(e, ef[ei]); if (c.work <= 0 || String(e.nr == null ? "" : e.nr).trim() !== nr) return;
@@ -4229,8 +4235,8 @@ function openReport(pre) {
   function hmB(min) { return min ? hmS(min) : ""; }
   function ovl(a, b, c, d) { return Math.max(0, Math.min(b, d) - Math.max(a, c)); }
   function blankDay() { return { n1: 0, n2: 0, tag: 0, night: 0, reise: 0, tara: 0, net: 0, ferien: 0, krank: 0, unfall: 0, frei: 0, ft: 0, ab: 0, z1: 0, z2: 0, z3: 0, any: false }; }
-  function dayCalc(list, sollMin) {
-    var o = blankDay(), ds = dayStats(list), typ = typOf(list), am = Math.round(ds.abs * 60);
+  function dayCalc(list, sollMin, dk) {
+    var o = blankDay(), ds = dayStats(list, dk), typ = typOf(list), am = Math.round(ds.abs * 60);
     if (absDay(list) && typeof sollMin === "number") am = sollMin; /* GAV: Krank / Unfall / Ferien = Tagessoll, keine Minusstunden */
     if (absDay(list)) { if (am) { if (typ === "ferien") o.ferien = am; else if (typ === "unfall") o.unfall = am; else o.krank = am; o.any = true; } return o; }
     if (am) { o.frei = am; o.any = true; }
@@ -4255,7 +4261,7 @@ function openReport(pre) {
       var o = localWeek(wk); if (!o) return;
       var mon = fromKey(wk), days = deserialize(o.days), wt = 0;
       if (days.some(function (l) { return dayCalc(l).any; }) && (!fd || mon < fd)) fd = mon;
-      days.forEach(function (list, di) { var dt = addDays(mon, di), c = dayCalc(list, absSoll(dt, pf(dt))); wt += c.net; if (dt.getFullYear() === y) { var t = gd(dt.getMonth(), dt.getDate()); Object.keys(c).forEach(function (k) { t[k] = c[k]; }); } });
+      days.forEach(function (list, di) { var dt = addDays(mon, di), c = dayCalc(list, absSoll(dt, pf(dt)), key(dt)); wt += c.net; if (dt.getFullYear() === y) { var t = gd(dt.getMonth(), dt.getDate()); Object.keys(c).forEach(function (k) { t[k] = c[k]; }); } });
       var over = wt - pmin(zs.h), fri = addDays(mon, 4);
       if (over > 0 && fri.getFullYear() === y) gd(fri.getMonth(), fri.getDate()).z1 = Math.round(over * rate(zs.r1) / 100);
       var seen = {}; for (var k = 0; k < 7; k++) { var dt2 = addDays(mon, k); if (dt2.getFullYear() !== y) continue; var mi = dt2.getMonth(); if (seen[mi]) continue; seen[mi] = 1;
@@ -4398,7 +4404,7 @@ function openReport(pre) {
     y += 14; doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.text("Ich habe die Jahresabrechnung kontrolliert und auf ihre Richtigkeit geprüft", mx, y);
     y += 8; doc.setFontSize(8.5);
     doc.text("Visum Mitarbeiter:in", mx, y); doc.line(mx + 34, y, mx + 100, y); doc.text("Visum vorgesetzte Stelle", mx + 112, y); doc.line(mx + 148, y, mx + 214, y); doc.text("Datum", mx + 224, y); doc.line(mx + 236, y, mx + tw, y);
-    doc.setFontSize(6); doc.text("Std.Min. Reisezeitabzug höchstens " + TARA + " Min./Tag. Zuschläge: " + R.zs.r1 + " % über " + R.zs.h + " Std./Woche, " + R.zs.r2 + " % Nachtarbeit (20–06 Uhr), " + R.zs.r3 + " % Sonn-/Feiertagsarbeit. Nicht geführte Zeilen bleiben leer.", mx, y + 5);
+    doc.setFontSize(6); doc.text("Std.Min. Reisezeitabzug höchstens 25 Min./Tag (ab 1.4.2027: 20, ab 1.4.2028: 15). Zuschläge: " + R.zs.r1 + " % über " + R.zs.h + " Std./Woche, " + R.zs.r2 + " % Nachtarbeit (20–06 Uhr), " + R.zs.r3 + " % Sonn-/Feiertagsarbeit. Nicht geführte Zeilen bleiben leer.", mx, y + 5);
     return doc;
   }
   function monRows(R, m) {
@@ -4414,7 +4420,7 @@ function openReport(pre) {
         { l: "Tagarbeit 06.00–20.00", v: dv("tag") },
         { l: "Nachtarbeit 20.00–06.00", v: dv("night") },
         { l: "Reisezeit (gesamt)", v: dv("reise") },
-        { l: "Reisezeitabzug max. " + TARA + "'", v: dv("tara") },
+        { l: "Reisezeitabzug max. " + taraTxt(R.y + "-" + pad(m + 1) + "-01", R.y + "-" + pad(m + 1) + "-" + pad(last)) + "'", v: dv("tara") },
         { l: "Tagestotal inkl. Reisezeit", v: days.map(function (dd) { var c = D[dd]; return c && c.net ? hmS(c.net) : ""; }), b: 1 },
         { l: "Wochentotal", v: days.map(function (dd) { return W[dd] ? hmS(W[dd]) : ""; }), b: 1 },
         { l: "Zuschlag " + R.zs.r1 + "% Höchstarbeitszeit", v: dv("z1") },
@@ -4543,7 +4549,7 @@ function openReport(pre) {
       if (String(d.name || "").trim()) p.name = String(d.name).trim();
       var mon = fromKey(r.week), days = deserialize(d.days), wt = 0;
       days.forEach(function (list, di) {
-        var dt = addDays(mon, di), c = dayCalc(list, absSoll(dt, 100)); wt += c.net;
+        var dt = addDays(mon, di), c = dayCalc(list, absSoll(dt, 100), key(dt)); wt += c.net;
         if (c.any && (!p.fd || dt < p.fd)) p.fd = dt;
         if (dt.getFullYear() === y && dt <= end) { c.z2 = Math.round(c.night * rate(zs.r2) / 100); p.D[key(dt)] = c; }
       });
@@ -6613,7 +6619,7 @@ function openReport(pre) {
         Object.keys(o.weeks).forEach(function (wk) {
           var inc = o.weeks[wk]; if (!inc || !/^\d{4}-\d{2}-\d{2}$/.test(wk)) return;
           var l = localWeek(wk);
-          if (!l || String(inc.updated || "") > String(l.updated || "")) { lsSet(WK + wk, JSON.stringify(inc)); index[wk] = totals(deserialize(inc.days)).tot; if (user) qAdd(wk); n++; }
+          if (!l || String(inc.updated || "") > String(l.updated || "")) { lsSet(WK + wk, JSON.stringify(inc)); index[wk] = totals(deserialize(inc.days), wk).tot; if (user) qAdd(wk); n++; }
         });
         if (o.name && !lsGet("wr2:name")) lsSet("wr2:name", o.name);
         if (o.sites && o.sites.s) { var l0 = sitesGet(), mg = sitesMerge(l0, o.sites); if (sitesNewer(mg, l0)) sitesPut(mg); renderSitesInfo(); }
@@ -6638,7 +6644,7 @@ function openReport(pre) {
       document.addEventListener("visibilitychange", function () { if (!document.hidden && swReg && Date.now() - lastUpd > 600000) { lastUpd = Date.now(); try { swReg.update().catch(function () { }); } catch (e) { } } });
     }
   } catch (e) { }
-  localKeys().forEach(function (wk) { var o = localWeek(wk); if (o) index[wk] = totals(deserialize(o.days)).tot; });
+  localKeys().forEach(function (wk) { var o = localWeek(wk); if (o) index[wk] = totals(deserialize(o.days), wk).tot; });
   loadWeek(state.week);
 
   var ok = /^https?:\/\//.test(SUPABASE_URL) && SUPABASE_URL.indexOf("DEIN-") < 0 && SUPABASE_ANON_KEY && SUPABASE_ANON_KEY.indexOf("DEIN-") < 0;
