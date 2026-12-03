@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1f1a52">
+<title>Stempeluhr</title>
+<link rel="icon" href="icon-192.png">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#eceef4;color:#1d1a4d;font-size:18px;display:flex;flex-direction:column;min-height:100vh}
+header{background:#1f1a52;color:#f5d98a;padding:12px 16px;display:flex;align-items:center;gap:12px;justify-content:space-between}
+header h1{font-size:20px;margin:0}
+header button{background:transparent;border:2px solid #f5d98a;color:#f5d98a;border-radius:12px;padding:8px 12px;font:inherit;font-size:15px;font-weight:600;max-width:60vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+main{flex:1;padding:16px;max-width:760px;width:100%;margin:0 auto}
+.card{background:#fff;border:2px solid #e3d3a4;border-radius:18px;padding:18px;margin-bottom:14px}
+.lbl{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#6a6d85;font-weight:700;margin-bottom:8px}
+h2{margin:0 0 6px;font-size:28px}
+.sub{color:#6a6d85;font-size:16px;margin:0 0 12px}
+.btn{display:block;width:100%;text-align:center;border:2px solid #d4a848;border-radius:16px;padding:18px;font:inherit;font-weight:700;font-size:22px;background:#fff;color:#1d1a4d;margin-top:12px;cursor:pointer}
+.btn.prim{background:#1f1a52;color:#f5d98a;border-color:#1f1a52}
+.btn.big{padding:30px 18px;font-size:28px}
+.btn.g{background:#e7f5ea;border-color:#7cc08d;color:#14632b}
+.btn.y{background:#fff3cf;color:#7a5600}
+.btn.r{background:#fde8e8;border-color:#e08a8a;color:#9b1c1c}
+.btn.small{padding:12px;font-size:16px;font-weight:600}
+.btn[disabled]{opacity:.4}
+input[type=text],input[type=email],input[type=password],input[type=search]{width:100%;border:2px solid #1f1a52;border-radius:12px;padding:14px;font:inherit;font-size:20px;background:#fff;color:#1d1a4d}
+.scanbox{text-align:center;padding:34px 18px;border:3px dashed #d4a848;border-radius:22px;background:#fffaf0;color:#7a5600;font-size:24px;font-weight:700}
+.scanbox small{display:block;font-size:16px;font-weight:500;margin-top:8px;color:#6a6d85}
+.status{font-size:15px;color:#6a6d85;margin-top:10px;min-height:20px}
+.status.bad{color:#9b1c1c;font-weight:700}.status.ok{color:#14632b;font-weight:700}
+.list{max-height:60vh;overflow:auto;margin-top:10px}
+.item{padding:16px 6px;border-top:1px solid #efe9d6;font-size:20px;font-weight:600}
+.item small{display:block;color:#6a6d85;font-weight:500;font-size:15px}
+.row{display:flex;justify-content:space-between;font-size:18px;padding:6px 0;border-bottom:1px solid #efe9d6}
+.row:last-child{border:0}
+.done{text-align:center;padding:30px 10px}
+.done .tick{font-size:80px;line-height:1;color:#14632b}
+.done h2{font-size:32px}
+.pend{font-size:13px;color:#7a5600;background:#fff3cf;border-radius:999px;padding:3px 10px;margin-left:8px}
+details{margin-top:20px;color:#6a6d85;font-size:15px}
+details summary{cursor:pointer;padding:8px 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><h1>Stempeluhr <span id="pend" class="pend" hidden></span></h1><button type="button" id="siteBtn">Baustelle wählen</button></header>
+<main>
+  <section id="vLogin" hidden>
+    <div class="card"><h2>Station anmelden</h2><p class="sub">Einmalig mit dem Konto dieses Geräts. Danach bleibt die Station angemeldet.</p>
+      <div class="lbl">E-Mail</div><input type="email" id="lgMail" autocomplete="username">
+      <div class="lbl" style="margin-top:12px">Passwort</div><input type="password" id="lgPw" autocomplete="current-password">
+      <button type="button" class="btn prim" id="lgGo">Anmelden</button><div class="status" id="lgMsg" role="status"></div></div>
+  </section>
+
+  <section id="vScan" hidden>
+    <div class="scanbox" id="scanBox"><span id="scanTxt">Chip an das Gerät halten</span><small id="scanSub"></small></div>
+    <button type="button" class="btn prim" id="nfcBtn" hidden>Scannen starten</button>
+    <div class="status" id="scanMsg" role="status"></div>
+    <details><summary>Einstellungen und Test</summary>
+      <div class="lbl" style="margin-top:8px">Chip-Nummer von Hand</div>
+      <input type="text" id="manUid" autocomplete="off" placeholder="z. B. 04a1b2c3d4e5f6"><button type="button" class="btn small" id="manGo">Als gescannt behandeln</button>
+      <button type="button" class="btn small" id="syncBtn">Jetzt synchronisieren</button>
+      <button type="button" class="btn small" id="outBtn">Station abmelden</button>
+    </details>
+  </section>
+
+  <section id="vNew" hidden>
+    <div class="card"><h2>Neuer Chip</h2><p class="sub" id="newSub">Dieser Chip ist noch niemandem zugeordnet.</p>
+      <div class="lbl">Name der Person</div><input type="text" id="newName" autocomplete="off" maxlength="80" placeholder="Vorname Nachname">
+      <button type="button" class="btn prim" id="newGo">Speichern</button><button type="button" class="btn" id="newCancel">Abbrechen</button>
+      <div class="status" id="newMsg" role="status"></div></div>
+  </section>
+
+  <section id="vPerson" hidden>
+    <div class="card"><h2 id="pName"></h2><p class="sub" id="pSub"></p><div id="pTimes"></div></div>
+    <div id="pBtns"></div>
+    <button type="button" class="btn small" id="pBack">Zurück</button>
+    <div class="status" id="pNote"></div>
+  </section>
+
+  <section id="vSites" hidden>
+    <div class="card"><h2>Baustelle von heute</h2><p class="sub">Wird für alle gewählt, die sich heute einstempeln.</p>
+      <input type="search" id="siteQ" placeholder="Suchen (Nummer oder Name)" autocomplete="off">
+      <div class="list" id="siteList"></div>
+      <button type="button" class="btn" id="siteBack">Abbrechen</button></div>
+  </section>
+
+  <section id="vDone" hidden><div class="card done"><div class="tick">✓</div><h2 id="dTitle"></h2><p class="sub" id="dSub"></p></div></section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+/* ===== Stempeluhr: eigene Seite neben der Wochenrapport-App. Gleiche Supabase-Datenbank, eigenes Geräte-Konto. ===== */
+var SUPABASE_URL = "https://ygseeslxgfvokudcooyb.supabase.co";
+var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var sb = null, doneT = null, busy = false, flushing = false, idleT = null, scanning = false, wake = null;
+  var KC = "st:chips", KS = "st:states", KQ = "st:queue", KSI = "st:sites", KP = "st:pause";
+
+  function lsGet(k, d) { try { var v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function dkey(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+  function hhmm(iso) { if (!iso) return "–"; var d = new Date(iso); return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+  function normUid(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]/g, ""); }
+  function nowISO() { return new Date().toISOString(); }
+
+  var chips = lsGet(KC, {}), states = lsGet(KS, {}), queue = lsGet(KQ, []), sites = lsGet(KSI, []), pauseDef = lsGet(KP, 60);
+  var curUid = null, siteChosen = null;
+
+  function show(id) {
+    ["vLogin", "vScan", "vNew", "vPerson", "vSites", "vDone"].forEach(function (v) { $(v).hidden = v !== id; });
+    clearTimeout(idleT); clearTimeout(doneT);
+    if (id === "vPerson" || id === "vNew" || id === "vSites") idleT = setTimeout(function () { toScan(); }, 45000);
+    if (id === "vScan") { setTimeout(function () { try { $("manUid").blur(); } catch (e) { } }, 0); }
+  }
+  function toScan() { curUid = null; show("vScan"); }
+  function pendUi() { var p = $("pend"); p.hidden = !queue.length; p.textContent = queue.length + " warten"; }
+  function siteKey() { return "st:site:" + dkey(new Date()); }
+  function loadSite() { siteChosen = lsGet(siteKey(), null); $("siteBtn").textContent = siteChosen ? siteChosen.obj || siteChosen.nr : "Baustelle wählen"; }
+
+  /* ---------- Signal ---------- */
+  function beep(ok) {
+    try { var C = window.AudioContext || window.webkitAudioContext; if (!C) return; var c = new C(), o = c.createOscillator(), g = c.createGain(); o.frequency.value = ok ? 880 : 300; g.gain.value = 0.15; o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + (ok ? 0.15 : 0.4)); } catch (e) { }
+    try { if (navigator.vibrate) navigator.vibrate(ok ? 80 : [120, 60, 120]); } catch (e) { }
+  }
+
+  /* ---------- Zustand einer Person (heute) ---------- */
+  function stateOf(uid) {
+    var s = states[uid], today = dkey(new Date());
+    if (s && s.tag === today) return s;
+    if (s && s.ein && !s.aus && s.tag < today) return { stale: s };
+    return null;
+  }
+  function apply(uid, aktion, ts, nr, obj) {
+    var today = dkey(new Date(ts)), s = states[uid];
+    if (aktion === "ein") {
+      if (!s || s.tag !== today || !s.ein) states[uid] = { tag: today, nr: nr || "", obj: obj || "", ein: ts, p_von: null, p_bis: null, aus: null };
+    } else if (s) {
+      if (aktion === "pause_von" && !s.p_von) s.p_von = ts;
+      else if (aktion === "pause_bis" && s.p_von && !s.p_bis) s.p_bis = ts;
+      else if (aktion === "aus" && !s.aus) s.aus = ts;
+    }
+    lsSet(KS, states);
+  }
+  function enqueue(uid, aktion, ts, nr, obj, name) {
+    queue.push({ uid: uid, aktion: aktion, ts: ts, nr: nr || "", obj: obj || "", name: name || "" });
+    lsSet(KQ, queue); pendUi(); flush();
+  }
+
+  /* ---------- Abgleich mit der Datenbank ---------- */
+  function netErr(e) { var m = String((e && e.message) || e || ""); return /fetch|network|load failed|failed to|timeout|offline/i.test(m); }
+  async function sync() {
+    if (!sb) return false;
+    try {
+      var r = await sb.rpc("st_station_sync");
+      if (r.error) { if (/nicht_station/.test(r.error.message || "")) { $("scanMsg").className = "status bad"; $("scanMsg").textContent = "Dieses Konto ist keine Station. Im Wochenrapport unter «Stempeluhr» einrichten."; } return false; }
+      var d = r.data || {}, pend = {}; queue.forEach(function (q) { pend[q.uid] = 1; });
+      var nc = {}; (d.chips || []).forEach(function (c) { nc[c.uid] = { name: c.name, gesperrt: !!c.gesperrt }; });
+      Object.keys(chips).forEach(function (u) { if (pend[u] && !nc[u]) nc[u] = chips[u]; });
+      chips = nc; lsSet(KC, chips);
+      (d.tage || []).forEach(function (t) { if (!pend[t.uid]) { var old = states[t.uid]; if (!old || old.tag <= t.tag) states[t.uid] = { tag: t.tag, nr: t.nr || "", obj: t.obj || "", ein: t.ein, p_von: t.p_von, p_bis: t.p_bis, aus: t.aus }; } });
+      lsSet(KS, states);
+      if (Array.isArray(d.sites) && d.sites.length) { sites = d.sites; lsSet(KSI, sites); }
+      if (typeof d.pause === "number") { pauseDef = d.pause; lsSet(KP, pauseDef); }
+      return true;
+    } catch (e) { return false; }
+  }
+  async function flush() {
+    if (flushing || !sb || !queue.length) return;
+    flushing = true;
+    try {
+      while (queue.length) {
+        var q = queue[0], r;
+        try { r = await sb.rpc("st_scan", { p_uid: q.uid, p_ts: q.ts, p_aktion: q.aktion, p_nr: q.nr, p_obj: q.obj, p_name: q.name }); } catch (e) { break; }
+        if (r.error) { if (netErr(r.error)) break; if (/nicht_station|JWT|auth/i.test(r.error.message || "")) break; queue.shift(); lsSet(KQ, queue); pendUi(); continue; }
+        queue.shift(); lsSet(KQ, queue); pendUi();
+      }
+    } finally { flushing = false; }
+    if (!queue.length) { await sync(); }
+    pendUi();
+  }
+
+  /* ---------- Scan ---------- */
+  function onChip(raw) {
+    var uid = normUid(raw); if (uid.length < 4) return;
+    if ($("vScan").hidden && $("vDone").hidden) return;
+    beep(true);
+    curUid = uid;
+    var c = chips[uid];
+    if (!c) { $("newName").value = ""; $("newMsg").textContent = ""; $("newSub").textContent = "Chip …" + uid.slice(-6) + " ist noch niemandem zugeordnet."; show("vNew"); setTimeout(function () { $("newName").focus(); }, 50); return; }
+    if (c.gesperrt) { done("Chip gesperrt", c.name + ": bitte beim Büro melden.", true); return; }
+    personView();
+  }
+  function personView() {
+    var c = chips[curUid], s = stateOf(curUid), st = s && !s.stale ? s : null;
+    $("pName").textContent = c.name;
+    var site = st && st.obj ? st.obj : (siteChosen ? siteChosen.obj : "");
+    $("pSub").textContent = site ? "Baustelle: " + site : "Keine Baustelle gewählt";
+    var t = $("pTimes"); t.textContent = "";
+    function row(a, b) { var d = document.createElement("div"); d.className = "row"; var x = document.createElement("span"); x.textContent = a; var y = document.createElement("b"); y.textContent = b; d.appendChild(x); d.appendChild(y); t.appendChild(d); }
+    if (st) { row("Eingestempelt", hhmm(st.ein)); if (st.p_von) row("Pause ab", hhmm(st.p_von)); if (st.p_bis) row("Pause bis", hhmm(st.p_bis)); if (st.aus) row("Feierabend", hhmm(st.aus)); }
+    var b = $("pBtns"); b.textContent = ""; $("pNote").textContent = "";
+    function btn(txt, cls, act) { var x = document.createElement("button"); x.type = "button"; x.className = "btn big " + cls; x.textContent = txt; x.addEventListener("click", function () { act2(act); }); b.appendChild(x); }
+    if (s && s.stale) $("pNote").textContent = "Gestern fehlt der Feierabend. Das Büro korrigiert das.";
+    if (!st || !st.ein) btn("Einstempeln", "g", "ein");
+    else if (st.aus) { $("pNote").textContent = "Heute ist schon Feierabend gestempelt."; }
+    else {
+      if (!st.p_von) btn("Pause beginnen", "y", "pause_von");
+      else if (!st.p_bis) btn("Pause beenden", "y", "pause_bis");
+      btn("Feierabend", "r", "aus");
+      if (!st.p_von) $("pNote").textContent = "Ohne Pause-Stempel werden " + pauseDef + " Min. abgezogen.";
+    }
+    show("vPerson");
+  }
+  var LBL = { ein: "Eingestempelt", pause_von: "Pause beginnt", pause_bis: "Pause beendet", aus: "Feierabend" };
+  function act2(aktion) {
+    var uid = curUid, c = chips[uid]; if (!c) return;
+    if (aktion === "ein" && !siteChosen) { openSites(function () { act2("ein"); }); return; }
+    var ts = nowISO(), st = stateOf(uid), nr = "", obj = "";
+    if (aktion === "ein") { nr = siteChosen.nr; obj = siteChosen.obj; }
+    apply(uid, aktion, ts, nr, obj); enqueue(uid, aktion, ts, nr, obj, "");
+    done(c.name, LBL[aktion] + " um " + hhmm(ts));
+  }
+  function done(title, sub, bad) {
+    $("dTitle").textContent = title; $("dSub").textContent = sub; document.querySelector("#vDone .tick").textContent = bad ? "✕" : "✓"; document.querySelector("#vDone .tick").style.color = bad ? "#9b1c1c" : "#14632b";
+    show("vDone"); if (bad) beep(false); doneT = setTimeout(toScan, bad ? 4000 : 2600);
+  }
+
+  /* ---------- Neuer Chip ---------- */
+  function newSave() {
+    var n = $("newName").value.trim(); if (n.length < 2) { $("newMsg").className = "status bad"; $("newMsg").textContent = "Bitte einen Namen eingeben."; return; }
+    chips[curUid] = { name: n, gesperrt: false }; lsSet(KC, chips);
+    enqueue(curUid, "info", nowISO(), "", "", n);
+    personView();
+  }
+
+  /* ---------- Baustelle ---------- */
+  var afterSite = null;
+  function openSites(cb) { afterSite = cb || null; $("siteQ").value = ""; drawSites(); show("vSites"); setTimeout(function () { try { $("siteQ").focus(); } catch (e) { } }, 50); }
+  function drawSites() {
+    var q = $("siteQ").value.trim().toLowerCase(), l = $("siteList"); l.textContent = "";
+    var n = 0;
+    sites.forEach(function (s) {
+      var hay = (String(s.nr) + " " + (s.name || "") + " " + (s.name2 || "")).toLowerCase(); if (q && hay.indexOf(q) < 0) return; if (++n > 60) return;
+      var d = document.createElement("div"); d.className = "item"; d.textContent = s.name || s.nr; var sm = document.createElement("small"); sm.textContent = "Nr. " + s.nr + (s.name2 ? " · " + s.name2 : ""); d.appendChild(sm);
+      d.addEventListener("click", function () { siteChosen = { nr: String(s.nr), obj: s.name || String(s.nr) }; lsSet(siteKey(), siteChosen); loadSite(); var cb = afterSite; afterSite = null; if (cb) cb(); else toScan(); });
+      l.appendChild(d);
+    });
+    if (!n) { var e = document.createElement("div"); e.className = "status"; e.textContent = sites.length ? "Nichts gefunden." : "Keine Baustellen geladen. Bitte Internet einschalten und synchronisieren."; l.appendChild(e); }
+  }
+
+  /* ---------- Eingabe: NFC (Android/Chrome) und USB-Leser (Tastatur) ---------- */
+  async function startNfc() {
+    var m = $("scanMsg"); m.className = "status"; m.textContent = "";
+    if (!("NDEFReader" in window)) { m.className = "status bad"; m.textContent = "NFC wird hier nicht unterstützt. Bitte Chrome auf Android oder einen USB-Leser benutzen."; return; }
+    try {
+      var rd = new window.NDEFReader(); await rd.scan(); scanning = true;
+      rd.onreading = function (ev) { onChip(ev.serialNumber); };
+      rd.onreadingerror = function () { m.className = "status bad"; m.textContent = "Chip nicht lesbar. Nur NTAG-Chips funktionieren."; };
+      $("nfcBtn").hidden = true; $("scanSub").textContent = "Scanner aktiv"; wakeOn();
+    } catch (e) { m.className = "status bad"; m.textContent = "NFC konnte nicht gestartet werden: " + (e && e.message ? e.message : e); }
+  }
+  async function wakeOn() { try { if (navigator.wakeLock) wake = await navigator.wakeLock.request("screen"); } catch (e) { } }
+  var kbuf = "", kt = null;
+  document.addEventListener("keydown", function (ev) {
+    var t = ev.target && ev.target.tagName; if (t === "INPUT" || t === "TEXTAREA") return;
+    if (ev.key === "Enter") { var v = kbuf; kbuf = ""; if (v.length >= 4) { ev.preventDefault(); onChip(v); } return; }
+    if (ev.key && ev.key.length === 1) { kbuf += ev.key; clearTimeout(kt); kt = setTimeout(function () { kbuf = ""; }, 700); }
+  });
+
+  /* ---------- Anmeldung ---------- */
+  async function login() {
+    var m = $("lgMsg"); m.className = "status"; m.textContent = "Einen Moment …";
+    try {
+      var r = await sb.auth.signInWithPassword({ email: $("lgMail").value.trim(), password: $("lgPw").value });
+      if (r.error) { m.className = "status bad"; m.textContent = "Anmeldung nicht möglich. E-Mail oder Passwort prüfen."; return; }
+      $("lgPw").value = ""; await start();
+    } catch (e) { m.className = "status bad"; m.textContent = "Keine Verbindung."; }
+  }
+  async function start() {
+    var s = null; try { var g = await sb.auth.getSession(); s = g && g.data && g.data.session; } catch (e) { s = null; }
+    if (!s && !navigator.onLine && Object.keys(chips).length) { toScan(); return; }
+    if (!s) { show("vLogin"); return; }
+    loadSite(); toScan(); sync().then(flush);
+    $("nfcBtn").hidden = !("NDEFReader" in window) || scanning;
+    if (!("NDEFReader" in window)) $("scanSub").textContent = "USB-Leser bereit";
+  }
+
+  function init() {
+    loadSite(); pendUi();
+    if (!window.supabase) { show("vScan"); $("scanMsg").textContent = "Die Verbindung zur Datenbank konnte nicht geladen werden. Bitte einmal mit Internet öffnen."; return; }
+    sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+    $("lgGo").addEventListener("click", login);
+    $("nfcBtn").addEventListener("click", startNfc);
+    $("siteBtn").addEventListener("click", function () { if (!$("vLogin").hidden) return; openSites(null); });
+    $("siteBack").addEventListener("click", function () { afterSite = null; toScan(); });
+    $("siteQ").addEventListener("input", drawSites);
+    $("newGo").addEventListener("click", newSave); $("newName").addEventListener("keydown", function (e) { if (e.key === "Enter") newSave(); });
+    $("newCancel").addEventListener("click", toScan); $("pBack").addEventListener("click", toScan);
+    $("manGo").addEventListener("click", function () { var v = $("manUid").value; $("manUid").value = ""; onChip(v); });
+    $("syncBtn").addEventListener("click", async function () { var ok = await sync(); await flush(); $("scanMsg").className = "status " + (ok ? "ok" : "bad"); $("scanMsg").textContent = ok ? "Synchronisiert." : "Keine Verbindung."; });
+    $("outBtn").addEventListener("click", async function () { if (queue.length && !confirm("Es warten noch " + queue.length + " Stempel. Trotzdem abmelden?")) return; try { await sb.auth.signOut(); } catch (e) { } show("vLogin"); });
+    window.addEventListener("online", function () { flush(); sync(); });
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) { wakeOn(); loadSite(); flush(); } });
+    setInterval(function () { if (queue.length) flush(); }, 30000);
+    start();
+    if ("serviceWorker" in navigator) { try { navigator.serviceWorker.register("sw.js").catch(function () { }); } catch (e) { } }
+  }
+  window.__st = { onChip: onChip, state: function () { return { chips: chips, states: states, queue: queue, sites: sites }; } };
+  init();
+})();
+</script>
+</body>
+</html>

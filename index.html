@@ -2162,6 +2162,211 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     document.body.appendChild(ov); draw(); load();
   }
 
+  /* ---------- Stempeluhr für Temporäre (Administrator und Büro): Chips, Tage prüfen und korrigieren, PDF ---------- */
+  function closeStempel() { var o = $("stempelAdm"); if (o) o.remove(); }
+  function stMsg(er) { var m = String((er && er.message) || er || ""); return /schema cache|does not exist|could not find/i.test(m) ? "Die Stempeluhr ist in Supabase noch nicht eingerichtet (Zusatz-SQL fehlt)." : sharedMsg(er); }
+  function stHm(iso) { if (!iso) return ""; var d = new Date(iso); return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+  function stMin(iso) { return Math.floor(Date.parse(iso) / 60000); }
+  function stIso(dk, hm, after) { /* "JJJJ-MM-TT" + "HH:MM" → ISO; after: Zeit gehört zum Folgetag, falls sie vor «after» liegt */
+    if (!hm) return null; var p = fromKey(dk), t = hm.split(":"), d = new Date(p.getFullYear(), p.getMonth(), p.getDate(), +t[0], +t[1]);
+    if (after && d.getTime() <= Date.parse(after)) d = new Date(d.getTime() + 864e5); return d.toISOString();
+  }
+  function stCalc(r, defPause) { /* Pause und Arbeitszeit eines Tages; «art» sagt, woher die Pause kommt */
+    var o = { pause: 0, art: "auto", work: null };
+    if (r.pause_man != null) { o.pause = r.pause_man; o.art = "korr"; }
+    else if (r.p_von && r.p_bis) { o.pause = Math.max(0, stMin(r.p_bis) - stMin(r.p_von)); o.art = "gestempelt"; }
+    else o.pause = defPause;
+    if (r.ein && r.aus) o.work = Math.max(0, stMin(r.aus) - stMin(r.ein) - o.pause);
+    return o;
+  }
+  function stStd(min) { return min == null ? "–" : (Math.round(min / 60 * 100) / 100).toFixed(2); }
+  function stHv(iso) { if (!iso) return ""; var d = new Date(iso); return d.getHours() + "." + pad(d.getMinutes()); }
+  function stKorr(r) { var k = String(r.korr || "").split(",").filter(Boolean); return k.length ? k.join(", ") : ""; }
+  function stWeekPdf(person, mon, defPause, prevDoc) { /* Wochenrapport im selben Layout wie bei den Mitarbeitern, gefüllt aus den Stempelzeiten */
+    var days = emptyWeek();
+    person.rows.forEach(function (r) {
+      var i = Math.round((fromKey(r.tag) - mon) / 864e5); if (i < 0 || i > 4) return;
+      var c = stCalc(r, defPause), e = blank(); e.nr = r.nr || ""; e.obj = r.obj || ""; e.von = stHv(r.ein); e.bis = r.aus ? stHv(r.aus) : ""; e.pause = String(c.pause);
+      days[i] = [e];
+    });
+    return buildPdf({ week: key(mon), name: person.name, days: days, sig: { m: null, v: null } }, prevDoc);
+  }
+  function stRepPdf(person, mon, defPause) { /* Stempelrapport: eine Woche, eine Person, A4 hoch */
+    var J = window.jspdf && window.jspdf.jsPDF; if (!J) return null;
+    var doc = new J({ orientation: "portrait", unit: "mm", format: "a4" }), mx = 14, y = 18, W = 182;
+    var cx = [mx, mx + 22, mx + 66, mx + 86, mx + 116, mx + 134, mx + 150], cw = [22, 44, 20, 30, 18, 16, 32];
+    doc.setFont("helvetica", "bold"); doc.setFontSize(18); doc.text("Stempelrapport", mx, y);
+    doc.setFontSize(9); doc.setFont("helvetica", "normal"); doc.text("Temporäre Mitarbeitende", mx, y + 5);
+    var fm = memberGet(); doc.text(String((fm && fm.firma) || ""), mx + W, y, { align: "right" }); doc.text("Erstellt " + dmy(new Date()), mx + W, y + 5, { align: "right" });
+    doc.setLineWidth(0.6); doc.line(mx, y + 8, mx + W, y + 8);
+    var fri = addDays(mon, 6); y += 16;
+    doc.setFontSize(8); doc.setTextColor(110); doc.text("NAME", mx, y); doc.text("WOCHE", mx + 70, y); doc.text("PAUSE-STANDARD", mx + 130, y); doc.setTextColor(0);
+    doc.setFontSize(11); doc.text(person.name, mx, y + 5); doc.text("KW " + isoWeek(mon).w + " · " + dmy(mon) + " – " + dmy(fri), mx + 70, y + 5); doc.text(defPause + " Min.", mx + 130, y + 5);
+    y += 13; var heads = ["Datum", "Baustelle", "Ein", "Pause", "Aus", "Std.", "Hinweis"], rh = 8;
+    doc.setFillColor(31, 26, 82); doc.rect(mx, y, W, rh, "F"); doc.setTextColor(245, 217, 138); doc.setFontSize(8); doc.setFont("helvetica", "bold");
+    heads.forEach(function (h, i) { doc.text(h.toUpperCase(), cx[i] + 1.5, y + 5.4); }); doc.setTextColor(0); y += rh;
+    var tot = 0;
+    for (var i = 0; i < 7; i++) {
+      var dk = key(addDays(mon, i)), r = person.rows.filter(function (x) { return x.tag === dk; })[0]; if (!r) continue;
+      var c = stCalc(r, defPause); if (c.work != null) tot += c.work;
+      var hint = []; if (c.art === "auto") hint.push("Pause automatisch"); if (!r.aus) hint.push("Feierabend fehlt"); if (r.korr) hint.push("korrigiert: " + stKorr(r));
+      var pz = c.art === "gestempelt" ? stHm(r.p_von) + "–" + stHm(r.p_bis) : c.pause + " Min.";
+      var cells = [["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][i] + " " + pad(fromKey(dk).getDate()) + "." + pad(fromKey(dk).getMonth() + 1) + ".", r.obj || r.nr || "", stHm(r.ein), pz, stHm(r.aus), stStd(c.work), ""];
+      doc.setFont("helvetica", "normal"); doc.setFontSize(8.5);
+      cells.forEach(function (s, k) { if (k === 6) return; var t = doc.splitTextToSize(String(s), cw[k] - 2)[0] || ""; if (k === 5) { doc.setFont("helvetica", "bold"); doc.text(t, cx[k] + cw[k] - 1.5, y + 5.4, { align: "right" }); doc.setFont("helvetica", "normal"); } else doc.text(t, cx[k] + 1.5, y + 5.4); });
+      doc.setFontSize(7); var hl = doc.splitTextToSize(hint.join("; "), cw[6] - 1); doc.text(hl.slice(0, 2), cx[6] + 1, y + 3.6);
+      doc.setLineWidth(0.1); doc.line(mx, y + rh, mx + W, y + rh); y += rh;
+    }
+    doc.setFillColor(246, 241, 225); doc.rect(mx, y, W, rh + 1, "F"); doc.setLineWidth(0.4); doc.line(mx, y, mx + W, y);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.text("Total Woche", mx + 1.5, y + 6); doc.text(stStd(tot), cx[5] + cw[5] - 1.5, y + 6, { align: "right" }); y += rh + 9;
+    doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(100);
+    doc.text(doc.splitTextToSize("Stunden als Dezimalzahl mit zwei Stellen (z. B. 8.50 = 8 Std. 30 Min.). «Pause automatisch»: keine Pause gestempelt, die Standardpause wurde abgezogen. «korrigiert»: Zeit vom Büro von Hand geändert.", W), mx, y);
+    doc.setTextColor(0); y += 26; doc.setLineWidth(0.2);
+    doc.line(mx, y, mx + 80, y); doc.line(mx + 100, y, mx + W, y); doc.setFontSize(8); doc.setTextColor(100); doc.text("Datum / Unterschrift Büro", mx, y + 4); doc.text("Datum / Unterschrift Mitarbeiter", mx + 100, y + 4);
+    return doc;
+  }
+  function openStempel() {
+    closeStempel(); closeTemp(); closeMembers(); closeSites(); hideSug();
+    var busy = false, wk = key(mondayOf(new Date())), cfg = 60, chips = [], tage = [], stationN = null, edit = null;
+    var msg = el("div", { "class": "status", role: "status" });
+    var say = function (t, c) { msg.textContent = t || ""; msg.className = "status" + (c ? " " + c : ""); };
+    var stBox = el("div", { "class": "editbox" }), cfgBox = el("div", { "class": "editbox" }), chipList = el("div", { "class": "slist", role: "list" }), wkBox = el("div", {});
+    var close = el("button", { type: "button", "class": "btn", text: "Schliessen" });
+    var sheet = el("div", { "class": "sheet" }, [el("h2", { text: "Stempeluhr" }),
+      el("p", { text: "Temporäre stempeln mit ihrem Chip auf der Station (eigene Seite). Hier siehst du die Zeiten, korrigierst sie und gibst den Stempelrapport und den Wochenrapport als PDF aus." }),
+      stBox, cfgBox, msg, el("div", { "class": "lbl", text: "Chips" }), chipList, el("div", { "class": "lbl", text: "Zeiten" }), wkBox, el("div", { "class": "actions" }, [close])]);
+    var ov = el("div", { "class": "overlay sites", id: "stempelAdm", role: "dialog", "aria-modal": "true", "aria-label": "Stempeluhr" }, [sheet]);
+    async function call(fn, args) {
+      if (!sb || !user) return { er: "Bitte zuerst anmelden." };
+      if (!navigator.onLine) return { er: "Keine Verbindung. Dafür brauchst du Internet." };
+      try { var r = await sb.rpc(fn, args || {}); return r.error ? { er: stMsg(r.error) } : { data: r.data }; } catch (e) { return { er: stMsg(e) }; }
+    }
+    function sitesList() { var s = sharedGet(); return s && s.rows ? s.rows : []; }
+    async function load() {
+      var a = await call("st_admin_chips"); if (a.er) { say(a.er, "bad"); return; } chips = a.data || [];
+      var c = await call("st_cfg_get"); if (!c.er && typeof c.data === "number") cfg = c.data;
+      var n = await call("st_station_status"); if (!n.er) stationN = n.data;
+      var t = await call("st_admin_tage", { p_d1: wk, p_d2: key(addDays(fromKey(wk), 6)) }); if (t.er) { say(t.er, "bad"); return; } tage = t.data || [];
+      say(""); drawAll();
+    }
+    async function run(fn, args, okText) {
+      if (busy) return null; busy = true; say("Einen Moment …");
+      try { var r = await call(fn, args); if (r.er) { say(r.er, "bad"); return null; } await load(); if (okText) say(okText, "ok"); return r; } finally { busy = false; }
+    }
+    function drawStation() {
+      stBox.textContent = ""; stBox.appendChild(el("div", { "class": "lbl", text: "Station" }));
+      var link = location.origin + location.pathname.replace(/[^\/]*$/, "") + "station.html";
+      stBox.appendChild(el("div", { "class": "status", text: stationN ? "Eingerichtet (" + stationN + (stationN === 1 ? " Gerät" : " Geräte") + ")." : "Noch keine Station eingerichtet." }));
+      stBox.appendChild(el("div", { "class": "status", text: "Adresse für das Station-Gerät: " + link }));
+      var em = el("input", { type: "email", autocomplete: "off", placeholder: "E-Mail des Station-Kontos (aus Supabase)", "aria-label": "E-Mail des Station-Kontos" });
+      var go = el("button", { type: "button", "class": "btn", text: "Station einrichten" });
+      go.addEventListener("click", function () { var v = em.value.trim(); if (!v) { say("Bitte die E-Mail des Station-Kontos eingeben.", "bad"); return; } run("st_station_registrieren", { p_email: v }, "Station eingerichtet."); });
+      stBox.appendChild(em); stBox.appendChild(el("div", { "class": "actions" }, [go]));
+      stBox.appendChild(el("small", { text: "Einmalig: In Supabase unter Authentication ein Konto für das Gerät anlegen (E-Mail und Passwort), die E-Mail hier eintragen. Auf dem Gerät meldest du dich damit an." }));
+    }
+    function drawCfg() {
+      cfgBox.textContent = ""; cfgBox.appendChild(el("div", { "class": "lbl", text: "Pause automatisch (Minuten)" }));
+      var inp = el("input", { type: "number", inputmode: "numeric", min: "0", max: "240", value: String(cfg), "aria-label": "Pause in Minuten" });
+      var sv = el("button", { type: "button", "class": "btn", text: "Speichern" });
+      sv.addEventListener("click", function () { var v = parseInt(inp.value, 10); if (!(v >= 0 && v <= 240)) { say("Pause von 0 bis 240 Minuten.", "bad"); return; } run("st_cfg_set", { p_pause: v }, "Gespeichert."); });
+      cfgBox.appendChild(inp); cfgBox.appendChild(el("div", { "class": "actions" }, [sv]));
+      cfgBox.appendChild(el("small", { text: "Wird abgezogen, wenn eine Person die Pause nicht stempelt." }));
+    }
+    function drawChips() {
+      chipList.textContent = "";
+      if (!chips.length) { chipList.appendChild(el("div", { "class": "status", text: "Noch keine Chips. Neue Chips werden direkt auf der Station einer Person zugeordnet." })); return; }
+      chips.forEach(function (c) {
+        var t = el("div", { "class": "t" }); t.appendChild(el("b", { text: c.name })); t.appendChild(el("small", { text: "Chip …" + String(c.uid).slice(-6) + " · " + (c.gesperrt ? "gesperrt" : "aktiv") }));
+        var b1 = el("button", { type: "button", text: "Umbenennen" }), b2 = el("button", { type: "button", text: c.gesperrt ? "Entsperren" : "Sperren" }), b3 = el("button", { type: "button", "class": "x", text: "Entfernen" });
+        b1.addEventListener("click", function () { var n = prompt("Neuer Name:", c.name); if (n && n.trim().length > 1) run("st_admin_chip_set", { p_id: c.id, p_name: n.trim(), p_gesperrt: c.gesperrt }, "Name gespeichert."); });
+        b2.addEventListener("click", function () { run("st_admin_chip_set", { p_id: c.id, p_name: c.name, p_gesperrt: !c.gesperrt }, c.gesperrt ? c.name + " ist entsperrt." : c.name + " ist gesperrt."); });
+        b3.addEventListener("click", function () { if (confirm(c.name + " mit allen gestempelten Zeiten entfernen? Das lässt sich nicht rückgängig machen. Zum Sperren reicht «Sperren».")) run("st_admin_chip_loeschen", { p_id: c.id }, c.name + " ist entfernt."); });
+        chipList.appendChild(el("div", { "class": "srow stack", role: "listitem" }, [t, el("div", { "class": "acts" }, [b1, b2, b3])]));
+      });
+    }
+    function persons() {
+      var P = {}; chips.forEach(function (c) { P[c.id] = { id: c.id, name: c.name, rows: [] }; });
+      tage.forEach(function (r) { if (!P[r.chip_id]) P[r.chip_id] = { id: r.chip_id, name: r.name, rows: [] }; r.tag = String(r.tag).slice(0, 10); P[r.chip_id].rows.push(r); });
+      return Object.keys(P).map(function (k) { return P[k]; }).filter(function (p) { return p.rows.length; }).sort(function (a, b) { return a.name.localeCompare(b.name, "de"); });
+    }
+    async function pdfOut(kind, p, all) {
+      var mon = fromKey(wk), doc = null;
+      try {
+        if (kind === "stempel") doc = stRepPdf(p, mon, cfg);
+        else if (all) { var n = 0; persons().forEach(function (x) { var d = stWeekPdf(x, mon, cfg, doc); if (d) { doc = d; n++; } }); if (!n) doc = null; }
+        else doc = stWeekPdf(p, mon, cfg);
+      } catch (e) { doc = null; }
+      if (!doc) { say("PDF-Bibliothek nicht geladen. Bitte Internet prüfen.", "bad"); return; }
+      var nm = all ? "Temporaere" : String(p.name).replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/Ä/g, "Ae").replace(/Ö/g, "Oe").replace(/Ü/g, "Ue").replace(/ß/g, "ss").replace(/[^\w\-]+/g, "_");
+      await sharePdf(doc, (kind === "stempel" ? "Stempelrapport_" : "Wochenrapport_") + nm + "_KW" + isoWeek(mon).w + ".pdf", kind === "stempel" ? "Stempelrapport" : "Wochenrapport");
+    }
+    function drawEdit(p, r, dk) { /* Tag bearbeiten oder nachtragen */
+      var box = el("div", { "class": "editbox" }), f = {};
+      function fld(lab, type, val, w) { var i = el("input", { type: type, value: val || "", "aria-label": lab }); if (w) i.setAttribute("style", "max-width:" + w); box.appendChild(el("div", { "class": "lbl", text: lab })); box.appendChild(i); return i; }
+      box.appendChild(el("div", { "class": "lbl", text: p.name + " · " + dmy(fromKey(dk)) }));
+      f.ein = fld("Einstempeln", "time", r ? stHm(r.ein) : ""); f.pv = fld("Pause von", "time", r ? stHm(r.p_von) : ""); f.pb = fld("Pause bis", "time", r ? stHm(r.p_bis) : ""); f.aus = fld("Feierabend", "time", r ? stHm(r.aus) : "");
+      f.pm = fld("Pause in Minuten (überschreibt, leer = gestempelt oder Standard)", "number", r && r.pause_man != null ? String(r.pause_man) : "");
+      var sl = sitesList(), sel = null, nrI = null;
+      if (sl.length) { sel = el("select", { "aria-label": "Baustelle" }); sel.appendChild(el("option", { value: "", text: "(keine)" })); sl.forEach(function (s) { var o = el("option", { value: String(s.nr), text: String(s.nr) + " · " + (s.name || "") }); sel.appendChild(o); });
+        if (r && r.nr) { var has = sl.some(function (s) { return String(s.nr) === String(r.nr); }); if (!has) sel.appendChild(el("option", { value: String(r.nr), text: String(r.nr) + " · " + (r.obj || "") })); sel.value = String(r.nr); }
+        box.appendChild(el("div", { "class": "lbl", text: "Baustelle" })); box.appendChild(sel); }
+      else { nrI = fld("Baustelle (Nummer)", "text", r ? r.nr : ""); }
+      var sv = el("button", { type: "button", "class": "btn primary", text: "Speichern" }), cn = el("button", { type: "button", "class": "btn", text: "Abbrechen" }), acts = [sv];
+      if (r) { var dl = el("button", { type: "button", "class": "x", text: "Tag löschen" }); dl.addEventListener("click", function () { if (confirm("Diesen Tag löschen?")) { edit = null; run("st_admin_tag_loeschen", { p_id: r.id }, "Tag gelöscht."); } }); acts.push(dl); }
+      acts.push(cn);
+      sv.addEventListener("click", function () {
+        if (!f.ein.value && !f.aus.value) { say("Mindestens Einstempeln oder Feierabend eintragen.", "bad"); return; }
+        var ein = stIso(dk, f.ein.value), pv = stIso(dk, f.pv.value), pb = stIso(dk, f.pb.value), aus = stIso(dk, f.aus.value, ein);
+        var nr = sel ? sel.value : nrI.value.trim(), ob = "";
+        if (sel) { sl.forEach(function (s) { if (String(s.nr) === nr) ob = s.name || ""; }); if (!ob && r && String(r.nr) === nr) ob = r.obj || ""; } else if (r && String(r.nr) === nr) ob = r.obj || "";
+        var pm = f.pm.value === "" ? null : Math.max(0, Math.min(240, parseInt(f.pm.value, 10) || 0));
+        edit = null; run("st_admin_tag_set", { p_chip_id: p.id, p_tag: dk, p_nr: nr, p_obj: ob, p_ein: ein, p_p_von: pv, p_p_bis: pb, p_aus: aus, p_pause_man: pm }, "Gespeichert.");
+      });
+      cn.addEventListener("click", function () { edit = null; drawWeek(); });
+      box.appendChild(el("div", { "class": "actions" }, acts)); return box;
+    }
+    function drawWeek() {
+      wkBox.textContent = "";
+      var mon = fromKey(wk), nav = el("div", { "class": "actions" }), pv = el("button", { type: "button", text: "◀" }), nx = el("button", { type: "button", text: "▶" });
+      var cur = el("div", { "class": "status", text: "KW " + isoWeek(mon).w + " · " + dmy(mon) + " – " + dmy(addDays(mon, 6)) });
+      pv.addEventListener("click", function () { wk = key(addDays(fromKey(wk), -7)); edit = null; load(); }); nx.addEventListener("click", function () { wk = key(addDays(fromKey(wk), 7)); edit = null; load(); });
+      nav.appendChild(pv); nav.appendChild(cur); nav.appendChild(nx); wkBox.appendChild(nav);
+      var P = persons();
+      if (!P.length) wkBox.appendChild(el("div", { "class": "status", text: "In dieser Woche wurde noch nichts gestempelt." }));
+      if (P.length > 1) { var all = el("button", { type: "button", "class": "btn", text: "Alle Wochenrapporte (1 PDF)" }); all.addEventListener("click", function () { pdfOut("woche", null, true); }); wkBox.appendChild(all); }
+      P.forEach(function (p) {
+        var card = el("div", { "class": "editbox" }); card.appendChild(el("div", { "class": "lbl", text: p.name }));
+        var tot = 0;
+        for (var i = 0; i < 7; i++) {
+          var dk = key(addDays(mon, i)), r = p.rows.filter(function (x) { return x.tag === dk; })[0]; if (!r) continue;
+          var c = stCalc(r, cfg); if (c.work != null) tot += c.work;
+          var tx = [["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][i] + " " + pad(fromKey(dk).getDate()) + "." + pad(fromKey(dk).getMonth() + 1) + ".", stHm(r.ein) + " – " + (r.aus ? stHm(r.aus) : "fehlt")].join("  ");
+          var det = "Pause " + (c.art === "gestempelt" ? stHm(r.p_von) + "–" + stHm(r.p_bis) : c.pause + " Min.") + " (" + (c.art === "auto" ? "automatisch" : c.art === "korr" ? "von Hand" : "gestempelt") + ")" + (r.obj ? " · " + r.obj : "") + (r.korr ? " · korrigiert: " + stKorr(r) : "");
+          var t = el("div", { "class": "t" }); t.appendChild(el("b", { text: tx })); t.appendChild(el("small", { text: det, "class": (!r.aus || r.korr) ? "bad" : "" }));
+          var h = el("b", { text: stStd(c.work), style: "white-space:nowrap" }), eb = el("button", { type: "button", text: "Ändern" });
+          (function (r, dk) { eb.addEventListener("click", function () { edit = { id: p.id, dk: dk }; drawWeek(); }); })(r, dk);
+          card.appendChild(el("div", { "class": "srow", role: "listitem" }, [t, h, eb]));
+          if (edit && edit.id === p.id && edit.dk === dk) card.appendChild(drawEdit(p, r, dk));
+        }
+        card.appendChild(el("div", { "class": "status", text: "Total Woche: " + stStd(tot) + " Std." }));
+        if (edit && edit.id === p.id && edit.dk && !p.rows.some(function (x) { return x.tag === edit.dk; })) card.appendChild(drawEdit(p, null, edit.dk));
+        var dI = el("input", { type: "date", value: wk, min: wk, max: key(addDays(mon, 6)), "aria-label": "Tag nachtragen" }), nb = el("button", { type: "button", text: "Tag nachtragen" });
+        nb.addEventListener("click", function () { if (!dI.value) return; if (p.rows.some(function (x) { return x.tag === dI.value; })) { edit = { id: p.id, dk: dI.value }; } else edit = { id: p.id, dk: dI.value }; drawWeek(); });
+        var b1 = el("button", { type: "button", "class": "btn primary", text: "Wochenrapport (PDF)" }), b2 = el("button", { type: "button", "class": "btn", text: "Stempelrapport (PDF)" });
+        b1.addEventListener("click", function () { pdfOut("woche", p); }); b2.addEventListener("click", function () { pdfOut("stempel", p); });
+        card.appendChild(el("div", { "class": "actions" }, [dI, nb])); card.appendChild(el("div", { "class": "actions" }, [b1, b2]));
+        wkBox.appendChild(card);
+      });
+      if (!P.length && chips.length) { /* Tag nachtragen ohne bisherigen Stempel */
+        chips.forEach(function (c) { var dI = el("input", { type: "date", value: wk, min: wk, max: key(addDays(mon, 6)), "aria-label": "Tag nachtragen" }), nb = el("button", { type: "button", text: c.name + ": Tag nachtragen" }); nb.addEventListener("click", function () { if (!dI.value) return; edit = { id: c.id, dk: dI.value, name: c.name }; var p = { id: c.id, name: c.name, rows: [] }; wkBox.appendChild(drawEdit(p, null, dI.value)); }); wkBox.appendChild(el("div", { "class": "actions" }, [dI, nb])); });
+      }
+    }
+    function drawAll() { drawStation(); drawCfg(); drawChips(); drawWeek(); }
+    close.addEventListener("click", closeStempel);
+    ov.addEventListener("click", function (ev) { if (ev.target === ov) closeStempel(); });
+    document.body.appendChild(ov); drawAll(); load();
+  }
+
   /* ---------- Offerte ohne Preise und Stundenvorgabe pro Baustelle ---------- */
   var PDFJS_URL = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js", PDFJS_WORKER = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
   var OFF_LONG = 1800, OFF_MAXP = 12, OFF_MAXCHARS = 5400000;
@@ -6522,8 +6727,8 @@ function openReport(pre) {
   function openMenu() {
     if ($("menu")) { closeMenu(); return; }
     var items = [["Baustellen-Liste", function () { openSites("search"); }], ["Baustellenrapport", function () { openReport(); }], ["Regie-Rapport", function () { openRegie(); }], ["Abnahmeprotokoll", function () { openAbnahme(); }], ["Aufgaben", openMaengel], ["Baustellen-Info", function () { openColors(); }], ["Stundenübersicht", function () { openGleit(); }], ["Feiertage", function () { openFeiertage(); }], ["Farbverbrauch-Rechner", openFV]];
-    if (isAdmin()) { items.push(["Spesen", openSpesen]); items.push(["Kalkulator", null, [["Maler-Kalkulator", openKK], ["Novacolor", openNC], ["Naturofloor", openNF]]]); items.push(["Ausmass", openM2]); items.push(["Dateien ablegen", openDateien]); items.push(["Auswertung pro Baustelle", openBilanz]); items.push(["Wochen-Status", openWstat], ["Speicherplatz", openSpeicher]); items.push(["Kunden", openKunden]); items.push(["Neue Registrierungen & Mitarbeiter", openMembers]); items.push(["Temporäre Personen", openTemp]); items.push(["Jahresabschluss", openAbschluss]); }
-    if (isBuero()) { items = [["Baustellen-Liste", function () { openSites("search"); }], ["Baustelle hinzufügen", function () { openSites("add"); }], ["Regie-Rapport", function () { openRegie(); }], ["Abnahmeprotokoll", function () { openAbnahme(); }], ["Aufgaben", openMaengel], ["Baustellen-Info", function () { openColors(); }], ["Dateien ablegen", openDateien], ["Auswertung pro Baustelle", openBilanz], ["Wochen-Status", openWstat], ["Speicherplatz", openSpeicher], ["Kunden", openKunden], ["Mitarbeiter hinzufügen", openMembers], ["Temporäre Personen", openTemp]]; }
+    if (isAdmin()) { items.push(["Spesen", openSpesen]); items.push(["Kalkulator", null, [["Maler-Kalkulator", openKK], ["Novacolor", openNC], ["Naturofloor", openNF]]]); items.push(["Ausmass", openM2]); items.push(["Dateien ablegen", openDateien]); items.push(["Auswertung pro Baustelle", openBilanz]); items.push(["Wochen-Status", openWstat], ["Speicherplatz", openSpeicher]); items.push(["Kunden", openKunden]); items.push(["Neue Registrierungen & Mitarbeiter", openMembers]); items.push(["Temporäre Personen", openTemp]); items.push(["Stempeluhr", openStempel]); items.push(["Jahresabschluss", openAbschluss]); }
+    if (isBuero()) { items = [["Baustellen-Liste", function () { openSites("search"); }], ["Baustelle hinzufügen", function () { openSites("add"); }], ["Regie-Rapport", function () { openRegie(); }], ["Abnahmeprotokoll", function () { openAbnahme(); }], ["Aufgaben", openMaengel], ["Baustellen-Info", function () { openColors(); }], ["Dateien ablegen", openDateien], ["Auswertung pro Baustelle", openBilanz], ["Wochen-Status", openWstat], ["Speicherplatz", openSpeicher], ["Kunden", openKunden], ["Mitarbeiter hinzufügen", openMembers], ["Temporäre Personen", openTemp], ["Stempeluhr", openStempel]]; }
     if (isOwner()) { items.push(["Monats- / Jahresübersicht", openUebersicht]); items.push(["Inhaber: Abos", openAbos]); items.push(["Inhaber: Firma wechseln", openOwner]); }
     (function () { /* Stundenübersicht und Monats-/Jahresübersicht zusammen in einem aufklappbaren Eintrag */
       var iS = -1, iU = -1; items.forEach(function (it, i) { if (it[0] === "Stundenübersicht") iS = i; if (it[0] === "Monats- / Jahresübersicht") iU = i; });
