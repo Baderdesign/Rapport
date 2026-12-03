@@ -2171,11 +2171,14 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     if (!hm) return null; var p = fromKey(dk), t = hm.split(":"), d = new Date(p.getFullYear(), p.getMonth(), p.getDate(), +t[0], +t[1]);
     if (after && d.getTime() <= Date.parse(after)) d = new Date(d.getTime() + 864e5); return d.toISOString();
   }
+  function stPausen(r) { var a = Array.isArray(r.pausen) ? r.pausen : []; if (!a.length && r.p_von) a = [{ von: r.p_von, bis: r.p_bis || null }]; return a; }
+  function stPz(r) { return stPausen(r).map(function (x) { return stHm(x.von) + "–" + (x.bis ? stHm(x.bis) : "?"); }).join(", "); }
   function stCalc(r, defPause) { /* Pause und Arbeitszeit eines Tages; «art» sagt, woher die Pause kommt */
-    var o = { pause: 0, art: "auto", work: null };
+    var o = { pause: 0, art: "auto", work: null }, ps = stPausen(r), zu = ps.filter(function (x) { return x.von && x.bis; });
     if (r.pause_man != null) { o.pause = r.pause_man; o.art = "korr"; }
-    else if (r.p_von && r.p_bis) { o.pause = Math.max(0, stMin(r.p_bis) - stMin(r.p_von)); o.art = "gestempelt"; }
+    else if (zu.length) { zu.forEach(function (x) { o.pause += Math.max(0, stMin(x.bis) - stMin(x.von)); }); o.art = "gestempelt"; }
     else o.pause = defPause;
+    o.offen = ps.some(function (x) { return x.von && !x.bis; });
     if (r.ein && r.aus) o.work = Math.max(0, stMin(r.aus) - stMin(r.ein) - o.pause);
     return o;
   }
@@ -2194,7 +2197,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
   function stRepPdf(person, mon, defPause) { /* Stempelrapport: eine Woche, eine Person, A4 hoch */
     var J = window.jspdf && window.jspdf.jsPDF; if (!J) return null;
     var doc = new J({ orientation: "portrait", unit: "mm", format: "a4" }), mx = 14, y = 18, W = 182;
-    var cx = [mx, mx + 22, mx + 66, mx + 86, mx + 116, mx + 134, mx + 150], cw = [22, 44, 20, 30, 18, 16, 32];
+    var cx = [mx, mx + 20, mx + 56, mx + 70, mx + 116, mx + 130, mx + 144], cw = [20, 36, 14, 46, 14, 14, 38];
     doc.setFont("helvetica", "bold"); doc.setFontSize(18); doc.text("Stempelrapport", mx, y);
     doc.setFontSize(9); doc.setFont("helvetica", "normal"); doc.text("Temporäre Mitarbeitende", mx, y + 5);
     var fm = memberGet(); doc.text(String((fm && fm.firma) || ""), mx + W, y, { align: "right" }); doc.text("Erstellt " + dmy(new Date()), mx + W, y + 5, { align: "right" });
@@ -2203,18 +2206,19 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     doc.setFontSize(8); doc.setTextColor(110); doc.text("NAME", mx, y); doc.text("WOCHE", mx + 70, y); doc.text("PAUSE-STANDARD", mx + 130, y); doc.setTextColor(0);
     doc.setFontSize(11); doc.text(person.name, mx, y + 5); doc.text("KW " + isoWeek(mon).w + " · " + dmy(mon) + " – " + dmy(fri), mx + 70, y + 5); doc.text(defPause + " Min.", mx + 130, y + 5);
     y += 13; var heads = ["Datum", "Baustelle", "Ein", "Pause", "Aus", "Std.", "Hinweis"], rh = 8;
-    doc.setFillColor(31, 26, 82); doc.rect(mx, y, W, rh, "F"); doc.setTextColor(245, 217, 138); doc.setFontSize(8); doc.setFont("helvetica", "bold");
-    heads.forEach(function (h, i) { doc.text(h.toUpperCase(), cx[i] + 1.5, y + 5.4); }); doc.setTextColor(0); y += rh;
+    doc.setFillColor(31, 26, 82); doc.rect(mx, y, W, rh, "F"); rh = 11; doc.setTextColor(245, 217, 138); doc.setFontSize(8); doc.setFont("helvetica", "bold");
+    heads.forEach(function (h, i) { doc.text(h.toUpperCase(), cx[i] + 1.5, y + 5.4); }); doc.setTextColor(0); y += 8;
     var tot = 0;
     for (var i = 0; i < 7; i++) {
       var dk = key(addDays(mon, i)), r = person.rows.filter(function (x) { return x.tag === dk; })[0]; if (!r) continue;
       var c = stCalc(r, defPause); if (c.work != null) tot += c.work;
-      var hint = []; if (c.art === "auto") hint.push("Pause automatisch"); if (!r.aus) hint.push("Feierabend fehlt"); if (r.korr) hint.push("korrigiert: " + stKorr(r));
-      var pz = c.art === "gestempelt" ? stHm(r.p_von) + "–" + stHm(r.p_bis) : c.pause + " Min.";
+      var hint = []; if (c.art === "auto") hint.push("Pause automatisch"); if (c.offen) hint.push("Pause nicht beendet"); if (!r.aus) hint.push("Feierabend fehlt"); if (r.korr) hint.push("korrigiert: " + stKorr(r));
+      var pz = c.pause + " Min.";
       var cells = [["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][i] + " " + pad(fromKey(dk).getDate()) + "." + pad(fromKey(dk).getMonth() + 1) + ".", r.obj || r.nr || "", stHm(r.ein), pz, stHm(r.aus), stStd(c.work), ""];
       doc.setFont("helvetica", "normal"); doc.setFontSize(8.5);
-      cells.forEach(function (s, k) { if (k === 6) return; var t = doc.splitTextToSize(String(s), cw[k] - 2)[0] || ""; if (k === 5) { doc.setFont("helvetica", "bold"); doc.text(t, cx[k] + cw[k] - 1.5, y + 5.4, { align: "right" }); doc.setFont("helvetica", "normal"); } else doc.text(t, cx[k] + 1.5, y + 5.4); });
-      doc.setFontSize(7); var hl = doc.splitTextToSize(hint.join("; "), cw[6] - 1); doc.text(hl.slice(0, 2), cx[6] + 1, y + 3.6);
+      cells.forEach(function (s, k) { if (k === 6) return; var t = doc.splitTextToSize(String(s), cw[k] - 2)[0] || ""; if (k === 5) { doc.setFont("helvetica", "bold"); doc.text(t, cx[k] + cw[k] - 1.5, y + 4.4, { align: "right" }); doc.setFont("helvetica", "normal"); } else doc.text(t, cx[k] + 1.5, y + 4.4); });
+      doc.setFontSize(7); var hl = doc.splitTextToSize(hint.join("; "), cw[6] - 1); doc.text(hl.slice(0, 3), cx[6] + 1, y + 3.4);
+      if (c.art === "gestempelt") { var pl = doc.splitTextToSize(stPz(r), cw[3] - 2); doc.text(pl.slice(0, 2), cx[3] + 1.5, y + 8); }
       doc.setLineWidth(0.1); doc.line(mx, y + rh, mx + W, y + rh); y += rh;
     }
     doc.setFillColor(246, 241, 225); doc.rect(mx, y, W, rh + 1, "F"); doc.setLineWidth(0.4); doc.line(mx, y, mx + W, y);
@@ -2304,8 +2308,20 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
       var box = el("div", { "class": "editbox" }), f = {};
       function fld(lab, type, val, w) { var i = el("input", { type: type, value: val || "", "aria-label": lab }); if (w) i.setAttribute("style", "max-width:" + w); box.appendChild(el("div", { "class": "lbl", text: lab })); box.appendChild(i); return i; }
       box.appendChild(el("div", { "class": "lbl", text: p.name + " · " + dmy(fromKey(dk)) }));
-      f.ein = fld("Einstempeln", "time", r ? stHm(r.ein) : ""); f.pv = fld("Pause von", "time", r ? stHm(r.p_von) : ""); f.pb = fld("Pause bis", "time", r ? stHm(r.p_bis) : ""); f.aus = fld("Feierabend", "time", r ? stHm(r.aus) : "");
-      f.pm = fld("Pause in Minuten (überschreibt, leer = gestempelt oder Standard)", "number", r && r.pause_man != null ? String(r.pause_man) : "");
+      f.ein = fld("Einstempeln", "time", r ? stHm(r.ein) : "");
+      var PZ = (r ? stPausen(r) : []).map(function (x) { return { von: stHm(x.von), bis: stHm(x.bis) }; }), pzBox = el("div", {});
+      function drawPz() {
+        pzBox.textContent = ""; pzBox.appendChild(el("div", { "class": "lbl", text: "Pausen" }));
+        PZ.forEach(function (x, i) {
+          var a = el("input", { type: "time", value: x.von, "aria-label": "Pause " + (i + 1) + " von" }), b = el("input", { type: "time", value: x.bis, "aria-label": "Pause " + (i + 1) + " bis" }), d = el("button", { type: "button", "class": "x", text: "Entfernen" });
+          a.addEventListener("input", function () { x.von = a.value; }); b.addEventListener("input", function () { x.bis = b.value; }); d.addEventListener("click", function () { PZ.splice(i, 1); drawPz(); });
+          pzBox.appendChild(el("div", { "class": "actions" }, [a, b, d]));
+        });
+        var ad = el("button", { type: "button", text: "Pause hinzufügen" }); ad.addEventListener("click", function () { PZ.push({ von: "", bis: "" }); drawPz(); }); pzBox.appendChild(el("div", { "class": "actions" }, [ad]));
+      }
+      drawPz(); box.appendChild(pzBox);
+      f.aus = fld("Feierabend", "time", r ? stHm(r.aus) : "");
+      f.pm = fld("Pause gesamt in Minuten (überschreibt die Pausen, leer = gestempelt oder Standard)", "number", r && r.pause_man != null ? String(r.pause_man) : "");
       var sl = sitesList(), sel = null, nrI = null;
       if (sl.length) { sel = el("select", { "aria-label": "Baustelle" }); sel.appendChild(el("option", { value: "", text: "(keine)" })); sl.forEach(function (s) { var o = el("option", { value: String(s.nr), text: String(s.nr) + " · " + (s.name || "") }); sel.appendChild(o); });
         if (r && r.nr) { var has = sl.some(function (s) { return String(s.nr) === String(r.nr); }); if (!has) sel.appendChild(el("option", { value: String(r.nr), text: String(r.nr) + " · " + (r.obj || "") })); sel.value = String(r.nr); }
@@ -2316,11 +2332,12 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
       acts.push(cn);
       sv.addEventListener("click", function () {
         if (!f.ein.value && !f.aus.value) { say("Mindestens Einstempeln oder Feierabend eintragen.", "bad"); return; }
-        var ein = stIso(dk, f.ein.value), pv = stIso(dk, f.pv.value), pb = stIso(dk, f.pb.value), aus = stIso(dk, f.aus.value, ein);
+        var ein = stIso(dk, f.ein.value), aus = stIso(dk, f.aus.value, ein), pz = [];
+        PZ.forEach(function (x) { if (x.von) pz.push({ von: stIso(dk, x.von), bis: x.bis ? stIso(dk, x.bis) : null }); });
         var nr = sel ? sel.value : nrI.value.trim(), ob = "";
         if (sel) { sl.forEach(function (s) { if (String(s.nr) === nr) ob = s.name || ""; }); if (!ob && r && String(r.nr) === nr) ob = r.obj || ""; } else if (r && String(r.nr) === nr) ob = r.obj || "";
         var pm = f.pm.value === "" ? null : Math.max(0, Math.min(240, parseInt(f.pm.value, 10) || 0));
-        edit = null; run("st_admin_tag_set", { p_chip_id: p.id, p_tag: dk, p_nr: nr, p_obj: ob, p_ein: ein, p_p_von: pv, p_p_bis: pb, p_aus: aus, p_pause_man: pm }, "Gespeichert.");
+        edit = null; run("st_admin_tag_set", { p_chip_id: p.id, p_tag: dk, p_nr: nr, p_obj: ob, p_ein: ein, p_pausen: pz, p_aus: aus, p_pause_man: pm }, "Gespeichert.");
       });
       cn.addEventListener("click", function () { edit = null; drawWeek(); });
       box.appendChild(el("div", { "class": "actions" }, acts)); return box;
@@ -2341,7 +2358,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
           var dk = key(addDays(mon, i)), r = p.rows.filter(function (x) { return x.tag === dk; })[0]; if (!r) continue;
           var c = stCalc(r, cfg); if (c.work != null) tot += c.work;
           var tx = [["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][i] + " " + pad(fromKey(dk).getDate()) + "." + pad(fromKey(dk).getMonth() + 1) + ".", stHm(r.ein) + " – " + (r.aus ? stHm(r.aus) : "fehlt")].join("  ");
-          var det = "Pause " + (c.art === "gestempelt" ? stHm(r.p_von) + "–" + stHm(r.p_bis) : c.pause + " Min.") + " (" + (c.art === "auto" ? "automatisch" : c.art === "korr" ? "von Hand" : "gestempelt") + ")" + (r.obj ? " · " + r.obj : "") + (r.korr ? " · korrigiert: " + stKorr(r) : "");
+          var det = "Pause " + c.pause + " Min." + (c.art === "gestempelt" ? " (" + stPz(r) + ")" : c.art === "auto" ? " (automatisch)" : " (von Hand)") + (c.offen ? " · Pause nicht beendet" : "") + (r.obj ? " · " + r.obj : "") + (r.korr ? " · korrigiert: " + stKorr(r) : "");
           var t = el("div", { "class": "t" }); t.appendChild(el("b", { text: tx })); t.appendChild(el("small", { text: det, "class": (!r.aus || r.korr) ? "bad" : "" }));
           var h = el("b", { text: stStd(c.work), style: "white-space:nowrap" }), eb = el("button", { type: "button", text: "Ändern" });
           (function (r, dk) { eb.addEventListener("click", function () { edit = { id: p.id, dk: dk }; drawWeek(); }); })(r, dk);

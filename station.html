@@ -133,6 +133,7 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
   /* ---------- Zustand einer Person (heute) ---------- */
   function stateOf(uid) {
     var s = states[uid], today = dkey(new Date());
+    if (s && !s.pausen) { s.pausen = s.p_von ? [{ von: s.p_von, bis: s.p_bis || null }] : []; }
     if (s && s.tag === today) return s;
     if (s && s.ein && !s.aus && s.tag < today) return { stale: s };
     return null;
@@ -140,10 +141,12 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
   function apply(uid, aktion, ts, nr, obj) {
     var today = dkey(new Date(ts)), s = states[uid];
     if (aktion === "ein") {
-      if (!s || s.tag !== today || !s.ein) states[uid] = { tag: today, nr: nr || "", obj: obj || "", ein: ts, p_von: null, p_bis: null, aus: null };
+      if (!s || s.tag !== today || !s.ein) states[uid] = { tag: today, nr: nr || "", obj: obj || "", ein: ts, pausen: [], aus: null };
     } else if (s) {
-      if (aktion === "pause_von" && !s.p_von) s.p_von = ts;
-      else if (aktion === "pause_bis" && s.p_von && !s.p_bis) s.p_bis = ts;
+      if (!s.pausen) s.pausen = s.p_von ? [{ von: s.p_von, bis: s.p_bis || null }] : [];
+      var last = s.pausen.length ? s.pausen[s.pausen.length - 1] : null;
+      if (aktion === "pause_von" && !s.aus && (!last || last.bis) && !s.pausen.some(function (p) { return p.von === ts; })) s.pausen.push({ von: ts, bis: null });
+      else if (aktion === "pause_bis" && last && !last.bis) last.bis = ts;
       else if (aktion === "aus" && !s.aus) s.aus = ts;
     }
     lsSet(KS, states);
@@ -164,7 +167,7 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
       var nc = {}; (d.chips || []).forEach(function (c) { nc[c.uid] = { name: c.name, gesperrt: !!c.gesperrt }; });
       Object.keys(chips).forEach(function (u) { if (pend[u] && !nc[u]) nc[u] = chips[u]; });
       chips = nc; lsSet(KC, chips);
-      (d.tage || []).forEach(function (t) { if (!pend[t.uid]) { var old = states[t.uid]; if (!old || old.tag <= t.tag) states[t.uid] = { tag: t.tag, nr: t.nr || "", obj: t.obj || "", ein: t.ein, p_von: t.p_von, p_bis: t.p_bis, aus: t.aus }; } });
+      (d.tage || []).forEach(function (t) { if (!pend[t.uid]) { var old = states[t.uid]; if (!old || old.tag <= t.tag) states[t.uid] = { tag: t.tag, nr: t.nr || "", obj: t.obj || "", ein: t.ein, pausen: Array.isArray(t.pausen) ? t.pausen : [], aus: t.aus }; } });
       lsSet(KS, states);
       if (Array.isArray(d.sites) && d.sites.length) { sites = d.sites; lsSet(KSI, sites); }
       if (typeof d.pause === "number") { pauseDef = d.pause; lsSet(KP, pauseDef); }
@@ -204,17 +207,17 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     $("pSub").textContent = site ? "Baustelle: " + site : "Keine Baustelle gewählt";
     var t = $("pTimes"); t.textContent = "";
     function row(a, b) { var d = document.createElement("div"); d.className = "row"; var x = document.createElement("span"); x.textContent = a; var y = document.createElement("b"); y.textContent = b; d.appendChild(x); d.appendChild(y); t.appendChild(d); }
-    if (st) { row("Eingestempelt", hhmm(st.ein)); if (st.p_von) row("Pause ab", hhmm(st.p_von)); if (st.p_bis) row("Pause bis", hhmm(st.p_bis)); if (st.aus) row("Feierabend", hhmm(st.aus)); }
+    var ps = st && st.pausen ? st.pausen : [], open = ps.length && !ps[ps.length - 1].bis;
+    if (st) { row("Eingestempelt", hhmm(st.ein)); ps.forEach(function (p, i) { row(ps.length > 1 ? "Pause " + (i + 1) : "Pause", hhmm(p.von) + " – " + (p.bis ? hhmm(p.bis) : "läuft")); }); if (st.aus) row("Feierabend", hhmm(st.aus)); }
     var b = $("pBtns"); b.textContent = ""; $("pNote").textContent = "";
     function btn(txt, cls, act) { var x = document.createElement("button"); x.type = "button"; x.className = "btn big " + cls; x.textContent = txt; x.addEventListener("click", function () { act2(act); }); b.appendChild(x); }
     if (s && s.stale) $("pNote").textContent = "Gestern fehlt der Feierabend. Das Büro korrigiert das.";
     if (!st || !st.ein) btn("Einstempeln", "g", "ein");
     else if (st.aus) { $("pNote").textContent = "Heute ist schon Feierabend gestempelt."; }
     else {
-      if (!st.p_von) btn("Pause beginnen", "y", "pause_von");
-      else if (!st.p_bis) btn("Pause beenden", "y", "pause_bis");
+      if (open) btn("Pause beenden", "y", "pause_bis"); else btn("Pause beginnen", "y", "pause_von");
       btn("Feierabend", "r", "aus");
-      if (!st.p_von) $("pNote").textContent = "Ohne Pause-Stempel werden " + pauseDef + " Min. abgezogen.";
+      if (!ps.length) $("pNote").textContent = "Ohne Pause-Stempel werden " + pauseDef + " Min. abgezogen.";
     }
     show("vPerson");
   }
