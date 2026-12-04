@@ -3384,8 +3384,8 @@ function openReport(pre) {
   async function stPull(a, b) { /* Stempelzeiten der Temporären für Baustellenrapport und Regie; bei Fehler einfach ohne Stempel */
     try {
       if (!sb || !user || !navigator.onLine) return null;
-      var t = await sb.rpc("st_admin_tage", { p_d1: a, p_d2: b }); if (t.error || !Array.isArray(t.data)) return null;
-      var c = await sb.rpc("st_cfg_get"), ch = await sb.rpc("st_admin_chips"), mit = {};
+      var all = await Promise.all([sb.rpc("st_admin_tage", { p_d1: a, p_d2: b }), sb.rpc("st_cfg_get"), sb.rpc("st_admin_chips")]);
+      var t = all[0], c = all[1], ch = all[2], mit = {}; if (t.error || !Array.isArray(t.data)) return null;
       if (ch.error || !Array.isArray(ch.data)) return null; ch.data.forEach(function (x) { if (x.email) mit[x.id] = 1; });
       t.data = t.data.filter(function (r) { return !mit[r.chip_id]; }); /* Mitarbeiter mit Badge: Stunden kommen aus dem Wochenrapport, sonst doppelt */
       t.data.forEach(function (r) { r.tag = String(r.tag).slice(0, 10); });
@@ -3416,9 +3416,13 @@ function openReport(pre) {
       var seen = {}, tx = (texts[dk] || []).filter(function (x) { var kk = (x.regie ? "R|" : "") + x.body; if ((!x.body && !x.std) || seen[kk]) return false; seen[kk] = 1; return true; });
       var rg = tx.filter(function (x) { return x.regie; }), nl = tx.filter(function (x) { return !x.regie; }), taken = {}, blocks = [], rset = {};
       var rem = {}; cols.forEach(function (e) { rem[e] = hd[e] || 0; });
-      function mk(items, r, sel) { var hh = {}, ss = 0; cols.forEach(function (e) { if (rem[e] > 0.5 && sel(e)) { var v = (r && items[0].whs && items[0].whs[e] > 0) ? Math.min(items[0].whs[e], rem[e]) : rem[e]; hh[e] = v; ss += v; rem[e] -= v; if (r) rset[e] = 1; } }); return { r: r, items: items, hours: hh, sum: ss }; }
-      var rb = rg.map(function (x) { return x.who && x.who.length ? mk([x], true, function (e) { return x.who.indexOf(e) >= 0; }) : null; });
-      rg.forEach(function (x, i) { if (!rb[i]) rb[i] = mk([x], true, function () { return true; }); });
+      function take(bl, e, v) { if (rem[e] > 0.5 && v > 0) { v = Math.min(v, rem[e]); bl.hours[e] = (bl.hours[e] || 0) + v; bl.sum += v; rem[e] -= v; rset[e] = 1; } }
+      function mk(items, r, sel) { var hh = {}, ss = 0; cols.forEach(function (e) { if (rem[e] > 0.5 && sel(e)) { var v = rem[e]; hh[e] = v; ss += v; rem[e] -= v; } }); return { r: r, items: items, hours: hh, sum: ss }; }
+      /* Regie-Einträge: 1. genannte Stunden je Person, 2. genannte Personen ohne Stunden (Rest), 3. Eintrag ohne Personen gehört dem Schreiber */
+      var rb = rg.map(function (x) { return { r: true, items: [x], hours: {}, sum: 0 }; });
+      rg.forEach(function (x, i) { cols.forEach(function (e) { if (x.who && x.who.indexOf(e) >= 0 && x.whs && x.whs[e] > 0) take(rb[i], e, x.whs[e]); }); });
+      rg.forEach(function (x, i) { cols.forEach(function (e) { if (x.who && x.who.indexOf(e) >= 0 && !(x.whs && x.whs[e] > 0)) take(rb[i], e, rem[e]); }); });
+      rg.forEach(function (x, i) { if (x.who && x.who.length) return; if (cols.indexOf(x.em) >= 0) take(rb[i], x.em, rem[x.em]); else cols.forEach(function (e) { take(rb[i], e, rem[e]); }); });
       blocks = rb;
       var rest = mk(nl, false, function () { return true; });
       if (nl.length || rest.sum > 0 || !rg.length) blocks.push(rest);
@@ -5648,7 +5652,10 @@ function openReport(pre) {
     } catch (e) { }
   }
   function rcWrap(client) {
-    var orig = client.rpc.bind(client);
+    var orig0 = client.rpc.bind(client);
+    var orig = function (n, a, o) { /* Zeitlimit: nach 20 Sekunden ohne Antwort wie ein Netzfehler behandeln */
+      var tm; return Promise.race([Promise.resolve(orig0(n, a, o)), new Promise(function (res) { tm = setTimeout(function () { res({ data: null, error: { message: "Failed to fetch (Zeitüberschreitung)" } }); }, 20000); })]).then(function (r) { clearTimeout(tm); return r; }, function (e) { clearTimeout(tm); throw e; });
+    };
     client.rpc = async function (name, args, opt) {
       if (!RC_READ.test(name)) return orig(name, args, opt);
       var fromCache = async function (err) { var c = await rcGet(name, args); if (c) return { data: c.data, error: null, count: null, status: 200, statusText: "OK" }; return err || { data: null, error: { message: "Failed to fetch (offline)" } }; };
