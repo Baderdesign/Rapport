@@ -289,6 +289,9 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .day { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .stbox { margin: 8px 0; padding: 10px; border: 1px solid var(--line); border-left: 4px solid var(--accent); background: var(--surface-2); border-radius: 10px; font-size: .95rem; color: var(--ink); }
 .stbox div { margin: 2px 0; }
+.day[hidden] { display: none !important; }
+.weadd { display: flex; gap: 10px; margin: 6px 0 14px; }
+.weadd .add { flex: 1; border-style: dashed; }
 .dayhead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 16px; }
 .dayhead h2 { font-size: 1.5rem; }
 .dayhead h2 span { font-family: var(--font-body); font-weight: 500; font-size: .9rem; color: var(--muted); margin-left: 8px; font-variant-numeric: tabular-nums; }
@@ -679,7 +682,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
 <script>
 (function () {
   "use strict";
-  var DAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag"];
+  var DAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
   var ABS_T = { krank: "Krank", unfall: "Unfall", ferien: "Ferien", frei: "Frei / Üstd", ueber: "Überstunden" }, ABS_BTN = ["krank", "unfall", "ferien", "frei"], ABS_STD = 8; /* Absenz-Tage: keine Zeiten nötig, Standard 8 Std. */
   function absDay(rows) { return !!(rows && rows[0] && (rows[0].typ === "krank" || rows[0].typ === "unfall" || rows[0].typ === "ferien")); } /* Frei / Üstd lässt den Tag normal (z. B. früher gegangen) */
   function typOf(rows) { return rows && rows[0] && rows[0].typ && ABS_T[rows[0].typ] ? rows[0].typ : ""; }
@@ -1260,7 +1263,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
 
   var OPENDAY = { wk: null, di: -1 };
   function openDayIdx(mon) {
-    if (OPENDAY.wk !== state.week) { var tk = key(new Date()), di = -1; for (var q = 0; q < 5; q++) if (key(addDays(mon, q)) === tk) di = q; OPENDAY = { wk: state.week, di: di }; }
+    if (OPENDAY.wk !== state.week) { var tk = key(new Date()), di = -1; for (var q = 0; q < 7; q++) if (key(addDays(mon, q)) === tk) di = q; OPENDAY = { wk: state.week, di: di }; }
     return OPENDAY.di;
   }
   function setOpenDay(di) {
@@ -1274,19 +1277,25 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     var has = names.length || ds.gross;
     return { t: names.length ? names.join("\n") : "noch leer", hl: names.length > 1 ? hrs : null, h: ds.gross || ds.tot ? hm(ds.tot) : "–", leer: !has };
   }
+  /* Samstag / Sonntag: nur sichtbar, wenn benutzt oder mit «+ Samstag» / «+ Sonntag» geöffnet */
+  var WE = {};
+  function dayUsed(rows) { return !!(rows && (rows.some(function (e) { return !isEmptyEntry(e) || e.typ; }))); }
+  function weShow(di) { return di < 5 || dayUsed(state.days[di]) || !!(WE[state.week] && WE[state.week][di]); }
+  function wLastOff(days) { return dayUsed(days[6]) ? 6 : dayUsed(days[5]) ? 5 : 4; }
   function renderAll() {
-    var mon = fromKey(state.week), fri = addDays(mon, 4), iso = isoWeek(mon);
+    var mon = fromKey(state.week), fri = addDays(mon, wLastOff(state.days)), iso = isoWeek(mon);
     $("kw").textContent = "KW " + iso.w + " / " + iso.y;
     $("dates").textContent = dm(mon) + " – " + dmy(fri);
     $("name").value = state.name; renderSig();
     var html = "", od = openDayIdx(mon);
     state.days.forEach(function (rows, di) {
-      html += '<section class="day' + (di === od ? '' : ' coll') + '" data-day="' + di + '"><button type="button" class="dsum" data-ds="' + di + '" aria-label="' + DAYS[di] + ' öffnen"></button><div class="dayhead"><h2>' + DAYS[di] + '<span>' + dm(addDays(mon, di)) + '</span></h2>' + typButtons(di, rows) + '<div class="daytotal" data-dt></div></div>' +
+      html += '<section class="day' + (di === od ? '' : ' coll') + '" data-day="' + di + '"' + (weShow(di) ? '' : ' hidden') + '><button type="button" class="dsum" data-ds="' + di + '" aria-label="' + DAYS[di] + ' öffnen"></button><div class="dayhead"><h2>' + DAYS[di] + '<span>' + dm(addDays(mon, di)) + '</span></h2>' + typButtons(di, rows) + '<div class="daytotal" data-dt></div></div>' +
         (absDay(rows)
           ? '<div class="absbox"><b>' + esc(ABS_T[rows[0].typ]) + '</b><div class="f"><span>Absenz in Std.</span><input type="text" inputmode="decimal" autocomplete="off" data-ah="' + di + '" aria-label="Absenz in Stunden" value="' + esc(rows[0].abs) + '"></div><p>Keine Uhrzeit und keine Reisezeit nötig. Zum Zurücksetzen nochmals auf «' + esc(ABS_T[rows[0].typ]) + '» tippen.</p></div></section>'
           : COLHEAD + '<div class="rows">' + rows.map(function (e, ri) { return rowHtml(di, ri, e); }).join("") + '</div>' +
-            '<div class="addrow"><button type="button" class="add" data-add="' + di + '"' + (rows.length >= MAXROWS ? " hidden" : "") + '>+ Weitere Baustelle</button><div data-sp="' + di + '" hidden></div></div></section>');
+            '<div class="addrow"><button type="button" class="add" data-add="' + di + '"' + (rows.length >= MAXROWS ? " hidden" : "") + '>+ Weitere Baustelle</button><div data-sp="' + di + '" hidden></div></div>' + (di >= 5 && !dayUsed(rows) ? '<button type="button" class="add" data-weoff="' + di + '">Tag entfernen</button>' : '') + '</section>');
     });
+    html += '<div class="weadd"' + (weShow(5) && weShow(6) ? ' hidden' : '') + '>' + [5, 6].map(function (d) { return '<button type="button" class="add" data-we="' + d + '"' + (weShow(d) ? ' hidden' : '') + '>+ ' + DAYS[d] + '</button>'; }).join("") + '</div>';
     $("days").innerHTML = html;
     recalc(); fillPicker(); try { spBuild(); } catch (e) { }
     try { stBoxes(); stMine(); } catch (e) { }
@@ -1296,7 +1305,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
   async function stMine() {
     try {
       var wk = state.week; if (!sb || !user || !navigator.onLine || Date.now() - (stMyT[wk] || 0) < 20000) return; stMyT[wk] = Date.now();
-      var r = await sb.rpc("st_mein_woche", { p_d1: wk, p_d2: key(addDays(fromKey(wk), 4)) }); if (r.error || !Array.isArray(r.data)) return;
+      var r = await sb.rpc("st_mein_woche", { p_d1: wk, p_d2: key(addDays(fromKey(wk), 6)) }); if (r.error || !Array.isArray(r.data)) return;
       var m = {}; r.data.forEach(function (x) { m[String(x.tag).slice(0, 10)] = x; });
       var alt = JSON.stringify(stMy[wk] || {}); stMy[wk] = m; if (JSON.stringify(m) !== alt && wk === state.week) stBoxes();
     } catch (e) { }
@@ -1306,6 +1315,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     var m = stMy[state.week]; document.querySelectorAll(".stbox").forEach(function (b) { b.remove(); }); if (!m) return;
     state.days.forEach(function (rows, di) {
       var dk = key(addDays(fromKey(state.week), di)), x = m[dk], sec = document.querySelector('.day[data-day="' + di + '"]'); if (!x || !sec || absDay(rows) || !x.ein) return;
+      if (sec.hidden) { (WE[state.week] || (WE[state.week] = {}))[di] = 1; sec.hidden = false; var wa = document.querySelector(".weadd"); if (wa) { wa.querySelectorAll("[data-we]").forEach(function (b2) { b2.hidden = weShow(+b2.dataset.we); }); wa.hidden = weShow(5) && weShow(6); } }
       var c = stCalc(x, x.pause_def), ps = stPausen(x).filter(function (p) { return p.von; });
       var box = document.createElement("div"); box.className = "stbox";
       var t1 = (x.nr ? x.nr + " " : "") + (x.obj || ""), t2 = "Ein " + stFmtT(x.ein) + (ps.length ? " · Pause " + ps.map(function (p) { return stFmtT(p.von) + (p.bis ? "–" + stFmtT(p.bis) : " (offen)"); }).join(", ") : "") + (x.aus ? " · Feierabend " + stFmtT(x.aus) : " · Feierabend noch nicht gestempelt");
@@ -1321,6 +1331,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     if (i < 0) { if (!confirm("Dieser Tag hat schon Einträge. Den ersten Eintrag durch die Stempelzeiten ersetzen?")) return; i = 0; }
     var c = stCalc(x, x.pause_def), site = x.nr ? siteByNr(String(x.nr).trim()) : null, e = blank();
     e.nr = x.nr || ""; e.obj = site ? site.n : (x.obj || ""); e.von = stFmtT(x.ein); e.bis = x.aus ? stFmtT(x.aus) : ""; e.pause = x.aus ? String(c.pause) : ""; e.ta = 1;
+    if (x.aus && key(new Date(x.aus)) > key(new Date(x.ein))) e.nacht = "1"; /* Feierabend nach Mitternacht */
     rows[i] = e; travelDay(di); persist(); renderAll();
   }
 
@@ -1365,6 +1376,11 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     sel.value = state.week;
   }
 
+  $("days").addEventListener("click", function (ev) {
+    var b = ev.target.closest && ev.target.closest("[data-we],[data-weoff]"); if (!b) return;
+    var d = +(b.dataset.we !== undefined ? b.dataset.we : b.dataset.weoff), w = WE[state.week] || (WE[state.week] = {});
+    if (b.dataset.we !== undefined) { w[d] = 1; renderAll(); setOpenDay(d); } else if (!dayUsed(state.days[d])) { w[d] = 0; renderAll(); }
+  });
   /* ---------- Eingaben ---------- */
   $("days").addEventListener("input", function (ev) {
     var inp = ev.target;
@@ -1432,15 +1448,16 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     var mx = 10, W = 262, KW = 14, rel = [58, 62, 170, 135, 57, 57, 57, 57, 57, 43];
     var sum = rel.reduce(function (a, b) { return a + b; }, 0), cw = rel.map(function (r) { return r / sum * W; });
     var cx = [], acc = mx; cw.forEach(function (w) { cx.push(acc); acc += w; });
-    var mon = fromKey(st.week), fri = addDays(mon, 4), iso = isoWeek(mon);
+    var mon = fromKey(st.week), fri = addDays(mon, wLastOff(st.days)), iso = isoWeek(mon);
+    var pdIdx = [0, 1, 2, 3, 4].concat(dayUsed(st.days[5]) ? [5] : [], dayUsed(st.days[6]) ? [6] : []), lastDi = pdIdx[pdIdx.length - 1];
     var kx = mx + W, bottom = 200, tableTop = 33;
 
     /* Zeilenbedarf: pro Tag eine Beschriftungszeile, dazu je Baustelle 1 Zeile (2 mit zweiter Textzeile), mindestens 5 Zeilen wie im Formular */
     function erows(e) { return e.obj2 ? 2 : 1; }
     function startOf(rows) { return (!absDay(rows) && typOf(rows)) ? 1 : 0; } /* die erste Baustelle steht gleich auf der Zeile mit dem Wochentag; nur bei «Frei / Üstd» steht dort der Hinweis, dann beginnt sie eine Zeile tiefer */
-    function need(rows) { var n = startOf(rows); rows.forEach(function (e) { n += erows(e); }); return Math.max(5, n); }
-    var totalRows = 3; st.days.forEach(function (r) { totalRows += need(r); });
-    var rh = Math.max(3.9, Math.min(4.9, (bottom - tableTop - 22) / totalRows));
+    function need(rows, di) { var n = startOf(rows); rows.forEach(function (e) { n += erows(e); }); return Math.max(di >= 5 ? 3 : 5, n); }
+    var totalRows = 3; pdIdx.forEach(function (i) { totalRows += need(st.days[i], i); });
+    var rh = Math.max(3.9, Math.min(4.9, (bottom - tableTop - 24) / totalRows));
     var fk = Math.max(0.8, Math.min(1, rh / 4.9));
 
     function cell(i, y, h) { doc.setLineWidth(0.15); doc.rect(cx[i], y, cw[i], h); }
@@ -1475,8 +1492,8 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
 
     drawHead(tableTop);
     var y = tableTop + 3 * rh;
-    st.days.forEach(function (rows, di) {
-      var n = need(rows), h = n * rh, limit = bottom - (di === 4 ? 22 : 0);
+    pdIdx.forEach(function (di) {
+      var rows = st.days[di], n = need(rows, di), h = n * rh, limit = bottom - (di === lastDi ? 22 : 0);
       if (y + h > limit) {
         doc.addPage(); doc.setFont("helvetica", "bold"); doc.setFontSize(10);
         doc.text("Wochenrapport " + (st.name || "") + "   " + dmy(mon) + " - " + dmy(fri) + "   (Fortsetzung)", mx, 11);
@@ -1605,7 +1622,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     state.days.forEach(function (rows, i) {
       var dt = addDays(mon, i), lbl = DAYS[i] + " " + dm(dt);
       var filled = rows.some(function (e) { return !isEmptyEntry(e) || e.typ; });
-      if (!filled) { var fe = false; try { fe = !!feiertag(dt); } catch (x) { } if (dt <= today && !fe) out.push({ l: lbl, t: "ist leer. Kein Eintrag, keine Absenz." }); return; }
+      if (!filled) { if (i >= 5) return; var fe = false; try { fe = !!feiertag(dt); } catch (x) { } if (dt <= today && !fe) out.push({ l: lbl, t: "ist leer. Kein Eintrag, keine Absenz." }); return; }
       var bad = false, nobau = false;
       rows.forEach(function (e) {
         if (e.typ) return;
@@ -2223,9 +2240,9 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
   function stWeekPdf(person, mon, defPause, prevDoc) { /* Wochenrapport im selben Layout wie bei den Mitarbeitern, gefüllt aus den Stempelzeiten */
     var days = emptyWeek();
     person.rows.forEach(function (r) {
-      var i = Math.round((fromKey(r.tag) - mon) / 864e5); if (i < 0 || i > 4) return;
+      var i = Math.round((fromKey(r.tag) - mon) / 864e5); if (i < 0 || i > 6) return;
       var c = stCalc(r, defPause), e = blank(); e.nr = r.nr || ""; e.obj = r.obj || ""; e.von = stHv(r.ein); e.bis = r.aus ? stHv(r.aus) : ""; e.pause = String(c.pause);
-      days[i] = [e];
+      if (days[i].length === 1 && isEmptyEntry(days[i][0])) days[i] = [e]; else if (days[i].length < MAXROWS) days[i].push(e);
     });
     return buildPdf({ week: key(mon), name: person.name, days: days, sig: { m: null, v: null } }, prevDoc);
   }
@@ -2291,7 +2308,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
   }
   function openStempel() {
     closeStempel(); closeTemp(); closeMembers(); closeSites(); hideSug();
-    var busy = false, wk = key(mondayOf(new Date())), cfg = 60, chips = [], tage = [], korrs = [], stationN = null, edit = null, members = [];
+    var busy = false, wk = key(mondayOf(new Date())), cfg = 60, chips = [], tage = [], korrs = [], stationN = null, edit = null, members = [], pinSet = false;
     var msg = el("div", { "class": "status", role: "status" });
     var say = function (t, c) { msg.textContent = t || ""; msg.className = "status" + (c ? " " + c : ""); };
     var stBox = el("div", { "class": "editbox" }), cfgBox = el("div", { "class": "editbox" }), chipList = el("div", { "class": "slist", role: "list" }), wkBox = el("div", {});
@@ -2309,6 +2326,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     async function load() {
       var a = await call("st_admin_chips"); if (a.er) { say(a.er, "bad"); return; } chips = a.data || [];
       var c = await call("st_cfg_get"); if (!c.er && typeof c.data === "number") cfg = c.data;
+      var pn = await call("st_pin_status"); pinSet = !pn.er && pn.data === true;
       var ml = await call("members_list"); members = ml.er ? [] : (ml.data || []);
       var n = await call("st_station_status"); if (!n.er) stationN = n.data;
       var t = await call("st_admin_tage", { p_d1: wk, p_d2: key(addDays(fromKey(wk), 6)) }); if (t.er) { say(t.er, "bad"); return; } tage = t.data || [];
@@ -2329,6 +2347,14 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
       go.addEventListener("click", function () { var v = em.value.trim(); if (!v) { say("Bitte die E-Mail des Station-Kontos eingeben.", "bad"); return; } run("st_station_registrieren", { p_email: v }, "Station eingerichtet."); });
       stBox.appendChild(em); stBox.appendChild(el("div", { "class": "actions" }, [go]));
       stBox.appendChild(el("small", { text: "Einmalig: In Supabase unter Authentication ein Konto für das Gerät anlegen (E-Mail und Passwort), die E-Mail hier eintragen. Auf dem Gerät meldest du dich damit an." }));
+      stBox.appendChild(el("div", { "class": "lbl", style: "margin-top:14px", text: "PIN für die Einstellungen der Station" }));
+      stBox.appendChild(el("div", { "class": "status", text: pinSet ? "PIN ist gesetzt." : "Noch kein PIN gesetzt." }));
+      var pi = el("input", { type: "password", inputmode: "numeric", maxlength: "4", autocomplete: "off", placeholder: "4 Ziffern", "aria-label": "PIN der Station" });
+      var ps = el("button", { type: "button", "class": "btn", text: "PIN speichern" }), pd = el("button", { type: "button", "class": "btn", text: "PIN entfernen" });
+      ps.addEventListener("click", function () { var v = pi.value.trim(); if (!/^[0-9]{4}$/.test(v)) { say("Der PIN muss aus 4 Ziffern bestehen.", "bad"); return; } run("st_pin_set", { p_pin: v }, "PIN gespeichert. Die Station übernimmt ihn beim nächsten Synchronisieren."); });
+      pd.addEventListener("click", function () { run("st_pin_set", { p_pin: "" }, "PIN entfernt."); });
+      stBox.appendChild(pi); stBox.appendChild(el("div", { "class": "actions" }, [ps, pd]));
+      stBox.appendChild(el("small", { text: "Schützt «Chip-Nummer von Hand» und «Station abmelden». Das Stempeln mit dem Chip braucht keinen PIN." }));
     }
     function drawCfg() {
       cfgBox.textContent = ""; cfgBox.appendChild(el("div", { "class": "lbl", text: "Pause automatisch (Minuten)" }));
