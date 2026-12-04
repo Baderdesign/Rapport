@@ -158,11 +158,14 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
   }
 
   /* ---------- Abgleich mit der Datenbank ---------- */
+  function rpcT(fn, args) { /* Zeitlimit: hängende Verbindung blockiert das spätere Senden nicht */
+    return Promise.race([sb.rpc(fn, args), new Promise(function (_, rej) { setTimeout(function () { rej(new Error("timeout")); }, 12000); })]);
+  }
   function netErr(e) { var m = String((e && e.message) || e || ""); return /fetch|network|load failed|failed to|timeout|offline/i.test(m); }
   async function sync() {
     if (!sb) return false;
     try {
-      var r = await sb.rpc("st_station_sync");
+      var r = await rpcT("st_station_sync");
       if (r.error) { if (/nicht_station/.test(r.error.message || "")) { $("scanMsg").className = "status bad"; $("scanMsg").textContent = "Dieses Konto ist keine Station. Im Wochenrapport unter «Stempeluhr» einrichten."; } return false; }
       var d = r.data || {}, pend = {}; queue.forEach(function (q) { pend[q.uid] = 1; });
       var nc = {}; (d.chips || []).forEach(function (c) { nc[c.uid] = { name: c.name, gesperrt: !!c.gesperrt }; });
@@ -182,7 +185,7 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     try {
       while (queue.length) {
         var q = queue[0], r;
-        try { r = await sb.rpc("st_scan", { p_uid: q.uid, p_ts: q.ts, p_aktion: q.aktion, p_nr: q.nr, p_obj: q.obj, p_name: q.name }); } catch (e) { break; }
+        try { r = await rpcT("st_scan", { p_uid: q.uid, p_ts: q.ts, p_aktion: q.aktion, p_nr: q.nr, p_obj: q.obj, p_name: q.name }); } catch (e) { break; }
         if (r.error) { if (netErr(r.error)) break; if (/nicht_station|JWT|auth/i.test(r.error.message || "")) break; queue.shift(); lsSet(KQ, queue); pendUi(); continue; }
         queue.shift(); lsSet(KQ, queue); pendUi();
       }
@@ -290,19 +293,27 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     } catch (e) { m.className = "status bad"; m.textContent = "Keine Verbindung."; }
   }
   async function start() {
-    var s = null; try { var g = await sb.auth.getSession(); s = g && g.data && g.data.session; } catch (e) { s = null; }
-    if (!s && !navigator.onLine && Object.keys(chips).length) { toScan(); return; }
+    var s = null, timedOut = false, known = Object.keys(chips).length > 0;
+    if (!sb) { if (known) scanUi(); else { show("vScan"); $("scanMsg").className = "status bad"; $("scanMsg").textContent = "Die Station wurde noch nie mit Internet geöffnet. Bitte einmal online öffnen und anmelden."; } return; }
+    try {
+      var g = await Promise.race([sb.auth.getSession(), new Promise(function (r) { setTimeout(function () { timedOut = true; r(null); }, 2500); })]);
+      s = g && g.data && g.data.session;
+    } catch (e) { s = null; }
+    if (!s && known && (timedOut || !navigator.onLine)) { scanUi(); return; } /* ohne Verbindung mit bekannten Chips weiterarbeiten */
     if (!s) { show("vLogin"); return; }
-    loadSite(); toScan(); sync().then(flush);
+    scanUi(); sync().then(flush);
+  }
+
+  function scanUi() {
+    loadSite(); toScan();
     $("nfcBtn").hidden = !("NDEFReader" in window) || scanning;
     if (!("NDEFReader" in window)) $("scanSub").textContent = "USB-Leser bereit";
   }
-
   function init() {
     loadSite(); pendUi();
-    if (!window.supabase) { show("vScan"); $("scanMsg").textContent = "Die Verbindung zur Datenbank konnte nicht geladen werden. Bitte einmal mit Internet öffnen."; return; }
-    sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
-    $("lgGo").addEventListener("click", login);
+    if (Object.keys(chips).length) scanUi(); /* sofort anzeigen, auch ohne Verbindung */
+    if (window.supabase) sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+    $("lgGo").addEventListener("click", function () { if (sb) login(); });
     $("nfcBtn").addEventListener("click", startNfc);
     $("siteBtn").addEventListener("click", function () { if (!$("vLogin").hidden) return; openSites(null); });
     $("siteBack").addEventListener("click", function () { afterSite = null; toScan(); });
