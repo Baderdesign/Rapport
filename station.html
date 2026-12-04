@@ -24,6 +24,7 @@ h2{margin:0 0 6px;font-size:28px}
 .btn.g{background:#e7f5ea;border-color:#7cc08d;color:#14632b}
 .btn.y{background:#fff3cf;color:#7a5600}
 .btn.r{background:#fde8e8;border-color:#e08a8a;color:#9b1c1c}
+.btn.dim{opacity:.55}
 .btn.small{padding:12px;font-size:16px;font-weight:600}
 .btn[disabled]{opacity:.4}
 input[type=text],input[type=email],input[type=password],input[type=search]{width:100%;border:2px solid #1f1a52;border-radius:12px;padding:14px;font:inherit;font-size:20px;background:#fff;color:#1d1a4d}
@@ -167,7 +168,8 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
       var nc = {}; (d.chips || []).forEach(function (c) { nc[c.uid] = { name: c.name, gesperrt: !!c.gesperrt }; });
       Object.keys(chips).forEach(function (u) { if (pend[u] && !nc[u]) nc[u] = chips[u]; });
       chips = nc; lsSet(KC, chips);
-      (d.tage || []).forEach(function (t) { if (!pend[t.uid]) { var old = states[t.uid]; if (!old || old.tag <= t.tag) states[t.uid] = { tag: t.tag, nr: t.nr || "", obj: t.obj || "", ein: t.ein, pausen: Array.isArray(t.pausen) ? t.pausen : [], aus: t.aus }; } });
+      function score(x) { var p = (x && x.pausen) || []; return x ? (x.ein ? 1 : 0) + p.length * 2 + p.filter(function (q) { return q.bis; }).length + (x.aus ? 1 : 0) : -1; }
+      (d.tage || []).forEach(function (t) { if (!pend[t.uid]) { var old = states[t.uid], neu = { tag: t.tag, ein: t.ein, pausen: Array.isArray(t.pausen) ? t.pausen : [], aus: t.aus }; if (!old || old.tag < t.tag || (old.tag === t.tag && score(neu) >= score(old))) states[t.uid] = { tag: t.tag, nr: t.nr || "", obj: t.obj || "", ein: t.ein, pausen: Array.isArray(t.pausen) ? t.pausen : [], aus: t.aus }; } });
       lsSet(KS, states);
       if (Array.isArray(d.sites) && d.sites.length) { sites = d.sites; lsSet(KSI, sites); }
       if (typeof d.pause === "number") { pauseDef = d.pause; lsSet(KP, pauseDef); }
@@ -215,7 +217,8 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     if (!st || !st.ein) btn("Einstempeln", "g", "ein");
     else if (st.aus) { $("pNote").textContent = "Heute ist schon Feierabend gestempelt."; }
     else {
-      if (open) btn("Pause beenden", "y", "pause_bis"); else btn("Pause beginnen", "y", "pause_von");
+      btn("Pause beginnen", open ? "y dim" : "y", "pause_von");
+      btn("Pause beenden", open ? "y" : "y dim", "pause_bis");
       btn("Feierabend", "r", "aus");
       if (!ps.length) $("pNote").textContent = "Ohne Pause-Stempel werden " + pauseDef + " Min. abgezogen.";
     }
