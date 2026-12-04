@@ -287,6 +287,8 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 
 .days { display: flex; flex-direction: column; gap: 14px; }
 .day { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.stbox { margin: 8px 0; padding: 10px; border: 1px solid var(--line); border-left: 4px solid var(--accent); background: var(--surface-2); border-radius: 10px; font-size: .95rem; color: var(--ink); }
+.stbox div { margin: 2px 0; }
 .dayhead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 16px; }
 .dayhead h2 { font-size: 1.5rem; }
 .dayhead h2 span { font-family: var(--font-body); font-weight: 500; font-size: .9rem; color: var(--muted); margin-left: 8px; font-variant-numeric: tabular-nums; }
@@ -1287,6 +1289,39 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     });
     $("days").innerHTML = html;
     recalc(); fillPicker(); try { spBuild(); } catch (e) { }
+    try { stBoxes(); stMine(); } catch (e) { }
+  }
+  /* Stempeluhr: eigene Stempelzeiten anzeigen und mit einem Tipp in den Tag übernehmen (nur wenn dem Konto ein Badge zugeordnet ist) */
+  var stMy = {}, stMyT = {};
+  async function stMine() {
+    try {
+      var wk = state.week; if (!sb || !user || !navigator.onLine || Date.now() - (stMyT[wk] || 0) < 20000) return; stMyT[wk] = Date.now();
+      var r = await sb.rpc("st_mein_woche", { p_d1: wk, p_d2: key(addDays(fromKey(wk), 4)) }); if (r.error || !Array.isArray(r.data)) return;
+      var m = {}; r.data.forEach(function (x) { m[String(x.tag).slice(0, 10)] = x; });
+      var alt = JSON.stringify(stMy[wk] || {}); stMy[wk] = m; if (JSON.stringify(m) !== alt && wk === state.week) stBoxes();
+    } catch (e) { }
+  }
+  function stFmtT(iso) { var d = new Date(iso); return d.getHours() + "." + pad(d.getMinutes()); }
+  function stBoxes() {
+    var m = stMy[state.week]; document.querySelectorAll(".stbox").forEach(function (b) { b.remove(); }); if (!m) return;
+    state.days.forEach(function (rows, di) {
+      var dk = key(addDays(fromKey(state.week), di)), x = m[dk], sec = document.querySelector('.day[data-day="' + di + '"]'); if (!x || !sec || absDay(rows) || !x.ein) return;
+      var c = stCalc(x, x.pause_def), ps = stPausen(x).filter(function (p) { return p.von; });
+      var box = document.createElement("div"); box.className = "stbox";
+      var t1 = (x.nr ? x.nr + " " : "") + (x.obj || ""), t2 = "Ein " + stFmtT(x.ein) + (ps.length ? " · Pause " + ps.map(function (p) { return stFmtT(p.von) + (p.bis ? "–" + stFmtT(p.bis) : " (offen)"); }).join(", ") : "") + (x.aus ? " · Feierabend " + stFmtT(x.aus) : " · Feierabend noch nicht gestempelt");
+      var b1 = document.createElement("b"); b1.textContent = "Stempeluhr"; box.appendChild(b1);
+      [t1, t2, x.aus ? "= " + hm(c.work) + " Std.Min (Pause " + c.pause + " Min.)" : ""].forEach(function (t) { if (!t) return; var d = document.createElement("div"); d.textContent = t; box.appendChild(d); });
+      var bt = document.createElement("button"); bt.type = "button"; bt.className = "add"; bt.textContent = "In den Tag übernehmen"; bt.addEventListener("click", function () { stTake(di); }); box.appendChild(bt);
+      var head = sec.querySelector(".dayhead"); if (head) head.insertAdjacentElement("afterend", box);
+    });
+  }
+  function stTake(di) {
+    var m = stMy[state.week], dk = key(addDays(fromKey(state.week), di)), x = m && m[dk]; if (!x || !x.ein) return;
+    var rows = state.days[di], i = -1; rows.forEach(function (e, k) { if (i < 0 && !(e.nr || e.obj || e.von || e.bis)) i = k; });
+    if (i < 0) { if (!confirm("Dieser Tag hat schon Einträge. Den ersten Eintrag durch die Stempelzeiten ersetzen?")) return; i = 0; }
+    var c = stCalc(x, x.pause_def), site = x.nr ? siteByNr(String(x.nr).trim()) : null, e = blank();
+    e.nr = x.nr || ""; e.obj = site ? site.n : (x.obj || ""); e.von = stFmtT(x.ein); e.bis = x.aus ? stFmtT(x.aus) : ""; e.pause = x.aus ? String(c.pause) : ""; e.ta = 1;
+    rows[i] = e; travelDay(di); persist(); renderAll();
   }
 
   function recalc() {
@@ -2256,7 +2291,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
   }
   function openStempel() {
     closeStempel(); closeTemp(); closeMembers(); closeSites(); hideSug();
-    var busy = false, wk = key(mondayOf(new Date())), cfg = 60, chips = [], tage = [], korrs = [], stationN = null, edit = null;
+    var busy = false, wk = key(mondayOf(new Date())), cfg = 60, chips = [], tage = [], korrs = [], stationN = null, edit = null, members = [];
     var msg = el("div", { "class": "status", role: "status" });
     var say = function (t, c) { msg.textContent = t || ""; msg.className = "status" + (c ? " " + c : ""); };
     var stBox = el("div", { "class": "editbox" }), cfgBox = el("div", { "class": "editbox" }), chipList = el("div", { "class": "slist", role: "list" }), wkBox = el("div", {});
@@ -2274,6 +2309,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     async function load() {
       var a = await call("st_admin_chips"); if (a.er) { say(a.er, "bad"); return; } chips = a.data || [];
       var c = await call("st_cfg_get"); if (!c.er && typeof c.data === "number") cfg = c.data;
+      var ml = await call("members_list"); members = ml.er ? [] : (ml.data || []);
       var n = await call("st_station_status"); if (!n.er) stationN = n.data;
       var t = await call("st_admin_tage", { p_d1: wk, p_d2: key(addDays(fromKey(wk), 6)) }); if (t.er) { say(t.er, "bad"); return; } tage = t.data || [];
       var kk = await call("st_admin_korr", { p_d1: wk, p_d2: key(addDays(fromKey(wk), 6)) }); korrs = kk.er ? [] : (kk.data || []); korrs.forEach(function (k) { k.tag = String(k.tag).slice(0, 10); });
@@ -2306,7 +2342,12 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
       chipList.textContent = "";
       if (!chips.length) { chipList.appendChild(el("div", { "class": "status", text: "Noch keine Chips. Neue Chips werden direkt auf der Station einer Person zugeordnet." })); return; }
       chips.forEach(function (c) {
-        var t = el("div", { "class": "t" }); t.appendChild(el("b", { text: c.name })); t.appendChild(el("small", { text: "Chip …" + String(c.uid).slice(-6) + " · " + (c.gesperrt ? "gesperrt" : "aktiv") }));
+        var t = el("div", { "class": "t" }); t.appendChild(el("b", { text: c.name })); t.appendChild(el("small", { text: "Chip …" + String(c.uid).slice(-6) + " · " + (c.gesperrt ? "gesperrt" : "aktiv") + (c.email ? " · Konto: " + c.email : " · kein Konto (Temporär)") }));
+        var ks = el("select", { "aria-label": "Konto des Mitarbeiters" }, [el("option", { value: "", text: "Kein Konto (Temporär)" })].concat(members.filter(function (m) { return m.rolle !== "temporaer"; }).map(function (m) { return el("option", { value: m.email, text: m.email + " (" + m.rolle + ")" }); })));
+        if (c.email && !members.some(function (m) { return String(m.email).toLowerCase() === c.email; })) ks.appendChild(el("option", { value: c.email, text: c.email })); ks.value = c.email || "";
+        ks.style.cssText = "margin-top:6px;max-width:100%";
+        ks.addEventListener("change", function () { run("st_admin_chip_set", { p_id: c.id, p_name: c.name, p_gesperrt: c.gesperrt, p_email: ks.value }, ks.value ? c.name + " ist dem Konto " + ks.value + " zugeordnet." : "Zuordnung entfernt."); });
+        t.appendChild(ks);
         var b1 = el("button", { type: "button", text: "Umbenennen" }), b2 = el("button", { type: "button", text: c.gesperrt ? "Entsperren" : "Sperren" }), b3 = el("button", { type: "button", "class": "x", text: "Entfernen" });
         b1.addEventListener("click", function () { var n = prompt("Neuer Name:", c.name); if (n && n.trim().length > 1) run("st_admin_chip_set", { p_id: c.id, p_name: n.trim(), p_gesperrt: c.gesperrt }, "Name gespeichert."); });
         b2.addEventListener("click", function () { run("st_admin_chip_set", { p_id: c.id, p_name: c.name, p_gesperrt: !c.gesperrt }, c.gesperrt ? c.name + " ist entsperrt." : c.name + " ist gesperrt."); });
@@ -3314,9 +3355,25 @@ function openReport(pre) {
     refresh(); drawMine(); rpPull().then(function () { if ($("report")) { drawMine(); if (!ta.value && !rTa.value) refresh(); } });
   }
 
+  async function stPull(a, b) { /* Stempelzeiten der Temporären für Baustellenrapport und Regie; bei Fehler einfach ohne Stempel */
+    try {
+      if (!sb || !user || !navigator.onLine) return null;
+      var t = await sb.rpc("st_admin_tage", { p_d1: a, p_d2: b }); if (t.error || !Array.isArray(t.data)) return null;
+      var c = await sb.rpc("st_cfg_get"), ch = await sb.rpc("st_admin_chips"), mit = {};
+      if (ch.error || !Array.isArray(ch.data)) return null; ch.data.forEach(function (x) { if (x.email) mit[x.id] = 1; });
+      t.data = t.data.filter(function (r) { return !mit[r.chip_id]; }); /* Mitarbeiter mit Badge: Stunden kommen aus dem Wochenrapport, sonst doppelt */
+      t.data.forEach(function (r) { r.tag = String(r.tag).slice(0, 10); });
+      return { rows: t.data, cfg: (!c.error && typeof c.data === "number") ? c.data : 60 };
+    } catch (e) { return null; }
+  }
   /* Admin: Rapport einer Baustelle mit allen Stunden und Texten */
-  function rpBuild(nr, a, b, wochen, reps) {
-    var h = siteHours(wochen, nr, a, b), people = h.people, days = {}, texts = {};
+  function rpBuild(nr, a, b, wochen, reps, stamps) {
+    var h = siteHours(wochen, nr, a, b), people = h.people, days = {}, texts = {}, fehlt = {};
+    if (stamps && stamps.rows) stamps.rows.forEach(function (r) { /* Temporäre: Stunden ohne Pause aus der Stempeluhr, Baustelle = beim Einstempeln gewählt */
+      if (String(r.nr == null ? "" : r.nr).trim() !== nr || r.tag < a || r.tag > b) return;
+      var k = "stempel:" + r.chip_id, c = stCalc(r, stamps.cfg); people[k] = r.name;
+      var o = h.days[r.tag] || (h.days[r.tag] = {}); o[k] = (o[k] || 0) + (c.work || 0); if (!r.aus) fehlt[r.tag + "|" + k] = 1;
+    });
     Object.keys(h.days).forEach(function (dk) { days[dk] = 1; });
     reps.forEach(function (r) {
       if (String(r.site_nr) !== nr || r.day < a || r.day > b) return;
@@ -3341,9 +3398,9 @@ function openReport(pre) {
       if (nl.length || rest.sum > 0 || !rg.length) blocks.push(rest);
       return { day: dk, hours: hd, sum: tt, texts: tx, blocks: blocks, rset: rset, regie: tx.some(function (x) { return x.regie; }) };
     });
-    return { rows: list, cols: cols, people: people, tot: tot, sum: sum, hasR: list.some(function (d) { return d.regie; }) };
+    return { rows: list, cols: cols, people: people, tot: tot, sum: sum, fehlt: fehlt, hasR: list.some(function (d) { return d.regie; }) };
   }
-  function rpName(res, em) { return res.people[em] || em; }
+    function rpName(res, em) { return res.people[em] || em; }
   function rpItemText(res, d, x) { var t = x.body + (x.regie && x.std ? (x.body ? " – " : "") + String(x.std).replace(",", ".") + " Std." : ""); var ems = {}; d.texts.forEach(function (y) { ems[y.em] = 1; }); return Object.keys(ems).length > 1 ? t + " (" + rpName(res, x.em) + ")" : t; }
   function rpTextOf(res, d) { return d.texts.map(function (x) { return (x.regie ? "R: " : "") + rpItemText(res, d, x); }).join("\n"); }
   function buildRapportPdf(nr, a, b, res) {
@@ -3395,7 +3452,7 @@ function openReport(pre) {
           if (snt) { doc.setLineWidth(0.4); doc.line(xR + 3.5, y + 3.6, xR + 4.2, y + 4.5); doc.line(xR + 4.2, y + 4.5, xR + 5.5, y + 2.4); doc.setLineWidth(0.15); }
         }
         lines.forEach(function (t, k) { doc.text(t, x0[1] + 2, y + 4.8 + k * 4); });
-        res.cols.forEach(function (e, k) { if (bk.hours[e]) doc.text(hm(bk.hours[e]), xs[k] + cwP / 2, y + 4.8, { align: "center" }); });
+        res.cols.forEach(function (e, k) { if (res.fehlt && res.fehlt[d.day + "|" + e]) { if (bi === 0) { doc.setFontSize(7); doc.text("fehlt", xs[k] + cwP / 2, y + 4.8, { align: "center" }); doc.setFontSize(9); } } else if (bk.hours[e]) doc.text(hm(bk.hours[e]), xs[k] + cwP / 2, y + 4.8, { align: "center" }); });
         doc.text(bk.sum ? hm(bk.sum) : "", xg + cwG / 2, y + 4.8, { align: "center" });
         y += h;
       });
@@ -3438,7 +3495,7 @@ function openReport(pre) {
     try {
       var r = await sb.rpc("firma_reports", { p_von: a, p_bis: b });
       if (r.error) { msg.textContent = rpMsg(r.error); msg.className = "status bad"; return; }
-      res = rpBuild(nr, a, b, wochen, r.data || []); msg.textContent = "";
+      res = rpBuild(nr, a, b, wochen, r.data || [], await stPull(a, b)); msg.textContent = "";
       try { /* verschickte Regie-Rapporte: Haken beim R (Woche des Regie-Rapports) */
         var rl = await sb.rpc("regie_list", { p_site: nr });
         if (!rl.error && Array.isArray(rl.data)) {
@@ -3454,7 +3511,7 @@ function openReport(pre) {
         var tx = rpTextOf(res, d);
         t.appendChild(tx ? el("div", { style: "white-space:pre-wrap", text: tx }) : el("small", { text: "Kein Rapporttext geschrieben" }));
         var sub = el("div", { "class": "sub" });
-        res.cols.forEach(function (e) { if (d.hours[e]) sub.appendChild(el("div", {}, [el("span", { text: rpName(res, e) + (d.rset && d.rset[e] ? " (R)" : "") }), el("b", { text: hm(d.hours[e]) })])); });
+        res.cols.forEach(function (e) { if (d.hours[e] && !(res.fehlt && res.fehlt[d.day + "|" + e])) sub.appendChild(el("div", {}, [el("span", { text: rpName(res, e) + (d.rset && d.rset[e] ? " (R)" : "") }), el("b", { text: hm(d.hours[e]) })])); else if (res.fehlt && res.fehlt[d.day + "|" + e]) sub.appendChild(el("div", {}, [el("span", { text: rpName(res, e) }), el("b", { style: "color:#9b1c1c", text: "Feierabend fehlt" })])); });
         t.appendChild(sub);
         body.appendChild(el("div", { "class": "srow", role: "listitem" }, [t, el("div", { "class": "h", text: hm(d.sum) })]));
       });
@@ -6566,7 +6623,7 @@ function openReport(pre) {
       res.cols.forEach(function (em) {
         var min = days.map(function (d) { var r = res.rows.filter(function (x) { return x.day === d; })[0]; return r && r.hours[em] ? Math.round(r.hours[em]) : 0; });
         var cb = box(true, sums), fs = funcSel("Maler"), top = el("div", { style: "display:flex;align-items:center;gap:8px" }, [cb, el("b", { text: rpName(res, em), style: "flex:1;min-width:0;overflow-wrap:anywhere" }), fs]);
-        var hr = el("div", { style: "display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:4px" }, min.map(function (m, i) { return el("div", { style: "border:1px solid var(--line);border-radius:6px;text-align:center;padding:3px 0;font-size:.85em" }, [el("small", { text: heads[i], style: "display:block;color:var(--muted);font-size:.75em" }), el("span", { text: m ? hm(m) : "–" })]); }));
+        var hr = el("div", { style: "display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:4px" }, min.map(function (m, i) { return el("div", { style: "border:1px solid var(--line);border-radius:6px;text-align:center;padding:3px 0;font-size:.85em" }, [el("small", { text: heads[i], style: "display:block;color:var(--muted);font-size:.75em" }), el("span", { text: m ? hm(m) : (res.fehlt && res.fehlt[days[i] + "|" + em] ? "fehlt" : "–"), style: !m && res.fehlt && res.fehlt[days[i] + "|" + em] ? "color:#9b1c1c;font-size:.8em" : "" })]); }));
         pbox.appendChild(el("div", { "class": "editbox" }, [top, hr])); pers.push({ cb: cb, fs: fs, name: rpName(res, em), min: min });
       });
       if (!res.cols.length) pbox.appendChild(el("div", { "class": "status", text: "In dieser Woche gibt es keine Stunden für diese Baustelle." }));
@@ -6595,7 +6652,7 @@ function openReport(pre) {
       try {
         var w = await sb.rpc("firma_wochen", { p_von: a, p_bis: b }); if (w.error) { msg.textContent = sharedMsg(w.error); msg.className = "status bad"; busy = false; return; }
         var r = await sb.rpc("firma_reports", { p_von: a, p_bis: b }); var reps = r.error ? [] : (r.data || []);
-        res = rpBuild(nr, a, b, w.data || [], reps); msg.textContent = ""; draw();
+        res = rpBuild(nr, a, b, w.data || [], reps, await stPull(a, b)); msg.textContent = ""; draw();
       } catch (e) { msg.textContent = sharedMsg(e); msg.className = "status bad"; }
       /* gibt es für diese Woche schon ein Regie-Rapport? (Warnung gegen doppeltes Erstellen oder Verschicken) */
       wkRg = []; sentBox.textContent = ""; sentBox.className = "";
