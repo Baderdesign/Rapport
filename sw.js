@@ -1,15 +1,20 @@
 /* Service Worker: macht die App installierbar und startet sie auch ohne Netz. Liegt im selben Ordner wie index.html. */
-var CACHE = "wochenrapport-v3-322";
-var CORE = ["./", "index.html", "station.html", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"];
+var CACHE = "wochenrapport-v3-323";
+var MUST = ["index.html", "station.html"]; /* ohne diese beiden Dateien wird nicht installiert: der alte, funktionierende Stand bleibt */
+var CORE = ["./", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"];
 var LIBS = [
   "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js",
-  "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"
+  "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js",
+  "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js",
+  "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js",
+  "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"
 ];
 self.addEventListener("install", function (e) {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then(function (c) {
-    return Promise.all(CORE.map(function (u) { return c.add(new Request(u, { cache: "reload" })).catch(function () { }); })
-      .concat(LIBS.map(function (u) { return fetch(u).then(function (r) { if (r && r.ok) return c.put(u, r); }).catch(function () { }); })));
+    return Promise.all(MUST.map(function (u) { return c.add(new Request(u, { cache: "reload" })); }))
+      .then(function () { return Promise.all(CORE.map(function (u) { return c.add(new Request(u, { cache: "reload" })).catch(function () { }); })
+      .concat(LIBS.map(function (u) { return fetch(u).then(function (r) { if (r && r.ok) return c.put(u, r); }).catch(function () { }); }))); });
   }));
 });
 self.addEventListener("activate", function (e) {
