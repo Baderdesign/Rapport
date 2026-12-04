@@ -2343,7 +2343,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
       if (!chips.length) { chipList.appendChild(el("div", { "class": "status", text: "Noch keine Chips. Neue Chips werden direkt auf der Station einer Person zugeordnet." })); return; }
       chips.forEach(function (c) {
         var t = el("div", { "class": "t" }); t.appendChild(el("b", { text: c.name })); t.appendChild(el("small", { text: "Chip …" + String(c.uid).slice(-6) + " · " + (c.gesperrt ? "gesperrt" : "aktiv") + (c.email ? " · Konto: " + c.email : " · kein Konto (Temporär)") }));
-        var ks = el("select", { "aria-label": "Konto des Mitarbeiters" }, [el("option", { value: "", text: "Kein Konto (Temporär)" })].concat(members.filter(function (m) { return m.rolle !== "temporaer"; }).map(function (m) { return el("option", { value: m.email, text: m.email + " (" + m.rolle + ")" }); })));
+        var ks = el("select", { "aria-label": "Konto des Mitarbeiters" }, [el("option", { value: "", text: "Kein Konto (Temporär)" })].concat(members.map(function (m) { return el("option", { value: m.email, text: m.email + " (" + m.rolle + ")" }); })));
         if (c.email && !members.some(function (m) { return String(m.email).toLowerCase() === c.email; })) ks.appendChild(el("option", { value: c.email, text: c.email })); ks.value = c.email || "";
         ks.style.cssText = "margin-top:6px;max-width:100%";
         ks.addEventListener("change", function () { run("st_admin_chip_set", { p_id: c.id, p_name: c.name, p_gesperrt: c.gesperrt, p_email: ks.value }, ks.value ? c.name + " ist dem Konto " + ks.value + " zugeordnet." : "Zuordnung entfernt."); });
