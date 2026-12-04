@@ -2212,7 +2212,9 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     for (var i = 0; i < 7; i++) {
       var dk = key(addDays(mon, i)), r = person.rows.filter(function (x) { return x.tag === dk; })[0]; if (!r) continue;
       var c = stCalc(r, defPause); if (c.work != null) tot += c.work;
-      var hint = []; if (c.art === "auto") hint.push("Pause automatisch"); if (c.offen) hint.push("Pause nicht beendet"); if (!r.aus) hint.push("Feierabend fehlt"); if (r.korr) hint.push("korrigiert: " + stKorr(r));
+      var hint = []; if (c.art === "auto") hint.push("Pause automatisch"); if (c.offen) hint.push("Pause nicht beendet"); if (!r.aus) hint.push("Feierabend fehlt"); var kl = (person.korr || []).filter(function (k) { return k.tag === dk; });
+      if (kl.length) { var lk = kl[kl.length - 1], dd = new Date(lk.wann), lb = []; kl.forEach(function (k) { stDiff(k).forEach(function (d) { if (lb.indexOf(d.lab) < 0) lb.push(d.lab); }); }); hint.push((lk.art === "nachtrag" ? "nachgetragen " : "korrigiert ") + pad(dd.getDate()) + "." + pad(dd.getMonth() + 1) + ". " + pad(dd.getHours()) + ":" + pad(dd.getMinutes()) + " (" + lb.join(", ") + ")"); }
+      else if (r.korr) hint.push("korrigiert: " + stKorr(r));
       var pz = c.pause + " Min.";
       var cells = [["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][i] + " " + pad(fromKey(dk).getDate()) + "." + pad(fromKey(dk).getMonth() + 1) + ".", r.obj || r.nr || "", stHm(r.ein), pz, stHm(r.aus), stStd(c.work), ""];
       doc.setFont("helvetica", "normal"); doc.setFontSize(8.5);
@@ -2229,9 +2231,32 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     doc.line(mx, y, mx + 80, y); doc.line(mx + 100, y, mx + W, y); doc.setFontSize(8); doc.setTextColor(100); doc.text("Datum / Unterschrift Büro", mx, y + 4); doc.text("Datum / Unterschrift Mitarbeiter", mx + 100, y + 4);
     return doc;
   }
+  function stFmtP(arr) { return (arr || []).map(function (x) { return stHm(x.von) + "–" + (x.bis ? stHm(x.bis) : "?"); }).join(", ") || "keine"; }
+  function stSnapTxt(o) { if (!o) return ""; return stHm(o.ein) + " – " + (o.aus ? stHm(o.aus) : "fehlt") + ", Pausen: " + stFmtP(o.pausen) + (o.pause_man != null ? ", Pause gesamt " + o.pause_man + " Min." : "") + (o.obj ? ", " + o.obj : ""); }
+  function stDiff(k) { /* Liste der Änderungen eines Korrektur-Stempels: {lab, txt} */
+    var a = k.alt || {}, n = k.neu || {}, out = [], T = function (v) { return v ? stHm(v) : "fehlte"; };
+    if (k.art === "loeschen") return [{ lab: "gelöscht", txt: "Tag gelöscht: " + stSnapTxt(k.alt) }];
+    if (k.art === "nachtrag") return [{ lab: "nachgetragen", txt: "Tag nachgetragen: " + stSnapTxt(k.neu) }];
+    if (T(a.ein) !== T(n.ein)) out.push({ lab: "Ein", txt: "Einstempeln: " + T(a.ein) + " → " + T(n.ein) });
+    if (stFmtP(a.pausen) !== stFmtP(n.pausen)) out.push({ lab: "Pause", txt: "Pausen: " + stFmtP(a.pausen) + " → " + stFmtP(n.pausen) });
+    if ((a.pause_man == null ? "" : a.pause_man) !== (n.pause_man == null ? "" : n.pause_man)) out.push({ lab: "Pause", txt: "Pause gesamt: " + (a.pause_man == null ? "gestempelt/Standard" : a.pause_man + " Min.") + " → " + (n.pause_man == null ? "gestempelt/Standard" : n.pause_man + " Min.") });
+    if (T(a.aus) !== T(n.aus)) out.push({ lab: "Aus", txt: "Feierabend: " + T(a.aus) + " → " + T(n.aus) });
+    if ((a.nr || "") !== (n.nr || "")) out.push({ lab: "Baustelle", txt: "Baustelle: " + (a.obj || a.nr || "keine") + " → " + (n.obj || n.nr || "keine") });
+    return out;
+  }
+  function stWann(k) { var d = new Date(k.wann); return dmy(d) + " um " + pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+  function stKorrBox(list) { /* roter Kasten: wann, wer, was (alt → neu) */
+    var box = el("div", { style: "background:#fff3f3;border:1.5px solid #e9b4b4;border-radius:10px;padding:9px 10px;margin:4px 0 8px;font-size:13px;line-height:1.5" });
+    list.forEach(function (k) {
+      var h = (k.art === "loeschen" ? "Gelöscht am " : k.art === "nachtrag" ? "Nachgetragen am " : "Korrigiert am ") + stWann(k) + " · " + (k.wer || "");
+      box.appendChild(el("div", { style: "color:#9b1c1c;font-weight:700;margin-top:4px", text: h }));
+      stDiff(k).forEach(function (d) { box.appendChild(el("div", { text: d.txt })); });
+    });
+    return box;
+  }
   function openStempel() {
     closeStempel(); closeTemp(); closeMembers(); closeSites(); hideSug();
-    var busy = false, wk = key(mondayOf(new Date())), cfg = 60, chips = [], tage = [], stationN = null, edit = null;
+    var busy = false, wk = key(mondayOf(new Date())), cfg = 60, chips = [], tage = [], korrs = [], stationN = null, edit = null;
     var msg = el("div", { "class": "status", role: "status" });
     var say = function (t, c) { msg.textContent = t || ""; msg.className = "status" + (c ? " " + c : ""); };
     var stBox = el("div", { "class": "editbox" }), cfgBox = el("div", { "class": "editbox" }), chipList = el("div", { "class": "slist", role: "list" }), wkBox = el("div", {});
@@ -2251,6 +2276,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
       var c = await call("st_cfg_get"); if (!c.er && typeof c.data === "number") cfg = c.data;
       var n = await call("st_station_status"); if (!n.er) stationN = n.data;
       var t = await call("st_admin_tage", { p_d1: wk, p_d2: key(addDays(fromKey(wk), 6)) }); if (t.er) { say(t.er, "bad"); return; } tage = t.data || [];
+      var kk = await call("st_admin_korr", { p_d1: wk, p_d2: key(addDays(fromKey(wk), 6)) }); korrs = kk.er ? [] : (kk.data || []); korrs.forEach(function (k) { k.tag = String(k.tag).slice(0, 10); });
       say(""); drawAll();
     }
     async function run(fn, args, okText) {
@@ -2289,15 +2315,16 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
       });
     }
     function persons() {
-      var P = {}; chips.forEach(function (c) { P[c.id] = { id: c.id, name: c.name, rows: [] }; });
-      tage.forEach(function (r) { if (!P[r.chip_id]) P[r.chip_id] = { id: r.chip_id, name: r.name, rows: [] }; r.tag = String(r.tag).slice(0, 10); P[r.chip_id].rows.push(r); });
-      return Object.keys(P).map(function (k) { return P[k]; }).filter(function (p) { return p.rows.length; }).sort(function (a, b) { return a.name.localeCompare(b.name, "de"); });
+      var P = {}; chips.forEach(function (c) { P[c.id] = { id: c.id, name: c.name, rows: [], korr: [] }; });
+      tage.forEach(function (r) { if (!P[r.chip_id]) P[r.chip_id] = { id: r.chip_id, name: r.name, rows: [], korr: [] }; r.tag = String(r.tag).slice(0, 10); P[r.chip_id].rows.push(r); });
+      korrs.forEach(function (k) { if (!P[k.chip_id]) P[k.chip_id] = { id: k.chip_id, name: k.chip_name || "(entfernt)", rows: [], korr: [] }; P[k.chip_id].korr.push(k); });
+      return Object.keys(P).map(function (k) { return P[k]; }).filter(function (p) { return p.rows.length || p.korr.length; }).sort(function (a, b) { return a.name.localeCompare(b.name, "de"); });
     }
     async function pdfOut(kind, p, all) {
       var mon = fromKey(wk), doc = null;
       try {
         if (kind === "stempel") doc = stRepPdf(p, mon, cfg);
-        else if (all) { var n = 0; persons().forEach(function (x) { var d = stWeekPdf(x, mon, cfg, doc); if (d) { doc = d; n++; } }); if (!n) doc = null; }
+        else if (all) { var n = 0; persons().forEach(function (x) { if (!x.rows.length) return; var d = stWeekPdf(x, mon, cfg, doc); if (d) { doc = d; n++; } }); if (!n) doc = null; }
         else doc = stWeekPdf(p, mon, cfg);
       } catch (e) { doc = null; }
       if (!doc) { say("PDF-Bibliothek nicht geladen. Bitte Internet prüfen.", "bad"); return; }
@@ -2305,30 +2332,34 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
       await sharePdf(doc, (kind === "stempel" ? "Stempelrapport_" : "Wochenrapport_") + nm + "_KW" + isoWeek(mon).w + ".pdf", kind === "stempel" ? "Stempelrapport" : "Wochenrapport");
     }
     function drawEdit(p, r, dk) { /* Tag bearbeiten oder nachtragen */
-      var box = el("div", { "class": "editbox" }), f = {};
-      function fld(lab, type, val, w) { var i = el("input", { type: type, value: val || "", "aria-label": lab }); if (w) i.setAttribute("style", "max-width:" + w); box.appendChild(el("div", { "class": "lbl", text: lab })); box.appendChild(i); return i; }
+      var box = el("div", { "class": "editbox" }), f = {}, IS = "width:100%;min-width:0;max-width:100%;box-sizing:border-box", RS = "display:flex;gap:10px;align-items:flex-end", CS = "flex:1;min-width:0";
+      function inp(lab, type, val) { return el("input", { type: type, value: val || "", "aria-label": lab, style: IS }); }
+      function col(lab, i) { return el("div", { style: CS }, [el("div", { "class": "lbl", text: lab }), i]); }
       box.appendChild(el("div", { "class": "lbl", text: p.name + " · " + dmy(fromKey(dk)) }));
-      f.ein = fld("Einstempeln", "time", r ? stHm(r.ein) : "");
+      f.ein = inp("Einstempeln", "time", r ? stHm(r.ein) : ""); f.aus = inp("Feierabend", "time", r ? stHm(r.aus) : "");
+      box.appendChild(el("div", { style: RS }, [col("Einstempeln", f.ein), col("Feierabend", f.aus)]));
       var PZ = (r ? stPausen(r) : []).map(function (x) { return { von: stHm(x.von), bis: stHm(x.bis) }; }), pzBox = el("div", {});
       function drawPz() {
         pzBox.textContent = ""; pzBox.appendChild(el("div", { "class": "lbl", text: "Pausen" }));
         PZ.forEach(function (x, i) {
-          var a = el("input", { type: "time", value: x.von, "aria-label": "Pause " + (i + 1) + " von" }), b = el("input", { type: "time", value: x.bis, "aria-label": "Pause " + (i + 1) + " bis" }), d = el("button", { type: "button", "class": "x", text: "Entfernen" });
+          var a = inp("Pause " + (i + 1) + " von", "time", x.von), b = inp("Pause " + (i + 1) + " bis", "time", x.bis), d = el("button", { type: "button", "class": "x", text: "Entfernen" });
           a.addEventListener("input", function () { x.von = a.value; }); b.addEventListener("input", function () { x.bis = b.value; }); d.addEventListener("click", function () { PZ.splice(i, 1); drawPz(); });
-          pzBox.appendChild(el("div", { "class": "actions" }, [a, b, d]));
+          pzBox.appendChild(el("div", { style: "border:1.5px solid #e3d3a4;border-radius:12px;padding:8px 10px;margin-bottom:8px" }, [
+            el("div", { style: "display:flex;justify-content:space-between;align-items:center;margin-bottom:4px" }, [el("b", { text: "Pause " + (i + 1) }), d]),
+            el("div", { style: RS }, [col("von", a), col("bis", b)])]));
         });
         var ad = el("button", { type: "button", text: "Pause hinzufügen" }); ad.addEventListener("click", function () { PZ.push({ von: "", bis: "" }); drawPz(); }); pzBox.appendChild(el("div", { "class": "actions" }, [ad]));
       }
       drawPz(); box.appendChild(pzBox);
-      f.aus = fld("Feierabend", "time", r ? stHm(r.aus) : "");
-      f.pm = fld("Pause gesamt in Minuten (überschreibt die Pausen, leer = gestempelt oder Standard)", "number", r && r.pause_man != null ? String(r.pause_man) : "");
+      box.appendChild(el("div", { "class": "lbl", text: "Pause gesamt in Minuten (überschreibt die Pausen, leer = gestempelt oder Standard)" }));
+      f.pm = inp("Pause gesamt in Minuten", "number", r && r.pause_man != null ? String(r.pause_man) : ""); f.pm.setAttribute("style", IS + ";border:1.5px solid #cfd2e0;border-radius:10px;padding:10px"); f.pm.setAttribute("inputmode", "numeric"); box.appendChild(f.pm);
       var sl = sitesList(), sel = null, nrI = null;
-      if (sl.length) { sel = el("select", { "aria-label": "Baustelle" }); sel.appendChild(el("option", { value: "", text: "(keine)" })); sl.forEach(function (s) { var o = el("option", { value: String(s.nr), text: String(s.nr) + " · " + (s.name || "") }); sel.appendChild(o); });
+      if (sl.length) { sel = el("select", { "aria-label": "Baustelle", style: IS }); sel.appendChild(el("option", { value: "", text: "(keine)" })); sl.forEach(function (s) { var o = el("option", { value: String(s.nr), text: String(s.nr) + " · " + (s.name || "") }); sel.appendChild(o); });
         if (r && r.nr) { var has = sl.some(function (s) { return String(s.nr) === String(r.nr); }); if (!has) sel.appendChild(el("option", { value: String(r.nr), text: String(r.nr) + " · " + (r.obj || "") })); sel.value = String(r.nr); }
         box.appendChild(el("div", { "class": "lbl", text: "Baustelle" })); box.appendChild(sel); }
-      else { nrI = fld("Baustelle (Nummer)", "text", r ? r.nr : ""); }
+      else { nrI = inp("Baustelle (Nummer)", "text", r ? r.nr : ""); box.appendChild(el("div", { "class": "lbl", text: "Baustelle (Nummer)" })); box.appendChild(nrI); }
       var sv = el("button", { type: "button", "class": "btn primary", text: "Speichern" }), cn = el("button", { type: "button", "class": "btn", text: "Abbrechen" }), acts = [sv];
-      if (r) { var dl = el("button", { type: "button", "class": "x", text: "Tag löschen" }); dl.addEventListener("click", function () { if (confirm("Diesen Tag löschen?")) { edit = null; run("st_admin_tag_loeschen", { p_id: r.id }, "Tag gelöscht."); } }); acts.push(dl); }
+      if (r) { var dl = el("button", { type: "button", "class": "x", text: "Tag löschen" }); dl.addEventListener("click", function () { if (confirm("Diesen Tag löschen? Er bleibt im Korrektur-Verlauf sichtbar.")) { edit = null; run("st_admin_tag_loeschen", { p_id: r.id }, "Tag gelöscht."); } }); acts.push(dl); }
       acts.push(cn);
       sv.addEventListener("click", function () {
         if (!f.ein.value && !f.aus.value) { say("Mindestens Einstempeln oder Feierabend eintragen.", "bad"); return; }
@@ -2363,8 +2394,11 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
           var h = el("b", { text: stStd(c.work), style: "white-space:nowrap" }), eb = el("button", { type: "button", text: "Ändern" });
           (function (r, dk) { eb.addEventListener("click", function () { edit = { id: p.id, dk: dk }; drawWeek(); }); })(r, dk);
           card.appendChild(el("div", { "class": "srow", role: "listitem" }, [t, h, eb]));
+          var kl = p.korr.filter(function (k) { return k.tag === dk && k.art !== "loeschen"; }); if (kl.length) card.appendChild(stKorrBox(kl));
           if (edit && edit.id === p.id && edit.dk === dk) card.appendChild(drawEdit(p, r, dk));
         }
+        var gl = p.korr.filter(function (k) { return !p.rows.some(function (x) { return x.tag === k.tag; }); });
+        if (gl.length) { card.appendChild(el("div", { "class": "lbl", text: "Gelöschte Tage" })); card.appendChild(stKorrBox(gl)); }
         card.appendChild(el("div", { "class": "status", text: "Total Woche: " + stStd(tot) + " Std." }));
         if (edit && edit.id === p.id && edit.dk && !p.rows.some(function (x) { return x.tag === edit.dk; })) card.appendChild(drawEdit(p, null, edit.dk));
         var dI = el("input", { type: "date", value: wk, min: wk, max: key(addDays(mon, 6)), "aria-label": "Tag nachtragen" }), nb = el("button", { type: "button", text: "Tag nachtragen" });
