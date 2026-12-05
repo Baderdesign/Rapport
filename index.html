@@ -314,6 +314,10 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .f-time .tw[hidden], .tw-add[hidden] { display: none; }
 .f-time .tw-del { flex: 0 0 42px; width: 42px; height: 42px; align-self: flex-end; font-size: 1.4rem; line-height: 1; padding: 0; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; }
 .f-time .tw-add { flex: 0 0 100%; height: auto; min-height: 34px; font-size: .85rem; }
+.stcard { border-left: 6px solid #c9a13a; border-radius: 16px; margin-bottom: 16px; }
+.sthd { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+.stnm { font-size: 1.35rem; font-weight: 800; color: #1f1a52; }
+.stct { font-size: .95rem; font-weight: 700; color: #667; }
 .f-time .nacht { flex: 0 0 100%; display: flex; align-items: center; gap: 10px; font-size: .85rem; font-weight: 600; cursor: pointer; min-height: 32px; }
 .f-time .nacht .nsw { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .f-time .nacht .nswt { flex: 0 0 40px; width: 40px; height: 24px; border-radius: 12px; background: #b9bcc6; position: relative; transition: background .15s; }
@@ -2242,6 +2246,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     person.rows.forEach(function (r) {
       var i = Math.round((fromKey(r.tag) - mon) / 864e5); if (i < 0 || i > 6) return;
       var c = stCalc(r, defPause), e = blank(); e.nr = r.nr || ""; e.obj = r.obj || ""; e.von = stHv(r.ein); e.bis = r.aus ? stHv(r.aus) : ""; e.pause = String(c.pause);
+      if (r.aus && key(new Date(r.aus)) > key(new Date(r.ein))) e.nacht = "1"; /* Feierabend nach Mitternacht */
       if (days[i].length === 1 && isEmptyEntry(days[i][0])) days[i] = [e]; else if (days[i].length < MAXROWS) days[i].push(e);
     });
     return buildPdf({ week: key(mon), name: person.name, days: days, sig: { m: null, v: null } }, prevDoc);
@@ -2450,13 +2455,13 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
       if (!P.length) wkBox.appendChild(el("div", { "class": "status", text: "In dieser Woche wurde noch nichts gestempelt." }));
       if (P.length > 1) { var all = el("button", { type: "button", "class": "btn", text: "Alle Wochenrapporte (1 PDF)" }); all.addEventListener("click", function () { pdfOut("woche", null, true); }); wkBox.appendChild(all); }
       P.forEach(function (p) {
-        var card = el("div", { "class": "editbox" }); card.appendChild(el("div", { "class": "lbl", text: p.name }));
+        var card = el("div", { "class": "editbox stcard" }), hdT = el("span", { "class": "stct" }); card.appendChild(el("div", { "class": "sthd" }, [el("div", { "class": "stnm", text: p.name }), hdT]));
         var tot = 0;
         for (var i = 0; i < 7; i++) {
           var dk = key(addDays(mon, i)), r = p.rows.filter(function (x) { return x.tag === dk; })[0]; if (!r) continue;
           var c = stCalc(r, cfg); if (c.work != null) tot += c.work;
           var tx = [["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][i] + " " + pad(fromKey(dk).getDate()) + "." + pad(fromKey(dk).getMonth() + 1) + ".", stHm(r.ein) + " – " + (r.aus ? stHm(r.aus) : "fehlt")].join("  ");
-          var det = "Pause " + c.pause + " Min." + (c.art === "gestempelt" ? " (" + stPz(r) + ")" : c.art === "auto" ? " (automatisch)" : " (von Hand)") + (c.offen ? " · Pause nicht beendet" : "") + (r.obj ? " · " + r.obj : "") + (r.korr ? " · korrigiert: " + stKorr(r) : "");
+          var det = "Pause " + c.pause + " Min." + (c.art === "gestempelt" ? " (" + stPz(r) + ")" : c.art === "auto" ? " (automatisch)" : " (von Hand)") + (c.offen ? " · Pause nicht beendet" : "") + (r.obj ? " · " + r.obj : "") + (r.nacht ? " · Nachtschicht" : "") + (r.korr ? " · korrigiert: " + stKorr(r) : "");
           var t = el("div", { "class": "t" }); t.appendChild(el("b", { text: tx })); t.appendChild(el("small", { text: det, "class": (!r.aus || r.korr) ? "bad" : "" }));
           var h = el("b", { text: stStd(c.work), style: "white-space:nowrap" }), eb = el("button", { type: "button", text: "Ändern" });
           (function (r, dk) { eb.addEventListener("click", function () { edit = { id: p.id, dk: dk }; drawWeek(); }); })(r, dk);
@@ -2466,11 +2471,11 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
         }
         var gl = p.korr.filter(function (k) { return !p.rows.some(function (x) { return x.tag === k.tag; }); });
         if (gl.length) { card.appendChild(el("div", { "class": "lbl", text: "Gelöschte Tage" })); card.appendChild(stKorrBox(gl)); }
-        card.appendChild(el("div", { "class": "status", text: "Total Woche: " + stStd(tot) + " Std." }));
+        hdT.textContent = "KW " + isoWeek(mon).w + " · " + stStd(tot) + " Std."; card.appendChild(el("div", { "class": "status", text: "Total Woche: " + stStd(tot) + " Std." }));
         if (edit && edit.id === p.id && edit.dk && !p.rows.some(function (x) { return x.tag === edit.dk; })) card.appendChild(drawEdit(p, null, edit.dk));
         var dI = el("input", { type: "date", value: wk, min: wk, max: key(addDays(mon, 6)), "aria-label": "Tag nachtragen" }), nb = el("button", { type: "button", text: "Tag nachtragen" });
         nb.addEventListener("click", function () { if (!dI.value) return; if (p.rows.some(function (x) { return x.tag === dI.value; })) { edit = { id: p.id, dk: dI.value }; } else edit = { id: p.id, dk: dI.value }; drawWeek(); });
-        var b1 = el("button", { type: "button", "class": "btn primary", text: "Wochenrapport (PDF)" }), b2 = el("button", { type: "button", "class": "btn", text: "Stempelrapport (PDF)" });
+        var b1 = el("button", { type: "button", "class": "btn primary", text: "Wochenrapport " + p.name + " (PDF)" }), b2 = el("button", { type: "button", "class": "btn", text: "Stempelrapport " + p.name + " (PDF)" });
         b1.addEventListener("click", function () { pdfOut("woche", p); }); b2.addEventListener("click", function () { pdfOut("stempel", p); });
         card.appendChild(el("div", { "class": "actions" }, [dI, nb])); card.appendChild(el("div", { "class": "actions" }, [b1, b2]));
         wkBox.appendChild(card);
