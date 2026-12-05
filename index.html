@@ -314,7 +314,7 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .f-time .tw[hidden], .tw-add[hidden] { display: none; }
 .f-time .tw-del { flex: 0 0 42px; width: 42px; height: 42px; align-self: flex-end; font-size: 1.4rem; line-height: 1; padding: 0; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; }
 .f-time .tw-add { flex: 0 0 100%; height: auto; min-height: 34px; font-size: .85rem; }
-.stcard { border-left: 6px solid #c9a13a; border-radius: 16px; margin-bottom: 16px; }
+.stcard { border: 1.5px solid #d9dbe3; border-left: 6px solid #c9a13a; border-radius: 16px; padding: 14px; margin-bottom: 16px; background: #fff; }
 .sthd { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
 .stnm { font-size: 1.35rem; font-weight: 800; color: #1f1a52; }
 .stct { font-size: .95rem; font-weight: 700; color: #667; }
@@ -2461,7 +2461,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
           var dk = key(addDays(mon, i)), r = p.rows.filter(function (x) { return x.tag === dk; })[0]; if (!r) continue;
           var c = stCalc(r, cfg); if (c.work != null) tot += c.work;
           var tx = [["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][i] + " " + pad(fromKey(dk).getDate()) + "." + pad(fromKey(dk).getMonth() + 1) + ".", stHm(r.ein) + " – " + (r.aus ? stHm(r.aus) : "fehlt")].join("  ");
-          var det = "Pause " + c.pause + " Min." + (c.art === "gestempelt" ? " (" + stPz(r) + ")" : c.art === "auto" ? " (automatisch)" : " (von Hand)") + (c.offen ? " · Pause nicht beendet" : "") + (r.obj ? " · " + r.obj : "") + (r.nacht ? " · Nachtschicht" : "") + (r.korr ? " · korrigiert: " + stKorr(r) : "");
+          var det = "Pause " + c.pause + " Min." + (c.art === "gestempelt" ? " (" + stPz(r) + ")" : c.art === "auto" ? " (automatisch)" : " (von Hand)") + (c.offen ? " · Pause nicht beendet" : "") + (r.obj ? " · " + r.obj : "") + ((r.nacht || (r.aus && key(new Date(r.aus)) > key(new Date(r.ein)))) ? " · Nachtschicht" : "") + (r.korr ? " · korrigiert: " + stKorr(r) : "");
           var t = el("div", { "class": "t" }); t.appendChild(el("b", { text: tx })); t.appendChild(el("small", { text: det, "class": (!r.aus || r.korr) ? "bad" : "" }));
           var h = el("b", { text: stStd(c.work), style: "white-space:nowrap" }), eb = el("button", { type: "button", text: "Ändern" });
           (function (r, dk) { eb.addEventListener("click", function () { edit = { id: p.id, dk: dk }; drawWeek(); }); })(r, dk);
