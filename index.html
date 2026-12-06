@@ -602,6 +602,16 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
 .kin textarea { width: 100%; min-height: 80px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 16px; font-family: inherit; }
 .kb { --c: #2f6fdb; display: inline-block; padding: 3px 9px; border-radius: 99px; font-size: .78rem; font-weight: 700; color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); }
 .kb.b { --c: #1f7a43; } .kb.c { --c: #b26a00; } .kb.d { --c: #6b7785; }
+
+/* Badge-Ansicht: nur ansehen, unterschreiben und PDF */
+body.badge .acct, body.badge .sitesbar, body.badge #sitesInfo, body.badge .sitesinfo, body.badge #auth, body.badge .weadd, body.badge .addrow, body.badge .stbox, body.badge #picker, body.badge #bkPdf, body.badge .bkmore, body.badge .bkstate, body.badge #updBar { display: none !important; }
+body.badge .day button:not(.dsum), body.badge .day [data-del] { display: none !important; }
+body.badge .days input, body.badge .days select { pointer-events: none; }
+body.badge .foot:has(#bkPdf) { display: none !important; }
+.badgebar { margin: 8px 0 12px; padding: 10px 14px; border: 1px solid var(--line); border-left: 5px solid var(--accent); border-radius: 10px; background: var(--surface); display: flex; flex-direction: column; gap: 2px; font-size: .92rem; }
+.badgebar.bad { border-left-color: #b3261e; color: #b3261e; }
+.badgebar span { color: var(--muted); }
+.qrbox { text-align: center; } .qrbox img { width: min(300px, 80vw); height: auto; image-rendering: pixelated; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 </style>
 </head><body>
 <div id="splash" aria-hidden="true"><img id="splashImg" alt=""><div class="sbar"><i></i></div><div class="stx">Rapport wird geladen</div></div>
@@ -780,6 +790,70 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
   function emptyWeek() { return DAYS.map(function () { return [blank()]; }); }
   function isEmptyEntry(e) { return !(e.nr || e.obj || e.von || e.bis || e.pause || e.hin || e.zur || e.abs); }
 
+  /* ---------- QR-Code ---------- */
+  /* QR-Code (Byte-Modus, Korrektur M, Version 1–9) ohne Bibliothek */
+  function qrMatrix(text, forceMask) {
+    var RS = [null, [1, 26, 16], [1, 44, 28], [1, 70, 44], [2, 50, 32], [2, 67, 43], [4, 43, 27], [4, 49, 31], [2, 60, 38, 2, 61, 39], [3, 58, 36, 2, 59, 37]];
+    var ALIGN = [null, [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 42], [6, 26, 46]];
+    var bytes = []; var u = unescape(encodeURIComponent(text)); for (var i = 0; i < u.length; i++) bytes.push(u.charCodeAt(i));
+    var ver = 0, blocks, dataCw;
+    for (var v = 1; v <= 9; v++) { var r = RS[v], tot = 0, n = r.length / 3; for (var k = 0; k < n; k++) tot += r[k * 3] * r[k * 3 + 2]; if (bytes.length * 8 + 4 + 8 + (v >= 10 ? 8 : 0) <= tot * 8) { ver = v; dataCw = tot; break; } }
+    if (!ver) throw new Error("QR: Text zu lang");
+    /* Daten */
+    var bits = []; function put(val, len) { for (var i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); }
+    put(4, 4); put(bytes.length, 8); bytes.forEach(function (b) { put(b, 8); });
+    var cap = dataCw * 8; put(0, Math.min(4, cap - bits.length)); while (bits.length % 8) bits.push(0);
+    var cw = []; for (var i = 0; i < bits.length; i += 8) { var x = 0; for (var j = 0; j < 8; j++) x = (x << 1) | bits[i + j]; cw.push(x); }
+    for (var pad = 0; cw.length < dataCw; pad++) cw.push(pad % 2 ? 0x11 : 0xEC);
+    /* Reed-Solomon */
+    var EXP = [], LOG = []; var xx = 1; for (var i = 0; i < 255; i++) { EXP[i] = xx; LOG[xx] = i; xx <<= 1; if (xx & 256) xx ^= 0x11D; } for (var i = 255; i < 512; i++) EXP[i] = EXP[i - 255];
+    function gmul(a, b) { return a && b ? EXP[LOG[a] + LOG[b]] : 0; }
+    var r = RS[ver], dBl = [], eBl = [], off = 0, maxD = 0, maxE = 0;
+    for (var g = 0; g < r.length / 3; g++) for (var k = 0; k < r[g * 3]; k++) {
+      var total = r[g * 3 + 1], dn = r[g * 3 + 2], en = total - dn, d = cw.slice(off, off + dn); off += dn;
+      var gen = [1]; for (var i = 0; i < en; i++) { var ng = new Array(gen.length + 1).fill(0); for (var j = 0; j < gen.length; j++) { ng[j] ^= gen[j]; ng[j + 1] ^= gmul(gen[j], EXP[i]); } gen = ng; }
+      var rem = d.concat(new Array(en).fill(0)); for (var i = 0; i < dn; i++) { var c = rem[i]; if (c) for (var j = 0; j < gen.length; j++) rem[i + j] ^= gmul(gen[j], c); }
+      dBl.push(d); eBl.push(rem.slice(dn)); maxD = Math.max(maxD, dn); maxE = Math.max(maxE, en);
+    }
+    var fin = []; for (var i = 0; i < maxD; i++) dBl.forEach(function (b) { if (i < b.length) fin.push(b[i]); }); for (var i = 0; i < maxE; i++) eBl.forEach(function (b) { if (i < b.length) fin.push(b[i]); });
+    /* Matrix */
+    var N = ver * 4 + 17, M = [], F = []; for (var i = 0; i < N; i++) { M.push(new Array(N).fill(false)); F.push(new Array(N).fill(false)); }
+    function setF(r2, c2, val) { M[r2][c2] = val; F[r2][c2] = true; }
+    function finder(r0, c0) { for (var dr = -1; dr <= 7; dr++) for (var dc = -1; dc <= 7; dc++) { var rr = r0 + dr, cc = c0 + dc; if (rr < 0 || cc < 0 || rr >= N || cc >= N) continue; var on = (dr >= 0 && dr <= 6 && (dc === 0 || dc === 6)) || (dc >= 0 && dc <= 6 && (dr === 0 || dr === 6)) || (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4); setF(rr, cc, on); } }
+    finder(0, 0); finder(N - 7, 0); finder(0, N - 7);
+    var ap = ALIGN[ver]; ap.forEach(function (ar) { ap.forEach(function (ac) { if (F[ar][ac]) return; for (var dr = -2; dr <= 2; dr++) for (var dc = -2; dc <= 2; dc++) setF(ar + dr, ac + dc, Math.max(Math.abs(dr), Math.abs(dc)) !== 1); }); });
+    for (var i = 8; i < N - 8; i++) { if (!F[6][i]) setF(6, i, i % 2 === 0); if (!F[i][6]) setF(i, 6, i % 2 === 0); }
+    /* Format/Version reservieren */
+    for (var i = 0; i < 9; i++) { if (!F[8][i]) F[8][i] = true; if (!F[i][8]) F[i][8] = true; } for (var i = 0; i < 8; i++) { F[8][N - 1 - i] = true; F[N - 1 - i][8] = true; }
+    setF(N - 8, 8, true);
+    if (ver >= 7) { var vb = ver << 12, g18 = 0x1F25; for (var i = 5; i >= 0; i--) if ((vb >>> (12 + i)) & 1) vb ^= g18 << i; vb &= 0xFFF; var vi = (ver << 12) | vb; for (var i = 0; i < 18; i++) { var bt = ((vi >>> i) & 1) === 1; setF(Math.floor(i / 3), N - 11 + (i % 3), bt); setF(N - 11 + (i % 3), Math.floor(i / 3), bt); } }
+    /* Daten platzieren */
+    var seq = []; fin.forEach(function (b) { for (var i = 7; i >= 0; i--) seq.push((b >>> i) & 1); });
+    var pos = [], up = true; for (var c = N - 1; c > 0; c -= 2) { if (c === 6) c--; for (var k = 0; k < N; k++) { var rr = up ? N - 1 - k : k; for (var dc = 0; dc < 2; dc++) { var cc = c - dc; if (!F[rr][cc]) pos.push([rr, cc]); } } up = !up; }
+    var MASK = [function (r, c) { return (r + c) % 2 === 0; }, function (r) { return r % 2 === 0; }, function (r, c) { return c % 3 === 0; }, function (r, c) { return (r + c) % 3 === 0; }, function (r, c) { return (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0; }, function (r, c) { return (r * c) % 2 + (r * c) % 3 === 0; }, function (r, c) { return ((r * c) % 2 + (r * c) % 3) % 2 === 0; }, function (r, c) { return ((r + c) % 2 + (r * c) % 3) % 2 === 0; }];
+    function build(mask) {
+      var Q = M.map(function (row) { return row.slice(); });
+      pos.forEach(function (p, i) { var bit = i < seq.length ? seq[i] === 1 : false; if (MASK[mask](p[0], p[1])) bit = !bit; Q[p[0]][p[1]] = bit; });
+      var fmt = (0 << 3 | mask), d = fmt << 10; for (var i = 4; i >= 0; i--) if ((d >>> (i + 10)) & 1) d ^= 0x537 << i; var fb = ((fmt << 10) | d) ^ 0x5412;
+      for (var i = 0; i < 15; i++) { var bt = ((fb >>> i) & 1) === 1;
+        if (i < 6) Q[i][8] = bt; else if (i < 8) Q[i + 1][8] = bt; else Q[N - 15 + i][8] = bt;
+        if (i < 8) Q[8][N - 1 - i] = bt; else if (i < 9) Q[8][7] = bt; else Q[8][15 - i - 1] = bt; }
+      Q[N - 8][8] = true; return Q;
+    }
+    function penalty(Q) {
+      var p = 0, i, j;
+      for (var dir = 0; dir < 2; dir++) for (i = 0; i < N; i++) { var run = 1; for (j = 1; j < N; j++) { var a = dir ? Q[j][i] : Q[i][j], b = dir ? Q[j - 1][i] : Q[i][j - 1]; if (a === b) run++; else { if (run >= 5) p += run - 2; run = 1; } } if (run >= 5) p += run - 2; }
+      for (i = 0; i < N - 1; i++) for (j = 0; j < N - 1; j++) { var s = Q[i][j]; if (s === Q[i][j + 1] && s === Q[i + 1][j] && s === Q[i + 1][j + 1]) p += 3; }
+      var pat1 = [1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0], pat2 = [0, 0, 0, 0, 1, 0, 1, 1, 1, 0, 1];
+      for (var dir2 = 0; dir2 < 2; dir2++) for (i = 0; i < N; i++) for (j = 0; j + 11 <= N; j++) { var m1 = true, m2 = true; for (var k = 0; k < 11; k++) { var v = (dir2 ? Q[j + k][i] : Q[i][j + k]) ? 1 : 0; if (v !== pat1[k]) m1 = false; if (v !== pat2[k]) m2 = false; } if (m1) p += 40; if (m2) p += 40; }
+      var dark = 0; for (i = 0; i < N; i++) for (j = 0; j < N; j++) if (Q[i][j]) dark++; p += Math.floor(Math.abs(dark * 100 / (N * N) - 50) / 5) * 10;
+      return p;
+    }
+    if (typeof forceMask === 'number') return build(forceMask);
+    var best = null, bp = 1e9; for (var m = 0; m < 8; m++) { var Q = build(m), pn = penalty(Q); if (pn < bp) { bp = pn; best = Q; } }
+    return best;
+  }
+
   /* ---------- Zustand ---------- */
   var state = { week: key(mondayOf(new Date())), name: "", days: emptyWeek(), sp: {}, sig: { m: null, v: null } };
   var index = {}; /* weekKey -> Gesamtminuten */
@@ -791,8 +865,10 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     if (o) DAYS.forEach(function (_, i) { var d = o["d" + i]; if (Array.isArray(d) && d.length) out[i] = d.slice(0, MAXROWS).map(function (e) { return Object.assign(blank(), e); }); });
     return out;
   }
-  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-  function lsSet(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { window.__lsFail = true; return false; } }
+  /* Badge-Ansicht (Link mit #w=…): alles nur im Arbeitsspeicher, nichts wird auf dem Gerät gespeichert oder vermischt */
+  var BADGE = (function () { var m = /^#w=([0-9a-f]{32})$/.exec(location.hash || ""); return m ? m[1] : null; })(), MEMS = {}, badgeReady = false, badgeInfo = null;
+  function lsGet(k) { if (BADGE) return Object.prototype.hasOwnProperty.call(MEMS, k) ? MEMS[k] : null; try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { if (BADGE) { MEMS[k] = String(v); return true; } try { localStorage.setItem(k, v); return true; } catch (e) { window.__lsFail = true; return false; } }
   function setStatus(msg, cls) { var s = $("status"); s.textContent = msg; s.className = "status" + (cls ? " " + cls : ""); }
 
   /* ---------- Speichern: lokal zuerst, Cloud (Supabase) sobald angemeldet ---------- */
@@ -802,7 +878,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
   function qAdd(wk) { var q = qGet(); if (q.indexOf(wk) < 0) { q.push(wk); qSet(q); } }
   function qDrop(wk) { qSet(qGet().filter(function (x) { return x !== wk; })); }
   function localWeek(wk) { try { return JSON.parse(lsGet(WK + wk) || "null"); } catch (e) { return null; } }
-  function localKeys() { var a = []; try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k && k.indexOf(WK) === 0) a.push(k.slice(WK.length)); } } catch (e) { } return a; }
+  function localKeys() { var a = []; if (BADGE) return a; try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k && k.indexOf(WK) === 0) a.push(k.slice(WK.length)); } } catch (e) { } return a; }
   function nowHM() { var d = new Date(); return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
 
   /* ---------- Baustellen-Liste (lokal + Cloud, wird pro Nummer zusammengeführt) ---------- */
@@ -1031,6 +1107,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
   }
 
   function loadWeek(wk) {
+    if (BADGE) { badgeLoad(wk); return; }
     flushPending();
     state.week = wk; dirty = false;
     var o = localWeek(wk);
@@ -1089,7 +1166,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     $("menuBtn").style.display = gate ? "none" : ""; if (gate && $("menu")) closeMenu();
     setSync();
   }
-  function gateOn() { return !cloudOff && !user && lsGet(LI) !== "1"; } /* beim ersten Start ist die Anmeldung Pflicht; danach bleibt die App auch ohne Netz benutzbar */
+  function gateOn() { return !BADGE && !cloudOff && !user && lsGet(LI) !== "1"; } /* beim ersten Start ist die Anmeldung Pflicht; danach bleibt die App auch ohne Netz benutzbar */
   function wipeAll() { /* Kontowechsel auf demselben Gerät: alle Daten des Vorgängers entfernen (Einstellungen zu Rechtshinweis, Anmeldung und Darstellung bleiben) */
     try { var ks = [], i, k; for (i = 0; i < localStorage.length; i++) { k = localStorage.key(i); if (k && k.indexOf("wr2:") === 0 && ["wr2:legal", "wr2:owner", "wr2:li", "wr2:taraHinweis"].indexOf(k) < 0) ks.push(k); } ks.forEach(function (x) { localStorage.removeItem(x); }); } catch (e) { }
   }
@@ -1303,6 +1380,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     $("days").innerHTML = html;
     recalc(); fillPicker(); try { spBuild(); } catch (e) { }
     try { stBoxes(); stMine(); } catch (e) { }
+    if (BADGE) badgeLock();
   }
   /* Stempeluhr: eigene Stempelzeiten anzeigen und mit einem Tipp in den Tag übernehmen (nur wenn dem Konto ein Badge zugeordnet ist) */
   var stMy = {}, stMyT = {};
@@ -1313,6 +1391,40 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
       var m = {}; r.data.forEach(function (x) { m[String(x.tag).slice(0, 10)] = x; });
       var alt = JSON.stringify(stMy[wk] || {}); stMy[wk] = m; if (JSON.stringify(m) !== alt && wk === state.week) stBoxes();
     } catch (e) { }
+  }
+
+  /* ---------- Badge-Ansicht: eigene Stempelzeiten per Link, nur ansehen, unterschreiben und PDF ---------- */
+  function badgeMsg(t, cls) { var b = $("badgeBar"); if (!b) return; b.querySelector("[data-m]").textContent = t || ""; b.className = "badgebar" + (cls ? " " + cls : ""); }
+  function badgeLock() {
+    document.querySelectorAll("#days input, #days select, #days textarea").forEach(function (x) { x.readOnly = true; if (x.tagName !== "INPUT") x.disabled = true; x.tabIndex = -1; });
+  }
+  async function badgeLoad(wk) {
+    state.week = wk; dirty = false; state.days = emptyWeek(); state.sp = {}; state.sent = ""; state.sig = sigNorm(null); state.name = badgeInfo ? badgeInfo.name : "";
+    renderAll();
+    if (!badgeReady || !sb) return;
+    badgeMsg("Lädt …");
+    var r, tm; try { r = await Promise.race([sb.rpc("st_woche_pub", { p_token: BADGE, p_d1: wk, p_d2: key(addDays(fromKey(wk), 6)) }), new Promise(function (res) { tm = setTimeout(function () { res({ error: { message: "timeout" } }); }, 20000); })]); } catch (e) { r = { error: e }; }
+    clearTimeout(tm);
+    if (wk !== state.week) return;
+    if (r.error) { badgeMsg("Keine Verbindung. Bitte später nochmals öffnen.", "bad"); return; }
+    if (!r.data) { badgeMsg("Dieser Link ist nicht mehr gültig. Bitte beim Büro melden.", "bad"); return; }
+    badgeInfo = r.data; state.name = r.data.name || "";
+    var n = 0;
+    (r.data.rows || []).forEach(function (x) {
+      var di = Math.round((fromKey(String(x.tag).slice(0, 10)) - fromKey(wk)) / 864e5); if (di < 0 || di > 6 || !x.ein) return;
+      var c = stCalc(x, r.data.pause_def), e = blank();
+      e.nr = x.nr || ""; e.obj = x.obj || ""; e.von = stFmtT(x.ein); e.bis = x.aus ? stFmtT(x.aus) : ""; e.pause = x.aus ? String(c.pause) : ""; e.ta = 1;
+      if (x.aus && key(new Date(x.aus)) > key(new Date(x.ein))) e.nacht = "1";
+      state.days[di] = [e]; n++;
+    });
+    renderAll();
+    badgeMsg(n ? "Nur Ansicht: Die Zeiten kommen von der Stempeluhr. Stimmt etwas nicht, bitte im Büro melden." : "In dieser Woche wurde noch nicht gestempelt.");
+  }
+  function badgeStart() {
+    document.body.classList.add("badge");
+    var bar = document.createElement("div"); bar.id = "badgeBar"; bar.className = "badgebar"; bar.innerHTML = "<b>Wochenrapport</b><span data-m></span>";
+    var sm = $("summary"); sm.parentNode.insertBefore(bar, sm);
+    $("name").readOnly = true; badgeReady = true; badgeLoad(state.week);
   }
   function stFmtT(iso) { var d = new Date(iso); return d.getHours() + "." + pad(d.getMinutes()); }
   function stBoxes() {
@@ -1651,7 +1763,7 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
     document.body.appendChild(ov); fix.focus();
   }
   $("pdf").addEventListener("click", function () {
-    var w = []; try { w = weekWarnings(); } catch (e) { w = []; }
+    var w = []; if (!BADGE) try { w = weekWarnings(); } catch (e) { w = []; }
     if (w.length && !$("warnov")) { showWarn(w, pdfGo); return; }
     pdfGo();
   });
@@ -2383,8 +2495,35 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
         b1.addEventListener("click", function () { var n = prompt("Neuer Name:", c.name); if (n && n.trim().length > 1) run("st_admin_chip_set", { p_id: c.id, p_name: n.trim(), p_gesperrt: c.gesperrt }, "Name gespeichert."); });
         b2.addEventListener("click", function () { run("st_admin_chip_set", { p_id: c.id, p_name: c.name, p_gesperrt: !c.gesperrt }, c.gesperrt ? c.name + " ist entsperrt." : c.name + " ist gesperrt."); });
         b3.addEventListener("click", function () { if (confirm(c.name + " mit allen gestempelten Zeiten entfernen? Das lässt sich nicht rückgängig machen. Zum Sperren reicht «Sperren».")) run("st_admin_chip_loeschen", { p_id: c.id }, c.name + " ist entfernt."); });
-        chipList.appendChild(el("div", { "class": "srow stack", role: "listitem" }, [t, el("div", { "class": "acts" }, [b1, b2, b3])]));
+        var b4 = el("button", { type: "button", text: "Link / QR-Code" }); b4.addEventListener("click", function () { linkDlg(c, false); });
+        chipList.appendChild(el("div", { "class": "srow stack", role: "listitem" }, [t, el("div", { "class": "acts" }, [b4, b1, b2, b3])]));
       });
+    }
+    async function linkDlg(c, neu) { /* Link und QR-Code für die Wochenansicht per Badge */
+      var r; try { r = await sb.rpc("st_admin_link", { p_id: c.id, p_neu: !!neu }); } catch (e) { r = { error: e }; }
+      if (r.error || !r.data) { say("Der Link konnte nicht erstellt werden. Ist das neue SQL (Stempeluhr_SQL_Badge.sql) ausgeführt?", "bad"); return; }
+      var url = location.origin + location.pathname + "#w=" + r.data, M = qrMatrix(url), n = M.length, sc = 8, q = 4, W = (n + 2 * q) * sc, H = W + 76;
+      var cv = document.createElement("canvas"); cv.width = W; cv.height = H; var g = cv.getContext("2d");
+      g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.fillStyle = "#000";
+      for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) if (M[y][x]) g.fillRect((x + q) * sc, (y + q) * sc, sc, sc);
+      g.textAlign = "center"; g.font = "bold 30px sans-serif"; g.fillText(c.name, W / 2, W + 26); g.font = "20px sans-serif"; g.fillText("Wochenrapport", W / 2, W + 56);
+      var img = el("img", { src: cv.toDataURL("image/png"), alt: "QR-Code für " + c.name });
+      var st = el("div", { "class": "status", role: "status" });
+      var bCopy = el("button", { type: "button", "class": "btn", text: "Link kopieren" }), bShare = el("button", { type: "button", "class": "btn primary", text: "QR-Code teilen / speichern" }), bNew = el("button", { type: "button", "class": "btn", text: "Neuen Link erzeugen" }), bClose = el("button", { type: "button", "class": "btn", text: "Schliessen" });
+      var sheet = el("div", { "class": "sheet", style: "max-height:92vh;overflow:auto" }, [el("h2", { text: "Wochenansicht für " + c.name }),
+        el("p", { "class": "mut", text: "Wer diesen QR-Code scannt oder den Link öffnet, sieht die Wochenstunden von " + c.name + " (nur ansehen) und kann das PDF erstellen. Den Link kann man auch auf den Chip schreiben." }),
+        el("div", { "class": "qrbox" }, [img]), el("div", { "class": "status", text: url, style: "word-break:break-all;font-size:.75rem" }), el("div", { "class": "actions" }, [bShare, bCopy, bNew, bClose]), st]);
+      var ov = el("div", { "class": "overlay sites", role: "dialog", "aria-modal": "true", "aria-label": "Link und QR-Code" }, [sheet]); document.body.appendChild(ov);
+      bClose.addEventListener("click", function () { ov.remove(); });
+      bCopy.addEventListener("click", async function () { try { await navigator.clipboard.writeText(url); st.textContent = "Link kopiert."; st.className = "status ok"; } catch (e) { st.textContent = "Kopieren nicht möglich. Link von Hand markieren."; st.className = "status bad"; } });
+      bShare.addEventListener("click", function () {
+        cv.toBlob(async function (b) {
+          var fn = "QR_" + String(c.name).replace(/[^\wÄÖÜäöü\-]+/g, "_") + ".png";
+          try { var f = new File([b], fn, { type: "image/png" }); if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: "QR-Code " + c.name }); return; } } catch (e) { if (e && e.name === "AbortError") return; }
+          var a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = fn; document.body.appendChild(a); a.click(); a.remove(); st.textContent = "Bild gespeichert."; st.className = "status ok";
+        }, "image/png");
+      });
+      bNew.addEventListener("click", function () { if (confirm("Neuen Link für " + c.name + " erzeugen? Der alte QR-Code und der alte Link funktionieren dann nicht mehr.")) { ov.remove(); linkDlg(c, true); } });
     }
     function persons() {
       var P = {}; chips.forEach(function (c) { P[c.id] = { id: c.id, name: c.name, rows: [], korr: [] }; });
@@ -6871,7 +7010,10 @@ function openReport(pre) {
   if (!ok) cloudOff = "Die Cloud ist noch nicht eingerichtet. Trage oben in der Datei SUPABASE_URL und SUPABASE_ANON_KEY ein. Bis dahin speichert die App nur auf diesem Gerät.";
   else if (!window.supabase) cloudOff = "Die Cloud-Bibliothek konnte nicht geladen werden (keine Verbindung?). Die App speichert vorerst nur auf diesem Gerät.";
   renderAuth(); renderBackupInfo();
-  if (!cloudOff) {
+  if (BADGE) {
+    if (!cloudOff) { sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } }); }
+    badgeStart(); if (cloudOff) badgeMsg("Keine Verbindung. Bitte später nochmals öffnen.", "bad");
+  } else if (!cloudOff) {
     sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } }); try { rcWrap(sb); } catch (e) { }
     sb.auth.onAuthStateChange(function (ev, session) { setTimeout(function () { onSession(session && session.user); }, 0); });
   }
