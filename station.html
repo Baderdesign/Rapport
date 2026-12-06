@@ -354,8 +354,9 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     return tok || lsGet(k, null);
   }
   function showQr(tok) {
-    var url = location.href.replace(/[#?].*$/, "").replace(/[^\/]*$/, "") + "#w=" + tok, M = qrMatrix(url), n = M.length, sc = 8, q = 4, W = (n + 2 * q) * sc, cv = $("dCv"), g;
-    cv.width = W; cv.height = W; g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, W); g.fillStyle = "#000";
+    var url = location.href.replace(/[#?].*$/, "").replace(/[^\/]*$/, "") + "#w=" + tok, M, n, sc = 8, q = 4, W = (n + 2 * q) * sc, cv = $("dCv"), g;
+    try { M = qrMatrix(url); } catch (e) { $("dQr").hidden = true; $("dOk").hidden = false; return; } /* zu langer Link: kein QR-Code, Fertig-Knopf bleibt */
+    n = M.length; W = (n + 2 * q) * sc; cv.width = W; cv.height = W; g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, W); g.fillStyle = "#000";
     for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) if (M[y][x]) g.fillRect((x + q) * sc, (y + q) * sc, sc, sc);
     $("dQr").hidden = false; $("dOk").hidden = false;
   }

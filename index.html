@@ -604,11 +604,13 @@ body:not(.buero) .sitesbar .btn:not([hidden]){flex:1 1 0;min-width:0;min-height:
 .kb.b { --c: #1f7a43; } .kb.c { --c: #b26a00; } .kb.d { --c: #6b7785; }
 
 /* Badge-Ansicht: nur ansehen, unterschreiben und PDF */
-body.badge .acct, body.badge .sitesbar, body.badge #sitesInfo, body.badge .sitesinfo, body.badge #auth, body.badge .weadd, body.badge .addrow, body.badge .stbox, body.badge #picker, body.badge #bkPdf, body.badge .bkmore, body.badge .bkstate, body.badge #updBar { display: none !important; }
+body.badge .acct, body.badge .sitesbar, body.badge #sitesInfo, body.badge .sitesinfo, body.badge #auth, body.badge .weadd, body.badge .addrow, body.badge .stbox, body.badge #picker, body.badge #bkPdf, body.badge .bkmore, body.badge .bkstate { display: none !important; }
 body.badge .day button:not(.dsum), body.badge .day [data-del] { display: none !important; }
 body.badge .days input, body.badge .days select { pointer-events: none; }
 body.badge .foot:has(#bkPdf) { display: none !important; }
 .badgebar { margin: 8px 0 12px; padding: 10px 14px; border: 1px solid var(--line); border-left: 5px solid var(--accent); border-radius: 10px; background: var(--surface); display: flex; flex-direction: column; gap: 2px; font-size: .92rem; }
+.badgewarn { margin: 0 0 12px; padding: 10px 14px; border: 2px solid #b3261e; border-radius: 10px; background: #fdecec; color: #7a1414; font-size: 15px; }
+.badgewarn[hidden] { display: none; }
 .badgebar.bad { border-left-color: #b3261e; color: #b3261e; }
 .badgebar span { color: var(--muted); }
 .qrbox { text-align: center; } .qrbox img { width: min(300px, 80vw); height: auto; image-rendering: pixelated; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
@@ -1395,6 +1397,12 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
 
   /* ---------- Badge-Ansicht: eigene Stempelzeiten per Link, nur ansehen, unterschreiben und PDF ---------- */
   function badgeMsg(t, cls) { var b = $("badgeBar"); if (!b) return; b.querySelector("[data-m]").textContent = t || ""; b.className = "badgebar" + (cls ? " " + cls : ""); }
+  function badgeWarn(list) {
+    var w = $("badgeWarn"); if (!w) { var bb = $("badgeBar"); if (!bb) return; w = document.createElement("div"); w.id = "badgeWarn"; w.className = "badgewarn"; w.setAttribute("role", "alert"); bb.parentNode.insertBefore(w, bb.nextSibling); }
+    w.textContent = ""; w.hidden = !list.length; if (!list.length) return;
+    var h = document.createElement("b"); h.textContent = "Bitte beim Büro melden:"; w.appendChild(h);
+    list.forEach(function (t) { var d = document.createElement("div"); d.textContent = "• " + t; w.appendChild(d); });
+  }
   function badgeLock() {
     document.querySelectorAll("#days input, #days select, #days textarea").forEach(function (x) { x.readOnly = true; if (x.tagName !== "INPUT") x.disabled = true; x.tabIndex = -1; });
   }
@@ -1409,15 +1417,18 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
     if (r.error) { badgeMsg("Keine Verbindung. Bitte später nochmals öffnen.", "bad"); return; }
     if (!r.data) { badgeMsg("Dieser Link ist nicht mehr gültig. Bitte beim Büro melden.", "bad"); return; }
     badgeInfo = r.data; state.name = r.data.name || "";
-    var n = 0;
+    var n = 0, warn = [];
     (r.data.rows || []).forEach(function (x) {
       var di = Math.round((fromKey(String(x.tag).slice(0, 10)) - fromKey(wk)) / 864e5); if (di < 0 || di > 6 || !x.ein) return;
       var c = stCalc(x, r.data.pause_def), e = blank();
       e.nr = x.nr || ""; e.obj = x.obj || ""; e.von = stFmtT(x.ein); e.bis = x.aus ? stFmtT(x.aus) : ""; e.pause = x.aus ? String(c.pause) : ""; e.ta = 1;
-      if (x.aus && key(new Date(x.aus)) > key(new Date(x.ein))) e.nacht = "1";
+      if (x.aus && zkey(x.aus) > zkey(x.ein)) e.nacht = "1";
       state.days[di] = [e]; n++;
+      var tk = String(x.tag).slice(0, 10), td = fromKey(tk), tn = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"][td.getDay()] + " " + pad(td.getDate()) + "." + pad(td.getMonth() + 1) + ".";
+      if (c.offen) warn.push(tn + ": Eine Pause wurde nicht beendet.");
+      if (!x.aus && tk < zkey(new Date().toISOString())) warn.push(tn + ": Der Feierabend fehlt.");
     });
-    renderAll();
+    renderAll(); badgeWarn(warn);
     badgeMsg(n ? "Nur Ansicht: Die Zeiten kommen von der Stempeluhr. Stimmt etwas nicht, bitte im Büro melden." : "In dieser Woche wurde noch nicht gestempelt.");
   }
   function badgeStart() {
@@ -1426,7 +1437,14 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
     var sm = $("summary"); sm.parentNode.insertBefore(bar, sm);
     $("name").readOnly = true; badgeReady = true; badgeLoad(state.week);
   }
-  function stFmtT(iso) { var d = new Date(iso); return d.getHours() + "." + pad(d.getMinutes()); }
+  var ZF = null;
+  function zp(iso) { /* Stempelzeiten immer nach Schweizer Zeit, egal welche Zeitzone das Gerät hat */
+    var d = new Date(iso); try { ZF = ZF || new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Zurich", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+      var o = {}; ZF.formatToParts(d).forEach(function (x) { o[x.type] = x.value; }); return { k: o.year + "-" + o.month + "-" + o.day, h: +o.hour, m: +o.minute }; }
+    catch (e) { return { k: key(d), h: d.getHours(), m: d.getMinutes() }; }
+  }
+  function zkey(iso) { return zp(iso).k; }
+  function stFmtT(iso) { var z = zp(iso); return z.h + "." + pad(z.m); }
   function stBoxes() {
     var m = stMy[state.week]; document.querySelectorAll(".stbox").forEach(function (b) { b.remove(); }); if (!m) return;
     state.days.forEach(function (rows, di) {
@@ -1447,7 +1465,7 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
     if (i < 0) { if (!confirm("Dieser Tag hat schon Einträge. Den ersten Eintrag durch die Stempelzeiten ersetzen?")) return; i = 0; }
     var c = stCalc(x, x.pause_def), site = x.nr ? siteByNr(String(x.nr).trim()) : null, e = blank();
     e.nr = x.nr || ""; e.obj = site ? site.n : (x.obj || ""); e.von = stFmtT(x.ein); e.bis = x.aus ? stFmtT(x.aus) : ""; e.pause = x.aus ? String(c.pause) : ""; e.ta = 1;
-    if (x.aus && key(new Date(x.aus)) > key(new Date(x.ein))) e.nacht = "1"; /* Feierabend nach Mitternacht */
+    if (x.aus && zkey(x.aus) > zkey(x.ein)) e.nacht = "1"; /* Feierabend nach Mitternacht */
     rows[i] = e; travelDay(di); persist(); renderAll();
   }
 
@@ -2333,7 +2351,7 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
   /* ---------- Stempeluhr für Temporäre (Administrator und Büro): Chips, Tage prüfen und korrigieren, PDF ---------- */
   function closeStempel() { var o = $("stempelAdm"); if (o) o.remove(); }
   function stMsg(er) { var m = String((er && er.message) || er || ""); return /schema cache|does not exist|could not find/i.test(m) ? "Die Stempeluhr ist in Supabase noch nicht eingerichtet (Zusatz-SQL fehlt)." : sharedMsg(er); }
-  function stHm(iso) { if (!iso) return ""; var d = new Date(iso); return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+  function stHm(iso) { if (!iso) return ""; var z = zp(iso); return pad(z.h) + ":" + pad(z.m); }
   function stMin(iso) { return Math.floor(Date.parse(iso) / 60000); }
   function stIso(dk, hm, after) { /* "JJJJ-MM-TT" + "HH:MM" → ISO; after: Zeit gehört zum Folgetag, falls sie vor «after» liegt */
     if (!hm) return null; var p = fromKey(dk), t = hm.split(":"), d = new Date(p.getFullYear(), p.getMonth(), p.getDate(), +t[0], +t[1]);
@@ -2351,14 +2369,14 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
     return o;
   }
   function stStd(min) { return min == null ? "–" : hm(min); } /* Stunden.Minuten wie im Wochenrapport */
-  function stHv(iso) { if (!iso) return ""; var d = new Date(iso); return d.getHours() + "." + pad(d.getMinutes()); }
+  function stHv(iso) { if (!iso) return ""; var z = zp(iso); return z.h + "." + pad(z.m); }
   function stKorr(r) { var k = String(r.korr || "").split(",").filter(Boolean); return k.length ? k.join(", ") : ""; }
   function stWeekPdf(person, mon, defPause, prevDoc) { /* Wochenrapport im selben Layout wie bei den Mitarbeitern, gefüllt aus den Stempelzeiten */
     var days = emptyWeek();
     person.rows.forEach(function (r) {
       var i = Math.round((fromKey(r.tag) - mon) / 864e5); if (i < 0 || i > 6) return;
       var c = stCalc(r, defPause), e = blank(); e.nr = r.nr || ""; e.obj = r.obj || ""; e.von = stHv(r.ein); e.bis = r.aus ? stHv(r.aus) : ""; e.pause = String(c.pause);
-      if (r.aus && key(new Date(r.aus)) > key(new Date(r.ein))) e.nacht = "1"; /* Feierabend nach Mitternacht */
+      if (r.aus && zkey(r.aus) > zkey(r.ein)) e.nacht = "1"; /* Feierabend nach Mitternacht */
       if (days[i].length === 1 && isEmptyEntry(days[i][0])) days[i] = [e]; else if (days[i].length < MAXROWS) days[i].push(e);
     });
     return buildPdf({ week: key(mon), name: person.name, days: days, sig: { m: null, v: null } }, prevDoc);
@@ -2502,12 +2520,13 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
     async function linkDlg(c, neu) { /* Link und QR-Code für die Wochenansicht per Badge */
       var r; try { r = await sb.rpc("st_admin_link", { p_id: c.id, p_neu: !!neu }); } catch (e) { r = { error: e }; }
       if (r.error || !r.data) { say("Der Link konnte nicht erstellt werden. Ist das neue SQL (Stempeluhr_SQL_Badge.sql) ausgeführt?", "bad"); return; }
-      var url = location.origin + location.pathname + "#w=" + r.data, M = qrMatrix(url), n = M.length, sc = 8, q = 4, W = (n + 2 * q) * sc, H = W + 76;
+      var url = location.origin + location.pathname + "#w=" + r.data, M = null; try { M = qrMatrix(url); } catch (e) { M = null; }
+      var n = M ? M.length : 0, sc = 8, q = 4, W = (n + 2 * q) * sc, H = W + 76;
       var cv = document.createElement("canvas"); cv.width = W; cv.height = H; var g = cv.getContext("2d");
       g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.fillStyle = "#000";
       for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) if (M[y][x]) g.fillRect((x + q) * sc, (y + q) * sc, sc, sc);
       g.textAlign = "center"; g.font = "bold 30px sans-serif"; g.fillText(c.name, W / 2, W + 26); g.font = "20px sans-serif"; g.fillText("Wochenrapport", W / 2, W + 56);
-      var img = el("img", { src: cv.toDataURL("image/png"), alt: "QR-Code für " + c.name });
+      var img = M ? el("img", { src: cv.toDataURL("image/png"), alt: "QR-Code für " + c.name }) : el("p", { text: "QR-Code nicht möglich (Link zu lang). Link: " + url, style: "word-break:break-all;user-select:all" });
       var st = el("div", { "class": "status", role: "status" });
       var bCopy = el("button", { type: "button", "class": "btn", text: "Link kopieren" }), bShare = el("button", { type: "button", "class": "btn primary", text: "QR-Code teilen / speichern" }), bNew = el("button", { type: "button", "class": "btn", text: "Neuen Link erzeugen" }), bClose = el("button", { type: "button", "class": "btn", text: "Schliessen" });
       var sheet = el("div", { "class": "sheet", style: "max-height:92vh;overflow:auto" }, [el("h2", { text: "Wochenansicht für " + c.name }),
@@ -2600,7 +2619,7 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
           var dk = key(addDays(mon, i)), r = p.rows.filter(function (x) { return x.tag === dk; })[0]; if (!r) continue;
           var c = stCalc(r, cfg); if (c.work != null) tot += c.work;
           var tx = [["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][i] + " " + pad(fromKey(dk).getDate()) + "." + pad(fromKey(dk).getMonth() + 1) + ".", stHm(r.ein) + " – " + (r.aus ? stHm(r.aus) : "fehlt")].join("  ");
-          var det = "Pause " + c.pause + " Min." + (c.art === "gestempelt" ? " (" + stPz(r) + ")" : c.art === "auto" ? " (automatisch)" : " (von Hand)") + (c.offen ? " · Pause nicht beendet: bitte prüfen und die Pause von Hand eintragen (Ändern)" : "") + (r.obj ? " · " + r.obj : "") + ((r.nacht || (r.aus && key(new Date(r.aus)) > key(new Date(r.ein)))) ? " · Nachtschicht" : "") + (r.korr ? " · korrigiert: " + stKorr(r) : "");
+          var det = "Pause " + c.pause + " Min." + (c.art === "gestempelt" ? " (" + stPz(r) + ")" : c.art === "auto" ? " (automatisch)" : " (von Hand)") + (c.offen ? " · Pause nicht beendet: bitte prüfen und die Pause von Hand eintragen (Ändern)" : "") + (r.obj ? " · " + r.obj : "") + ((r.nacht || (r.aus && zkey(r.aus) > zkey(r.ein))) ? " · Nachtschicht" : "") + (r.korr ? " · korrigiert: " + stKorr(r) : "");
           var t = el("div", { "class": "t" }); t.appendChild(el("b", { text: tx })); t.appendChild(el("small", { text: det, "class": (!r.aus || r.korr || c.offen) ? "bad" : "" }));
           var h = el("b", { text: stStd(c.work), style: "white-space:nowrap" }), eb = el("button", { type: "button", text: "Ändern" });
           (function (r, dk) { eb.addEventListener("click", function () { edit = { id: p.id, dk: dk }; drawWeek(); }); })(r, dk);
@@ -2613,7 +2632,7 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
         hdT.textContent = "KW " + isoWeek(mon).w + " · " + stStd(tot) + " Std."; card.appendChild(el("div", { "class": "status", text: "Total Woche: " + stStd(tot) + " Std." }));
         if (edit && edit.id === p.id && edit.dk && !p.rows.some(function (x) { return x.tag === edit.dk; })) card.appendChild(drawEdit(p, null, edit.dk));
         var dI = el("input", { type: "date", value: wk, min: wk, max: key(addDays(mon, 6)), "aria-label": "Tag nachtragen" }), nb = el("button", { type: "button", text: "Tag nachtragen" });
-        nb.addEventListener("click", function () { if (!dI.value) return; if (p.rows.some(function (x) { return x.tag === dI.value; })) { edit = { id: p.id, dk: dI.value }; } else edit = { id: p.id, dk: dI.value }; drawWeek(); });
+        nb.addEventListener("click", function () { if (!dI.value) return; edit = { id: p.id, dk: dI.value }; drawWeek(); });
         var b1 = el("button", { type: "button", "class": "btn primary", text: "Wochenrapport " + p.name + " (PDF)" }), b2 = el("button", { type: "button", "class": "btn", text: "Stempelrapport " + p.name + " (PDF)" });
         b1.addEventListener("click", function () { pdfOut("woche", p); }); b2.addEventListener("click", function () { pdfOut("stempel", p); });
         card.appendChild(el("div", { "class": "actions" }, [dI, nb])); card.appendChild(el("div", { "class": "actions" }, [b1, b2]));
@@ -3558,7 +3577,7 @@ function openReport(pre) {
     var list = Object.keys(days).sort().map(function (dk) {
       var hd = h.days[dk] || {}, tt = 0; cols.forEach(function (e) { tt += hd[e] || 0; tot[e] += hd[e] || 0; }); sum += tt;
       var seen = {}, tx = (texts[dk] || []).filter(function (x) { var kk = (x.regie ? "R|" + (x.who && x.who.length ? x.who.slice().sort().join(",") + "|" + JSON.stringify(x.whs || {}) : String(x.em)) + "|" : "") + x.body; if ((!x.body && !x.std) || seen[kk]) return false; seen[kk] = 1; return true; });
-      var rg = tx.filter(function (x) { return x.regie; }), nl = tx.filter(function (x) { return !x.regie; }), taken = {}, blocks = [], rset = {};
+      var rg = tx.filter(function (x) { return x.regie; }), nl = tx.filter(function (x) { return !x.regie; }), blocks = [], rset = {};
       var rem = {}; cols.forEach(function (e) { rem[e] = hd[e] || 0; });
       function take(bl, e, v) { if (rem[e] > 0.5 && v > 0) { v = Math.min(v, rem[e]); bl.hours[e] = (bl.hours[e] || 0) + v; bl.sum += v; rem[e] -= v; rset[e] = 1; } }
       function mk(items, r, sel) { var hh = {}, ss = 0; cols.forEach(function (e) { if (rem[e] > 0.5 && sel(e)) { var v = rem[e]; hh[e] = v; ss += v; rem[e] -= v; } }); return { r: r, items: items, hours: hh, sum: ss }; }
@@ -5757,7 +5776,7 @@ function openReport(pre) {
         if (q.from && q.from !== nref) { try { await sb.rpc("foto_move", { p_kind: q.kind, p_old: q.from, p_new: nref }); } catch (e) { } }
         for (var k = 0; k < fotos.length; k++) { var f = fotos[k]; if (!f.gone && (f.ref === q.from || f.ref === nref) && f.kind === q.kind) await up(f, nref); }
         await oqDel(q.id); done[q.qid] = nr;
-        if (q.rpc === "aufgabe_save") pushNotify({ typ: "aufgabe", id: nr }); else if (q.rpc === "abnahme_mangel_ok" || (q.rpc === "abnahme_save" && q.abn)) pushMae(q.site, nr, q.rpc === "abnahme_mangel_ok" ? { maengel: [{ ok: true }] } : q.data);
+        if (q.rpc === "abnahme_mangel_ok" || (q.rpc === "abnahme_save" && q.abn)) pushMae(q.site, nr, q.rpc === "abnahme_mangel_ok" ? { maengel: [{ ok: true }] } : q.data);
       }
       for (var m = 0; m < fotos.length; m++) {
         var g = fotos[m]; if (g.gone) continue;
