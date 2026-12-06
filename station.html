@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f1a52">
-<title>Stempeluhr</title>
+<title>Zeiterfassung</title>
 <link rel="icon" href="icon-192.png">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -38,6 +38,7 @@ input[type=text],input[type=email],input[type=password],input[type=search]{width
 .row{display:flex;justify-content:space-between;font-size:18px;padding:6px 0;border-bottom:1px solid #efe9d6}
 .row:last-child{border:0}
 #pName,#pSub{text-align:center}
+.ask{text-align:center;margin:4px 0 12px}.askt{font-size:26px;font-weight:700;color:#7a1414;margin-bottom:6px}
 .failbox{margin:0 0 14px;background:#fdecec;border:2px solid #c0392b;border-radius:16px;padding:14px 16px;color:#7a1414}
 .failbox b{font-size:17px;display:block}.failbox>div:not(.fl){font-size:14px}.failbox .fl{font-size:13px;margin-top:8px;border-top:1px solid #e8b4b0;padding-top:8px}
 .failbox button{margin-top:10px;font:inherit;font-size:14px;padding:8px 12px;border-radius:12px;border:1px solid #c0392b;background:#fff;color:#7a1414}
@@ -59,7 +60,7 @@ details summary{cursor:pointer;padding:8px 0}
 </style>
 </head>
 <body>
-<header><h1>Stempeluhr <span id="pend" class="pend" hidden></span></h1><button type="button" id="siteBtn">Baustelle wählen</button></header>
+<header><h1>Zeiterfassung <span id="pend" class="pend" hidden></span></h1><button type="button" id="siteBtn">Baustelle wählen</button></header>
 <main>
   <section id="vLogin" hidden>
     <div class="card"><h2>Station anmelden</h2><p class="sub">Einmalig mit dem Konto dieses Geräts. Danach bleibt die Station angemeldet.</p>
@@ -110,7 +111,7 @@ details summary{cursor:pointer;padding:8px 0}
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
-/* ===== Stempeluhr: eigene Seite neben der Wochenrapport-App. Gleiche Supabase-Datenbank, eigenes Geräte-Konto. ===== */
+/* ===== Zeiterfassung: eigene Seite neben der Wochenrapport-App. Gleiche Supabase-Datenbank, eigenes Geräte-Konto. ===== */
 var SUPABASE_URL = "https://ygseeslxgfvokudcooyb.supabase.co";
 var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
 (function () {
@@ -191,7 +192,7 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     if (!sb) return false;
     try {
       var r = await rpcT("st_station_sync");
-      if (r.error) { if (/nicht_station/.test(r.error.message || "")) { $("scanMsg").className = "status bad"; $("scanMsg").textContent = "Dieses Konto ist keine Station. Im Wochenrapport unter «Stempeluhr» einrichten."; } return false; }
+      if (r.error) { if (/nicht_station/.test(r.error.message || "")) { $("scanMsg").className = "status bad"; $("scanMsg").textContent = "Dieses Konto ist keine Station. Im Wochenrapport unter «Zeiterfassung» einrichten."; } return false; }
       var d = r.data || {}, pend = {}; queue.forEach(function (q) { pend[q.uid] = 1; });
       var nc = {}; (d.chips || []).forEach(function (c) { nc[c.uid] = { name: c.name, gesperrt: !!c.gesperrt }; });
       Object.keys(chips).forEach(function (u) { if (pend[u] && !nc[u]) nc[u] = chips[u]; });
@@ -248,17 +249,28 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     var ps = st && st.pausen ? st.pausen : [], open = ps.length && !ps[ps.length - 1].bis;
     if (st) { row("Eingestempelt", hhmm(st.ein)); ps.forEach(function (p, i) { row(ps.length > 1 ? "Pause " + (i + 1) : "Pause", hhmm(p.von) + " – " + (p.bis ? hhmm(p.bis) : "läuft")); }); if (st.aus) row("Feierabend", hhmm(st.aus)); }
     var b = $("pBtns"); b.textContent = ""; $("pNote").textContent = "";
-    function btn(txt, cls, act) { var x = document.createElement("button"); x.type = "button"; x.className = "btn big " + cls; x.textContent = txt; x.addEventListener("click", function () { act2(act); }); b.appendChild(x); }
+    function btn(txt, cls, act) { var x = document.createElement("button"); x.type = "button"; x.className = "btn big " + cls; x.textContent = txt; x.addEventListener("click", function () { if (act === "ask") askAus(); else act2(act); }); b.appendChild(x); }
     if (s && s.stale) $("pNote").textContent = "Gestern fehlt der Feierabend. Das Büro korrigiert das.";
     if (!st || !st.ein) { btn("Einstempeln", "g", "ein"); var lb = document.createElement("label"); lb.className = "tg"; var cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = nachtOn; cb.addEventListener("change", function () { nachtOn = cb.checked; }); var pl = document.createElement("span"); pl.className = "pill"; var tx = document.createElement("span"); tx.textContent = "Nachtschicht (über Mitternacht)"; lb.appendChild(cb); lb.appendChild(pl); lb.appendChild(tx); b.appendChild(lb); }
     else if (st.aus) { $("pNote").textContent = "Heute ist schon Feierabend gestempelt."; }
     else {
       btn("Pause beginnen", open ? "y dim" : "y", "pause_von");
       btn("Pause beenden", open ? "y" : "y dim", "pause_bis");
-      btn("Feierabend", "r", "aus");
+      btn("Feierabend", "r", "ask");
       if (!ps.length) $("pNote").textContent = "Ohne Pause-Stempel werden " + pauseDef + " Min. abgezogen.";
     }
     show("vPerson");
+  }
+  function askAus() { /* Rückfrage vor Feierabend, damit niemand aus Versehen abschliesst */
+    var st = stateOf(curUid), b = $("pBtns"); b.textContent = ""; $("pNote").textContent = ""; $("pTimes").textContent = "";
+    var ps = st && st.pausen ? st.pausen : [], zu = ps.filter(function (p) { return p.von && p.bis; }), pm = zu.length ? zu.reduce(function (a, p) { return a + Math.max(0, Math.floor((Date.parse(p.bis) - Date.parse(p.von)) / 60000)); }, 0) : pauseDef;
+    var w = st && st.ein ? Math.max(0, Math.floor((Date.now() - Date.parse(st.ein)) / 60000) - pm) : 0;
+    var h = document.createElement("div"); h.className = "ask"; var t1 = document.createElement("div"); t1.className = "askt"; t1.textContent = "Wirklich Feierabend?";
+    var t2 = document.createElement("div"); t2.className = "sub"; t2.textContent = "Bisher " + Math.floor(w / 60) + "." + pad(w % 60) + " Std.Min gearbeitet. Danach kann heute nicht mehr gestempelt werden.";
+    h.appendChild(t1); h.appendChild(t2); b.appendChild(h);
+    var y = document.createElement("button"); y.type = "button"; y.className = "btn big r"; y.textContent = "Ja, Feierabend"; y.addEventListener("click", function () { act2("aus"); });
+    var nn = document.createElement("button"); nn.type = "button"; nn.className = "btn big"; nn.textContent = "Nein, zurück"; nn.addEventListener("click", function () { personView(); });
+    b.appendChild(y); b.appendChild(nn); show("vPerson");
   }
   var LBL = { ein: "Eingestempelt", pause_von: "Pause beginnt", pause_bis: "Pause beendet", aus: "Feierabend" };
   /* PIN für die Einstellungen (Chipnummer von Hand, Abmelden): nur wenn das Büro einen PIN festgelegt hat */
