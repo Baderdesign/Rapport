@@ -3696,7 +3696,7 @@ function openReport(pre) {
           res.rows.forEach(function (d) { d.rSent = mons.some(function (m) { return d.day >= m && d.day <= key(addDays(fromKey(m), 6)); }); });
         }
       } catch (e) { }
-      (async function () { try { var fl = await sb.rpc("foto_list_site", { p_kind: "rapport", p_site: nr }); if (!fl.error && Array.isArray(fl.data)) { for (var q = 0; q < fl.data.length; q++) { var x = fl.data[q], pr = String(x.ref).split("|"); if (pr[2] < a || pr[2] > b) continue; try { var g = await sb.rpc("foto_get", { p_id: x.id }); if (!g.error && g.data && g.data[0]) rFotos.push({ day: pr[2], data: g.data[0].data, w: g.data[0].w, h: g.data[0].h, created: null, note: dmy(fromKey(pr[2])) + " · " + (res.people && res.people[pr[0]] ? res.people[pr[0]] : pr[0]) + (x.note ? " · " + x.note : "") }); } catch (e) { } } rFotos.sort(function (p1, p2) { return p1.day < p2.day ? -1 : p1.day > p2.day ? 1 : 0; }); } } catch (e) { } rFotosOk = true; })();
+      (async function () { try { var fl = await sb.rpc("foto_list_site", { p_kind: "rapport", p_site: nr }); if (!fl.error && Array.isArray(fl.data)) { for (var q = 0; q < fl.data.length; q++) { var x = fl.data[q], pr = String(x.ref).split("|"); if (pr[2] < a || pr[2] > b) continue; try { var g = await fotoGet(x.id); if (!g.error && g.data && g.data[0]) rFotos.push({ day: pr[2], data: g.data[0].data, w: g.data[0].w, h: g.data[0].h, created: null, note: dmy(fromKey(pr[2])) + " · " + (res.people && res.people[pr[0]] ? res.people[pr[0]] : pr[0]) + (x.note ? " · " + x.note : "") }); } catch (e) { } } rFotos.sort(function (p1, p2) { return p1.day < p2.day ? -1 : p1.day > p2.day ? 1 : 0; }); } } catch (e) { } rFotosOk = true; })();
       body.hidden = !res.rows.length;
       if (!res.rows.length) { msg.textContent = "Für diese Baustelle gibt es im Zeitraum keine Stunden und keine Rapporte."; return; }
       res.rows.forEach(function (d) {
@@ -5150,13 +5150,13 @@ function openReport(pre) {
       try { var so = await sb.rpc("soll_get", { p_site: nr }); if (!so.error && so.data && so.data[0]) J.stundenvorgaben[nr] = so.data[0]; } catch (e) { }
       try { var dl = await sb.rpc("dateien_list", { p_site: nr }); if (dl.error && lerr(dl.error)) bad("Dateiliste " + nr + " nicht gelesen", 1);
         if (!dl.error && Array.isArray(dl.data)) for (var q = 0; q < dl.data.length; q++) { var f = dl.data[q];
-          try { var g = await sb.rpc("datei_get", { p_id: f.id }); var gd = Array.isArray(g.data) ? g.data[0] : g.data; if (g.error || !gd) throw 0; var nm = abName(gd.name || f.name || ("Datei" + f.id)); z.file("Dateien/" + sn + "/" + abName(f.ordner || "") + "/" + nm + abExt(gd.mime, nm), abB64(gd.data), { base64: true }); fileN++; } catch (e) { bad("Datei " + (f.name || f.id) + " (" + nr + ") nicht gelesen", 1); } } } catch (e) { bad("Dateien " + nr + " nicht gelesen"); }
+          try { var g = await dateiGet(f.id); var gd = Array.isArray(g.data) ? g.data[0] : g.data; if (g.error || !gd) throw 0; var nm = abName(gd.name || f.name || ("Datei" + f.id)); z.file("Dateien/" + sn + "/" + abName(f.ordner || "") + "/" + nm + abExt(gd.mime, nm), abB64(gd.data), { base64: true }); fileN++; } catch (e) { bad("Datei " + (f.name || f.id) + " (" + nr + ") nicht gelesen", 1); } } } catch (e) { bad("Dateien " + nr + " nicht gelesen"); }
       try { var ofr = await offRpc("offerte_get", { p_site: nr }); var od = ofr && !ofr.er && (Array.isArray(ofr.data) ? ofr.data[0] : ofr.data);
         if (od && Array.isArray(od.o_seiten)) od.o_seiten.forEach(function (pg, k) { z.file("Offerten/" + sn + "/Offerte_Seite" + (k + 1) + ".jpg", abB64(pg), { base64: true }); fileN++; }); } catch (e) { bad("Offerte " + nr + " nicht gelesen"); }
       for (var kk = 0; kk < 2; kk++) { var kd = ["rapport", "regie"][kk];
         try { var fl = await sb.rpc("foto_list_site", { p_kind: kd, p_site: nr }); if (fl.error && lerr(fl.error)) bad("Fotoliste " + nr + " nicht gelesen", 1);
           if (!fl.error && Array.isArray(fl.data)) for (var u = 0; u < fl.data.length; u++) { var x = fl.data[u];
-            try { var gf = await sb.rpc("foto_get", { p_id: x.id }); var fd = Array.isArray(gf.data) ? gf.data[0] : gf.data; if (gf.error || !fd) throw 0; var pr = String(x.ref || "").split("|"); z.file("Fotos/" + sn + "/" + kd + "/" + abName((pr[2] || "") + "_" + x.id) + ".jpg", abB64(fd.data), { base64: true }); fileN++; } catch (e) { bad("Foto " + x.id + " (" + nr + ") nicht gelesen", 1); } } } catch (e) { bad("Fotoliste " + nr + " nicht gelesen", 1); } }
+            try { var gf = await fotoGet(x.id); var fd = Array.isArray(gf.data) ? gf.data[0] : gf.data; if (gf.error || !fd) throw 0; var pr = String(x.ref || "").split("|"); z.file("Fotos/" + sn + "/" + kd + "/" + abName((pr[2] || "") + "_" + x.id) + ".jpg", abB64(fd.data), { base64: true }); fileN++; } catch (e) { bad("Foto " + x.id + " (" + nr + ") nicht gelesen", 1); } } } catch (e) { bad("Fotoliste " + nr + " nicht gelesen", 1); } }
     }
     say("Excel wird erstellt …");
     try { await expLoad(AB_JSZIP, function () { return window.JSZip; }); var X = await expCollect(D.rows, von, bis, "*", true, true); var xb = await expXlsx(X); z.file("Auswertung_" + yy + ".xlsx", xb); } catch (e) { bad("Excel nicht erstellt: " + ((e && e.message) || e), 1); }
@@ -5620,7 +5620,7 @@ function openReport(pre) {
     function shut() { ov.remove(); if (url) try { URL.revokeObjectURL(url); } catch (e) { } }
     cl.addEventListener("click", shut); ov.addEventListener("click", function (e) { if (e.target === ov) shut(); });
     document.body.appendChild(ov);
-    sb.rpc("datei_get", { p_id: d.id }).then(function (g) {
+    dateiGet(d.id).then(function (g) {
       if (g.error || !g.data || !g.data[0]) { body.textContent = "Datei nicht gefunden."; body.className = "status bad"; return; }
       var x = g.data[0], bin = atob(x.data), u8 = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
       url = URL.createObjectURL(new Blob([u8], { type: x.mime })); body.textContent = ""; body.className = "";
@@ -5658,7 +5658,6 @@ function openReport(pre) {
     var sheet = el("div", { "class": "sheet" }, [el("h2", { text: "Dateien ablegen" }), el("p", { text: "Rapporte als PDF oder Foto zur Baustelle legen. Sie werden nicht verändert. Bei «Offerte» deckst du die Preise ab. Danach sehen alle Mitarbeiter die Offerte ohne Preise." }), ss, os, fi, fcD, el("div", { "class": "actions" }, [go, camB, cl]), msg, list]);
     var ov = el("div", { "class": "overlay sites", id: "dateien", role: "dialog", "aria-modal": "true", "aria-label": "Dateien ablegen" }, [sheet]);
     var say = function (t, c) { msg.textContent = t || ""; msg.className = "status" + (c ? " " + c : ""); };
-    function b64(f) { return new Promise(function (res, rej) { var r = new FileReader(); r.onload = function () { res(String(r.result).split(",")[1] || ""); }; r.onerror = rej; r.readAsDataURL(f); }); }
     async function show() {
       list.textContent = ""; if (!ss.value) { say("Keine Baustelle vorhanden.", "bad"); return; }
       if (os.value === "offerte") {
@@ -5683,7 +5682,7 @@ function openReport(pre) {
           rowTap(row, function () { dateiOpen(d); });
           del.addEventListener("click", async function (e) {
             e.stopPropagation(); if (!confirm("«" + d.name + "» wirklich löschen?")) return;
-            var q = await sb.rpc("datei_delete", { p_id: d.id }); if (q.error) { say(sharedMsg(q.error), "bad"); return; } show();
+            var q = await dateiDel(d.id); if (q.error) { say(sharedMsg(q.error), "bad"); return; } show();
           });
           list.appendChild(row);
         });
@@ -5702,9 +5701,9 @@ function openReport(pre) {
       busy = true; var ok = 0;
       try {
         for (var i = 0; i < fs.length; i++) {
-          if (fs[i].size > 4000000) { say("«" + fs[i].name + "» ist zu gross (max. 4 MB).", "bad"); continue; }
+          if (fs[i].size > 10000000) { say("«" + fs[i].name + "» ist zu gross (max. 10 MB).", "bad"); continue; }
           say("Wird abgelegt … " + (i + 1) + "/" + fs.length);
-          var r = await sb.rpc("datei_save", { p_site: ss.value, p_ordner: os.value, p_name: fs[i].name, p_mime: fs[i].type || "application/octet-stream", p_data: await b64(fs[i]) });
+          var r = await dateiPut(fs[i], ss.value, os.value);
           if (r.error) { say(/datei_save/i.test(String(r.error.message)) ? "Dateien sind in Supabase noch nicht eingerichtet (Zusatz-SQL fehlt)." : sharedMsg(r.error), "bad"); busy = false; return; }
           ok++;
         }
@@ -5762,7 +5761,7 @@ function openReport(pre) {
       var uid = oqUid(), all = (await oqAll()).filter(function (x) { return x.uid === uid; });
       var recs = all.filter(function (x) { return x.t === "rec"; }).sort(function (a, b) { return a.ts - b.ts; }), fotos = all.filter(function (x) { return x.t === "foto"; });
       async function up(f, ref) {
-        var r = await sb.rpc("foto_save", { p_kind: f.kind, p_ref: ref, p_note: f.note || "", p_thumb: f.thumb, p_data: f.data, p_w: f.w, p_h: f.h });
+        var r = await fotoPut(f.kind, ref, f.note || "", f.thumb, f.data, f.w, f.h);
         if (r.error) throw r.error; await oqDel(f.id); f.gone = true;
       }
       for (var i = 0; i < recs.length; i++) {
@@ -5847,6 +5846,70 @@ function openReport(pre) {
       localStorage.setItem(k, String(Date.now())); rcPrune();
     } catch (e) { } finally { RC_PF = false; }
   }
+  /* ---------- Speicher (Supabase Storage): grosse Fotos und Dateien liegen als Datei im privaten Speicher, nur der Eintrag in der Datenbank.
+     Ältere Fotos/Dateien (Text in der Datenbank) werden weiter gelesen. Fehlt das Speicher-SQL, wird wie bisher in die Datenbank geschrieben. ---------- */
+  var SPB = "firmendateien";
+  function spMissing(e) { return /does not exist|could not find|schema cache|PGRST202/i.test(String((e && (e.message || e.code)) || e || "")); }
+  function tmo(p, ms) { var t; return Promise.race([Promise.resolve(p), new Promise(function (res) { t = setTimeout(function () { res({ data: null, error: { message: "Failed to fetch (Zeitüberschreitung)" } }); }, ms); })]).then(function (r) { clearTimeout(t); return r; }, function (e) { clearTimeout(t); throw e; });
+  }
+  function dataUrlToBlob(u) { var p = String(u).split(","), m = /data:([^;]+)/.exec(p[0]), bin = atob(p[1] || ""), a = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return new Blob([a], { type: m ? m[1] : "application/octet-stream" }); }
+  function blobToDataUrl(b) { return new Promise(function (res, rej) { var r = new FileReader(); r.onload = function () { res(String(r.result)); }; r.onerror = function () { rej(r.error); }; r.readAsDataURL(b); }); }
+  async function fileB64(f) { return (await blobToDataUrl(f)).split(",")[1] || ""; }
+  async function spUpload(blob, ext, ctype) { /* -> {path} | {legacy:true} | {error} */
+    var pr; try { pr = await sb.rpc("speicher_pfad", { p_ext: ext }); } catch (e) { return { error: e }; }
+    if (pr.error) return spMissing(pr.error) ? { legacy: true } : { error: pr.error };
+    var up; try { up = await tmo(sb.storage.from(SPB).upload(pr.data, blob, { contentType: ctype, upsert: false }), 60000); } catch (e) { return { error: e }; }
+    if (up.error) return { error: up.error };
+    return { path: pr.data };
+  }
+  async function spRemove(path) { if (!path || typeof path !== "string") return; try { await sb.storage.from(SPB).remove([path]); } catch (e) { } }
+  async function spDownload(path) { var d = await tmo(sb.storage.from(SPB).download(path), 60000); if (d.error || !d.data) return { error: d.error || { message: "Datei nicht gefunden." } }; return { blob: d.data }; }
+  async function fotoPut(kind, ref, note, thumb, dataUrl, w, h) { /* wie sb.rpc("foto_save"): {data: id} | {error} */
+    var u = await spUpload(dataUrlToBlob(dataUrl), "jpg", "image/jpeg");
+    if (u.error) return { error: u.error };
+    if (u.legacy) return sb.rpc("foto_save", { p_kind: kind, p_ref: ref, p_note: note || "", p_thumb: thumb, p_data: dataUrl, p_w: w, p_h: h });
+    var r; try { r = await sb.rpc("foto_save2", { p_kind: kind, p_ref: ref, p_note: note || "", p_thumb: thumb, p_path: u.path, p_w: w, p_h: h }); } catch (e) { r = { error: e }; }
+    if (r.error) spRemove(u.path);
+    return r;
+  }
+  async function fotoGet(id) { /* wie sb.rpc("foto_get"): {data:[{note, created, data (Bild-Adresse), w, h}]}; wird für ohne Netz im Handy abgelegt */
+    var args = { p_id: id };
+    if (!navigator.onLine) { var c0 = await rcGet("foto_get", args); if (c0) return { data: c0.data, error: null }; }
+    var r; try { r = await sb.rpc("foto_get2", args); } catch (e) { r = { error: e }; }
+    if (r.error && spMissing(r.error)) { try { r = await sb.rpc("foto_get", args); } catch (e2) { r = { error: e2 }; } }
+    else if (!r.error && r.data && r.data[0] && r.data[0].storage_path) {
+      var d = await spDownload(r.data[0].storage_path);
+      if (d.error) r = { error: d.error };
+      else { var row = Object.assign({}, r.data[0]); row.data = await blobToDataUrl(new Blob([d.blob], { type: "image/jpeg" })); delete row.storage_path; r = { data: [row], error: null }; }
+    }
+    if (r.error && isNetErr(r.error)) { var c1 = await rcGet("foto_get", args); if (c1) return { data: c1.data, error: null }; }
+    if (!r.error && r.data && r.data[0]) rcSet("foto_get", args, r.data);
+    return r;
+  }
+  async function fotoDel(id) { var r = await sb.rpc("foto_delete", { p_id: id }); if (!r.error) spRemove(r.data); return r; }
+  async function dateiPut(f, site, ordner) {
+    var mime = f.type || "application/octet-stream", u = await spUpload(f, (/\.([A-Za-z0-9]{1,5})$/.exec(f.name || "") || [])[1] || "bin", mime);
+    if (u.error) return { error: u.error };
+    if (u.legacy) { if (f.size > 4000000) return { error: { message: "Datei zu gross (max. 4 MB)" } }; return sb.rpc("datei_save", { p_site: site, p_ordner: ordner, p_name: f.name, p_mime: mime, p_data: await fileB64(f) }); }
+    var r; try { r = await sb.rpc("datei_save2", { p_site: site, p_ordner: ordner, p_name: f.name, p_mime: mime, p_path: u.path, p_size: f.size }); } catch (e) { r = { error: e }; }
+    if (r.error) spRemove(u.path);
+    return r;
+  }
+  async function dateiGet(id) { /* wie sb.rpc("datei_get"): {data:[{name, mime, data (Base64)}]} */
+    var args = { p_id: id };
+    if (!navigator.onLine) { var c0 = await rcGet("datei_get", args); if (c0) return { data: c0.data, error: null }; }
+    var r; try { r = await sb.rpc("datei_get2", args); } catch (e) { r = { error: e }; }
+    if (r.error && spMissing(r.error)) { try { r = await sb.rpc("datei_get", args); } catch (e2) { r = { error: e2 }; } }
+    else if (!r.error && r.data && r.data[0] && r.data[0].storage_path) {
+      var d = await spDownload(r.data[0].storage_path);
+      if (d.error) r = { error: d.error };
+      else { var row = Object.assign({}, r.data[0]); row.data = await fileB64(d.blob); delete row.storage_path; r = { data: [row], error: null }; }
+    }
+    if (r.error && isNetErr(r.error)) { var c1 = await rcGet("datei_get", args); if (c1) return { data: c1.data, error: null }; }
+    if (!r.error && r.data && r.data[0]) rcSet("datei_get", args, r.data);
+    return r;
+  }
+  async function dateiDel(id) { var r = await sb.rpc("datei_delete", { p_id: id }); if (!r.error) spRemove(r.data); return r; }
   function fotoScale(file, maxPx, q) {
     return new Promise(function (ok, no) {
       var u = URL.createObjectURL(file), im = new Image();
@@ -5868,7 +5931,7 @@ function openReport(pre) {
   async function fotoPurge(kind, ref) {
     if (!ref) return; delete FOTOC[kind + "|" + ref];
     if (!sb || !user || !navigator.onLine || isDemo()) return;
-    try { var r = await sb.rpc("foto_list", { p_kind: kind, p_ref: ref }); if (r.error || !r.data) return; for (var i = 0; i < r.data.length; i++) { try { await sb.rpc("foto_delete", { p_id: r.data[i].id }); } catch (e) { } } } catch (e) { }
+    try { var r = await sb.rpc("foto_list", { p_kind: kind, p_ref: ref }); if (r.error || !r.data) return; for (var i = 0; i < r.data.length; i++) { try { await fotoDel(r.data[i].id); } catch (e) { } } } catch (e) { }
   }
   function fotoReset(kind) { Object.keys(FOTOC).forEach(function (k) { if (k.indexOf(kind + "|") === 0) delete FOTOC[k]; }); }
   function fotoGet(kind, ref, opt) { var k = kind + "|" + ref; return FOTOC[k] || (FOTOC[k] = fotoCtl(kind, ref, opt)); }
@@ -5903,7 +5966,7 @@ function openReport(pre) {
       o.appendChild(st); o.appendChild(cl); document.body.appendChild(o);
       cl.addEventListener("click", function () { o.remove(); }); o.addEventListener("click", function (ev) { if (ev.target === o) o.remove(); });
       if (f.q) { var kq = c.cache[f.id]; if (kq) { o.replaceChild(el("img", { src: kq.data, alt: "Foto" }), st); return; } }
-      sb.rpc("foto_get", { p_id: f.id }).then(function (r) {
+      fotoGet(f.id).then(function (r) {
         if (r.error || !r.data || !r.data[0]) { st.textContent = r.error ? fotoMsg(r.error) : "Foto nicht gefunden."; return; }
         var im = el("img", { src: r.data[0].data, alt: f.note || "Foto" }); o.replaceChild(im, st);
       }).catch(function (e) { st.textContent = fotoMsg(e); });
@@ -5918,7 +5981,7 @@ function openReport(pre) {
         dl.addEventListener("click", async function () {
           if (!confirm("Foto entfernen?")) return;
           if (f.q) { try { await oqDel("f:" + f.id); } catch (e) { } c.items = c.items.filter(function (x) { return x !== f; }); draw(); return; }
-          try { var r = await sb.rpc("foto_delete", { p_id: f.id }); if (r.error) { say(fotoMsg(r.error), 1); return; } } catch (e) { say(fotoMsg(e), 1); return; }
+          try { var r = await fotoDel(f.id); if (r.error) { say(fotoMsg(r.error), 1); return; } } catch (e) { say(fotoMsg(e), 1); return; }
           c.items = c.items.filter(function (x) { return x !== f; }); draw();
         });
         im.addEventListener("click", function () { big(f); });
@@ -5942,7 +6005,7 @@ function openReport(pre) {
         try {
           var full = await fotoScale(fl[i], 1600, 0.72), th = await fotoScale(fl[i], 280, 0.6);
           var r = null;
-          if (navigator.onLine || !window.indexedDB) { try { r = await sb.rpc("foto_save", { p_kind: c.kind, p_ref: c.ref, p_note: "", p_thumb: th.url, p_data: full.url, p_w: full.w, p_h: full.h }); } catch (e2) { r = { error: e2 }; } }
+          if (navigator.onLine || !window.indexedDB) { try { r = await fotoPut(c.kind, c.ref, "", th.url, full.url, full.w, full.h); } catch (e2) { r = { error: e2 }; } }
           if ((!r || (r.error && isNetErr(r.error))) && window.indexedDB) {
             var fid = "q" + fotoRid(); await oqPut({ id: "f:" + fid, fid: fid, t: "foto", uid: oqUid(), ts: Date.now(), kind: c.kind, ref: c.ref, note: "", thumb: th.url, data: full.url, w: full.w, h: full.h });
             c.items.push({ id: fid, q: 1, note: "", thumb: th.url }); c.cache[fid] = { data: full.url, w: full.w, h: full.h, created: new Date().toISOString() }; draw(); continue;
@@ -5957,14 +6020,14 @@ function openReport(pre) {
       var out = [];
       for (var i = 0; i < c.items.length; i++) {
         var it = c.items[i], k = c.cache[it.id];
-        if (!k) { try { var r = await sb.rpc("foto_get", { p_id: it.id }); if (!r.error && r.data && r.data[0]) { var d = r.data[0]; k = c.cache[it.id] = { data: d.data, w: d.w, h: d.h, created: d.created }; } } catch (e) { } }
+        if (!k) { try { var r = await fotoGet(it.id); if (!r.error && r.data && r.data[0]) { var d = r.data[0]; k = c.cache[it.id] = { data: d.data, w: d.w, h: d.h, created: d.created }; } } catch (e) { } }
         if (k) out.push({ note: it.note || "", created: k.created, data: k.data, w: k.w, h: k.h });
       }
       return out;
     };
     c.cached = function () { var out = []; c.items.forEach(function (it) { var k = c.cache[it.id]; if (k) out.push({ note: it.note || "", created: k.created, data: k.data, w: k.w, h: k.h }); }); return out; };
     c.move = async function (newRef) { var old = c.ref; c.ref = newRef; if (c.items.length && old !== newRef) { try { await sb.rpc("foto_move", { p_kind: c.kind, p_old: old, p_new: newRef }); } catch (e) { } try { if (window.indexedDB) (await oqAll()).forEach(function (z) { if (z.t === "foto" && z.ref === old && z.kind === c.kind) { z.ref = newRef; oqPut(z); } }); } catch (e) { } } };
-    c.removeAll = async function () { for (var i = 0; i < c.items.length; i++) { try { if (c.items[i].q) await oqDel("f:" + c.items[i].id); else await sb.rpc("foto_delete", { p_id: c.items[i].id }); } catch (e) { } } c.items = []; draw(); };
+    c.removeAll = async function () { for (var i = 0; i < c.items.length; i++) { try { if (c.items[i].q) await oqDel("f:" + c.items[i].id); else await fotoDel(c.items[i].id); } catch (e) { } } c.items = []; draw(); };
     draw();
     return c;
   }
