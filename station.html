@@ -38,6 +38,9 @@ input[type=text],input[type=email],input[type=password],input[type=search]{width
 .row{display:flex;justify-content:space-between;font-size:18px;padding:6px 0;border-bottom:1px solid #efe9d6}
 .row:last-child{border:0}
 #pName,#pSub{text-align:center}
+.failbox{margin:0 0 14px;background:#fdecec;border:2px solid #c0392b;border-radius:16px;padding:14px 16px;color:#7a1414}
+.failbox b{font-size:17px;display:block}.failbox>div:not(.fl){font-size:14px}.failbox .fl{font-size:13px;margin-top:8px;border-top:1px solid #e8b4b0;padding-top:8px}
+.failbox button{margin-top:10px;font:inherit;font-size:14px;padding:8px 12px;border-radius:12px;border:1px solid #c0392b;background:#fff;color:#7a1414}
 .done{text-align:center;padding:30px 10px}
 .qrw{margin:14px auto 4px;max-width:300px}.qrw canvas{width:100%;height:auto;display:block;border:1px solid #e3d5a8;border-radius:12px;background:#fff}
 .qrw p{margin:8px 0 0;font-size:15px;color:#6a6d85}.qrw b{display:block;font-size:18px;color:#1e1850;margin-bottom:2px}
@@ -66,6 +69,7 @@ details summary{cursor:pointer;padding:8px 0}
   </section>
 
   <section id="vScan" hidden>
+    <div class="failbox" id="failBox" role="alert" hidden><b id="failT"></b><div>Sie sind noch auf diesem Gerät gespeichert. Bitte dem Büro melden.</div><div class="fl" id="failL"></div><button type="button" id="failOk">Büro ist informiert, Meldung ausblenden</button></div>
     <div class="scanbox" id="scanBox"><span id="scanTxt">Chip an das Gerät halten</span><small id="scanSub"></small></div>
     <button type="button" class="btn prim" id="nfcBtn" hidden>Scannen starten</button>
     <div class="status" id="scanMsg" role="status"></div>
@@ -125,7 +129,7 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
   function normUid(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]/g, ""); }
   function nowISO() { return new Date().toISOString(); }
 
-  var chips = lsGet(KC, {}), states = lsGet(KS, {}), queue = lsGet(KQ, []), sites = lsGet(KSI, []), pauseDef = lsGet(KP, 60), pinInfo = (function () { var o = lsGet(KPIN, {}); return o && o.h ? o : null; })(), nachtOn = false, pinUntil = 0;
+  var chips = lsGet(KC, {}), states = lsGet(KS, {}), queue = lsGet(KQ, []), failed = lsGet("st:failed", []), sites = lsGet(KSI, []), pauseDef = lsGet(KP, 60), pinInfo = (function () { var o = lsGet(KPIN, {}); return o && o.h ? o : null; })(), nachtOn = false, pinUntil = 0;
   var curUid = null, siteChosen = null;
 
   function show(id) {
@@ -135,7 +139,14 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     if (id === "vScan") { setTimeout(function () { try { $("manUid").blur(); } catch (e) { } }, 0); }
   }
   function toScan() { curUid = null; show("vScan"); }
-  function pendUi() { var p = $("pend"); p.hidden = !queue.length; p.textContent = queue.length + " warten"; }
+  function pendUi() { var p = $("pend"); p.hidden = !queue.length; p.textContent = queue.length + " warten"; failUi(); }
+  var LBL2 = { ein: "Einstempeln", pause_von: "Pause beginnt", pause_bis: "Pause beendet", aus: "Feierabend" };
+  function failUi() { /* abgelehnte Stempel bleiben sichtbar, bis das Büro informiert ist */
+    var b = $("failBox"); if (!b) return; b.hidden = !failed.length; if (!failed.length) return;
+    $("failT").textContent = failed.length + (failed.length === 1 ? " Stempel nicht gesendet" : " Stempel nicht gesendet");
+    var l = $("failL"); l.textContent = failed.slice(-6).map(function (f) { var c = chips[f.uid], d = new Date(f.ts); return (c ? c.name : "Chip …" + f.uid.slice(-4)) + " · " + (LBL2[f.aktion] || f.aktion) + " · " + pad(d.getDate()) + "." + pad(d.getMonth() + 1) + ". " + pad(d.getHours()) + ":" + pad(d.getMinutes()) + (f.why ? " (" + f.why + ")" : ""); }).join("\n"); l.style.whiteSpace = "pre-line";
+  }
+  function giveUp(q, why) { q.why = why; failed.push(q); lsSet("st:failed", failed); }
   function siteKey() { return "st:site:" + dkey(new Date()); }
   function loadSite() { siteChosen = lsGet(siteKey(), null); $("siteBtn").textContent = siteChosen ? siteChosen.obj || siteChosen.nr : "Baustelle wählen"; }
 
@@ -201,7 +212,14 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
       while (queue.length) {
         var q = queue[0], r;
         try { r = await rpcT("st_scan", { p_uid: q.uid, p_ts: q.ts, p_aktion: q.aktion, p_nr: q.nr, p_obj: q.obj, p_name: q.name, p_nacht: !!q.nacht }); } catch (e) { break; }
-        if (r.error) { if (netErr(r.error)) break; if (/nicht_station|JWT|auth/i.test(r.error.message || "")) break; queue.shift(); lsSet(KQ, queue); pendUi(); continue; }
+        if (r.error) {
+          var em = String(r.error.message || "");
+          if (netErr(r.error) || /nicht_station|JWT|auth/i.test(em)) break;
+          if (/Zeit ausserhalb/i.test(em)) { giveUp(queue.shift(), "Uhrzeit des Geräts falsch oder zu alt"); lsSet(KQ, queue); pendUi(); continue; }
+          q.tries = (q.tries || 0) + 1; /* unbekannter Fehler: mehrmals versuchen, dann melden statt löschen */
+          if (q.tries >= 5) { giveUp(queue.shift(), "Serverfehler"); } lsSet(KQ, queue); pendUi(); if (q.tries < 5) break; continue;
+        }
+        if (r.data && (r.data.status === "unbekannt" || r.data.status === "gesperrt")) { giveUp(queue.shift(), r.data.status === "gesperrt" ? "Chip gesperrt" : "Chip unbekannt"); lsSet(KQ, queue); pendUi(); continue; }
         queue.shift(); lsSet(KQ, queue); pendUi();
       }
     } finally { flushing = false; }
@@ -429,7 +447,7 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     $("newCancel").addEventListener("click", toScan); $("pBack").addEventListener("click", toScan);
     $("setDet").addEventListener("toggle", pinGate); $("pinIn").addEventListener("input", pinCheck);
     $("manGo").addEventListener("click", function () { var v = $("manUid").value; $("manUid").value = ""; onChip(v); });
-    $("dOk").addEventListener("click", toScan); $("syncBtn").addEventListener("click", async function () { var ok = await sync(); await flush(); $("scanMsg").className = "status " + (ok ? "ok" : "bad"); $("scanMsg").textContent = ok ? "Synchronisiert." : "Keine Verbindung."; });
+    $("dOk").addEventListener("click", toScan); $("failOk").addEventListener("click", function () { if (confirm("Meldung ausblenden? Das Büro trägt die Zeiten dann von Hand nach.")) { failed = []; lsSet("st:failed", failed); failUi(); } }); $("syncBtn").addEventListener("click", async function () { var ok = await sync(); await flush(); $("scanMsg").className = "status " + (ok ? "ok" : "bad"); $("scanMsg").textContent = ok ? "Synchronisiert." : "Keine Verbindung."; });
     $("outBtn").addEventListener("click", async function () { if (queue.length && !confirm("Es warten noch " + queue.length + " Stempel. Trotzdem abmelden?")) return; try { await sb.auth.signOut(); } catch (e) { } show("vLogin"); });
     window.addEventListener("online", function () { flush(); sync(); });
     document.addEventListener("visibilitychange", function () { if (!document.hidden) { wakeOn(); loadSite(); flush(); } });

@@ -3557,7 +3557,7 @@ function openReport(pre) {
     var tot = {}, sum = 0; cols.forEach(function (e) { tot[e] = 0; });
     var list = Object.keys(days).sort().map(function (dk) {
       var hd = h.days[dk] || {}, tt = 0; cols.forEach(function (e) { tt += hd[e] || 0; tot[e] += hd[e] || 0; }); sum += tt;
-      var seen = {}, tx = (texts[dk] || []).filter(function (x) { var kk = (x.regie ? "R|" : "") + x.body; if ((!x.body && !x.std) || seen[kk]) return false; seen[kk] = 1; return true; });
+      var seen = {}, tx = (texts[dk] || []).filter(function (x) { var kk = (x.regie ? "R|" + (x.who && x.who.length ? x.who.slice().sort().join(",") + "|" + JSON.stringify(x.whs || {}) : String(x.em)) + "|" : "") + x.body; if ((!x.body && !x.std) || seen[kk]) return false; seen[kk] = 1; return true; });
       var rg = tx.filter(function (x) { return x.regie; }), nl = tx.filter(function (x) { return !x.regie; }), taken = {}, blocks = [], rset = {};
       var rem = {}; cols.forEach(function (e) { rem[e] = hd[e] || 0; });
       function take(bl, e, v) { if (rem[e] > 0.5 && v > 0) { v = Math.min(v, rem[e]); bl.hours[e] = (bl.hours[e] || 0) + v; bl.sum += v; rem[e] -= v; rset[e] = 1; } }
