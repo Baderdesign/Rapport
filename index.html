@@ -5046,7 +5046,7 @@ function openReport(pre) {
       if (isDemo() || !sb || !user || !navigator.onLine) return;
       var t = dmy(new Date()), k = "wr2:aufr:" + (user.id || user.email || "");
       if (localStorage.getItem(k) === t) return;
-      var r = await sb.rpc("aufraeumen_regie"); if (!r.error) localStorage.setItem(k, t);
+      var r = await sb.rpc("aufraeumen_regie"); if (!r.error) { localStorage.setItem(k, t); spSweep(); }
     } catch (e) { }
   }
   function tdStyle(b) { return "padding:3px 4px;border:1px solid var(--line);text-align:right;white-space:nowrap;font-weight:" + (b ? 700 : 400); }
@@ -5237,6 +5237,7 @@ function openReport(pre) {
         say("Jahr wird abgeschlossen …");
         var ar = await sb.rpc("jahresabschluss", { p_start: ny + "-01-01", p_confirm: "ABSCHLIESSEN" });
         if (ar.error) throw new Error(/schema cache|could not find|does not exist/i.test(String(ar.error.message || "")) ? "In Supabase fehlt noch das SQL «Jahresabschluss». Die Überträge sind gespeichert, gelöscht wurde nichts." : sharedMsg(ar.error));
+        try { await spSweep(); } catch (e) { }
         try { await pullAll(); } catch (e) { }
         arch = false; tab.textContent = ""; cf.value = "";
         say("Jahr " + D.y + " ist abgeschlossen. Die Überträge für " + ny + " sind gespeichert. Baustellen, Rapporte und Stunden sind entfernt; auf den Geräten verschwinden die alten Wochen beim nächsten Start der App.", "ok");
@@ -5863,6 +5864,16 @@ function openReport(pre) {
     return { path: pr.data };
   }
   async function spRemove(path) { if (!path || typeof path !== "string") return; try { await sb.storage.from(SPB).remove([path]); } catch (e) { } }
+  /* Aufräumen: Dateien im Speicher, zu denen es keinen Datenbank-Eintrag mehr gibt (nur Admin/Büro; nur Dateien über 1 Stunde alt) */
+  async function spSweep() {
+    try {
+      if (!sb || !user || isDemo() || !navigator.onLine) return 0;
+      var r = await sb.rpc("speicher_waisen"); if (r.error || !Array.isArray(r.data) || !r.data.length) return 0;
+      var names = r.data.map(function (x) { return x.name; }).filter(Boolean), n = 0;
+      for (var i = 0; i < names.length; i += 50) { var part = names.slice(i, i + 50), d = await sb.storage.from(SPB).remove(part); if (!d.error) n += part.length; }
+      return n;
+    } catch (e) { return 0; }
+  }
   async function spDownload(path) { var d = await tmo(sb.storage.from(SPB).download(path), 60000); if (d.error || !d.data) return { error: d.error || { message: "Datei nicht gefunden." } }; return { blob: d.data }; }
   async function fotoPut(kind, ref, note, thumb, dataUrl, w, h) { /* wie sb.rpc("foto_save"): {data: id} | {error} */
     var u = await spUpload(dataUrlToBlob(dataUrl), "jpg", "image/jpeg");
@@ -6695,8 +6706,12 @@ function openReport(pre) {
             if (!confirm("Firma «" + f.name + "» mit allen Baustellen, Rapporten, Regie-Rapporten, Ausmassen, Dateien und Mitarbeiter-Zuordnungen LÖSCHEN? Das kann nicht rückgängig gemacht werden. Die Wochenrapporte der Leute bleiben auf deren Geräten.")) return;
             var t2 = prompt("Zur Bestätigung den Firmennamen eintippen:"); if (t2 === null) return;
             if (String(t2).trim().toLowerCase() !== f.name.toLowerCase()) { msg.textContent = "Name stimmt nicht. Nichts gelöscht."; msg.className = "status bad"; return; }
+            var fp = await sb.rpc("speicher_firma_pfade", { p_firma: f.name }), fnames = [];
+            if (fp.error) { if (!/schema cache|does not exist|could not find/i.test(String(fp.error.message || ""))) { msg.textContent = sharedMsg(fp.error); msg.className = "status bad"; return; } }
+            else fnames = (fp.data || []).map(function (x) { return x.name; }).filter(Boolean);
             var rr = await sb.rpc("inhaber_firma_loeschen", { p_firma: f.name });
             if (rr.error) { msg.textContent = /eigene firma/i.test(String(rr.error.message)) ? "Die eigene Firma kann nicht gelöscht werden." : /schema cache|does not exist|could not find/i.test(String(rr.error.message)) ? "Die Lösch-Funktion ist in Supabase noch nicht eingerichtet (Zusatz-SQL fehlt)." : sharedMsg(rr.error); msg.className = "status bad"; return; }
+            for (var fi = 0; fi < fnames.length; fi += 50) { try { await sb.storage.from(SPB).remove(fnames.slice(fi, fi + 50)); } catch (e) { } }
             toast("Firma «" + f.name + "» gelöscht."); load();
           });
           plus.addEventListener("click", function () { var base = f.abo_bis && new Date(f.abo_bis + "T00:00:00") > new Date() ? new Date(f.abo_bis + "T00:00:00") : new Date(); base.setMonth(base.getMonth() + 1); set(f, false, key(base), false); });
