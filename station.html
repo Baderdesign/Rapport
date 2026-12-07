@@ -402,8 +402,9 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     if (!force && w === hLastW) return;
     if (hBusy) return; hBusy = true;
     try {
-      var code = w + "." + (await hmacHex(hkey, String(w))).slice(0, 16);
-      var url = location.href.replace(/[#?].*$/, "").replace(/[^\/]*$/, "") + "stempel.html#c=" + code + (siteChosen && /^[A-Za-z0-9._-]{1,30}$/.test(siteChosen.nr) ? "&n=" + siteChosen.nr : "");
+      var nrQ = siteChosen && /^[A-Za-z0-9._-]{1,30}$/.test(siteChosen.nr) ? siteChosen.nr : "";
+      var code = w + "." + (await hmacHex(hkey, w + ":" + nrQ)).slice(0, 16); /* Baustellen-Nummer ist mit signiert */
+      var url = location.href.replace(/[#?].*$/, "").replace(/[^\/]*$/, "") + "stempel.html#c=" + code + (nrQ ? "&n=" + nrQ : "");
       qrTo($("hCv"), url, 6); hLastW = w; box.hidden = false;
     } catch (e) { box.hidden = true; }
     hBusy = false;
