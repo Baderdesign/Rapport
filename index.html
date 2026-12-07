@@ -2660,7 +2660,48 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
   async function offRpc(fn, args) {
     if (!sb || !user) return { er: "Bitte zuerst anmelden." };
     if (!navigator.onLine) return { er: "Keine Verbindung. Dafür brauchst du Internet." };
-    try { var r = await sb.rpc(fn, args || {}); return r.error ? { er: offMsg(r.error) } : { data: r.data }; } catch (e) { return { er: offMsg(e) }; }
+    if (fn === "offerte_get") return offGet(args || {});
+    if (fn === "offerte_save") return offSave(args || {});
+    if (fn === "offerte_delete") return offDel(args || {});
+    return offRaw(fn, args);
+  }
+  async function offRaw(fn, args) { try { var r = await sb.rpc(fn, args || {}); return r.error ? { er: offMsg(r.error) } : { data: r.data }; } catch (e) { return { er: offMsg(e) }; } }
+  /* Offerten: neue Seiten im Speicher (Pfade), ältere Offerten (Text in der Datenbank) werden weiter gelesen */
+  async function offGet(a) {
+    var r; try { r = await sb.rpc("offerte_get2", a); } catch (e) { return { er: offMsg(e) }; }
+    if (r.error) return spMissing(r.error) ? offRaw("offerte_get", a) : { er: offMsg(r.error) };
+    var row = r.data && r.data[0]; if (!row) return { data: [] };
+    if (Array.isArray(row.o_pfade) && row.o_pfade.length) {
+      var seiten = [], fail = false;
+      for (var i = 0; i < row.o_pfade.length; i++) {
+        var d = await spDownload(row.o_pfade[i]); if (d.error) { fail = true; break; }
+        seiten.push(await blobToDataUrl(new Blob([d.blob], { type: "image/jpeg" })));
+      }
+      if (!fail) return { data: [{ o_name: row.o_name, o_seiten: seiten, o_updated: row.o_updated }] };
+      if (!Array.isArray(row.o_seiten)) return { er: "Die Offerte konnte nicht geladen werden." };
+    }
+    return { data: [{ o_name: row.o_name, o_seiten: row.o_seiten, o_updated: row.o_updated }] };
+  }
+  async function offSave(a) {
+    var seiten = a.p_seiten; if (!Array.isArray(seiten)) return offRaw("offerte_save", a);
+    var paths = [];
+    async function undo() { for (var i = 0; i < paths.length; i++) await spRemove(paths[i]); }
+    for (var i = 0; i < seiten.length; i++) {
+      var u = await spUpload(dataUrlToBlob(seiten[i]), "jpg", "image/jpeg");
+      if (u.error) { await undo(); return { er: offMsg(u.error) }; }
+      if (u.legacy) { await undo(); return offRaw("offerte_save", a); }
+      paths.push(u.path);
+    }
+    var r; try { r = await sb.rpc("offerte_save2", { p_site: a.p_site, p_name: a.p_name, p_pfade: paths }); } catch (e) { r = { error: e }; }
+    if (r.error) { await undo(); return spMissing(r.error) ? offRaw("offerte_save", a) : { er: offMsg(r.error) }; }
+    if (Array.isArray(r.data)) for (var k = 0; k < r.data.length; k++) spRemove(r.data[k]);
+    return { data: null };
+  }
+  async function offDel(a) {
+    var r; try { r = await sb.rpc("offerte_delete2", a); } catch (e) { return { er: offMsg(e) }; }
+    if (r.error) return spMissing(r.error) ? offRaw("offerte_delete", a) : { er: offMsg(r.error) };
+    if (Array.isArray(r.data)) for (var k = 0; k < r.data.length; k++) spRemove(r.data[k]);
+    return { data: null };
   }
   function offImgOk(x) { return typeof x === "string" && /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(x); }
 
@@ -5879,6 +5920,22 @@ function openReport(pre) {
   function b64ToBlob(b64, mime) { var bin = atob(b64 || ""), a = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return new Blob([a], { type: mime || "application/octet-stream" }); }
   async function umzugEins(it) { /* -> "ok" | "schon" | Fehlertext */
     var g, blob, ext, mime, size;
+    if (it.art === "offerte") {
+      g = await sb.rpc("offerte_get2", { p_site: it.name }); if (g.error || !g.data || !g.data[0]) return "Offerte nicht lesbar";
+      var og = g.data[0]; if (Array.isArray(og.o_pfade) && og.o_pfade.length) return "schon";
+      if (!Array.isArray(og.o_seiten) || !og.o_seiten.length) return "Offerte leer";
+      var op = [];
+      async function oUndo() { for (var q = 0; q < op.length; q++) await spRemove(op[q]); }
+      for (var oi = 0; oi < og.o_seiten.length; oi++) {
+        var ob = dataUrlToBlob(og.o_seiten[oi]), ou = await spUpload(ob, "jpg", "image/jpeg");
+        if (ou.error) { await oUndo(); return sharedMsg(ou.error); } if (ou.legacy) { await oUndo(); return "Speicher-SQL fehlt"; }
+        op.push(ou.path); var od2 = await spDownload(ou.path);
+        if (od2.error || !od2.blob || od2.blob.size !== ob.size) { await oUndo(); return "Prüfung fehlgeschlagen"; }
+      }
+      var os = await sb.rpc("umzug_offerte_setzen", { p_site: it.name, p_pfade: op });
+      if (os.error || os.data !== true) { await oUndo(); return os.error ? sharedMsg(os.error) : "Nicht umgestellt"; }
+      return "ok";
+    }
     if (it.art === "foto") {
       g = await sb.rpc("foto_get2", { p_id: it.id }); if (g.error || !g.data || !g.data[0]) return "Foto nicht lesbar";
       if (g.data[0].storage_path) return "schon"; if (!g.data[0].data) return "Foto leer";
@@ -5899,7 +5956,7 @@ function openReport(pre) {
     var box = el("div", { style: "border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:12px" }), t = el("b", { text: "Umzug in den neuen Speicher" }), st = el("div", { "class": "mut", style: "font-size:.85rem;margin:4px 0", text: "Wird geprüft …" }), go = el("button", { type: "button", "class": "btn primary", text: "Umzug starten" });
     go.style.display = "none"; box.appendChild(t); box.appendChild(st); box.appendChild(go); body.appendChild(box);
     var list = [];
-    function zeige(d) { var nf = list.filter(function (x) { return x.art === "foto"; }).length, nd = list.length - nf; st.textContent = d || (list.length ? "Noch in der Datenbank: " + nf + " Fotos, " + nd + " Dateien. Beim Umzug wird nichts gelöscht, die alten Daten bleiben vorerst bestehen." : "Alles ist bereits im neuen Speicher."); go.style.display = list.length ? "" : "none"; }
+    function zeige(d) { var nf = list.filter(function (x) { return x.art === "foto"; }).length, no = list.filter(function (x) { return x.art === "offerte"; }).length, nd = list.length - nf - no; st.textContent = d || (list.length ? "Noch in der Datenbank: " + nf + " Fotos, " + nd + " Dateien, " + no + " Offerten. Beim Umzug wird nichts gelöscht, die alten Daten bleiben vorerst bestehen." : "Alles ist bereits im neuen Speicher."); go.style.display = list.length ? "" : "none"; }
     (async function () {
       try { var r = await sb.rpc("umzug_liste"); if (r.error) { st.textContent = /schema cache|does not exist|could not find/i.test(String(r.error.message || "")) ? "Der Umzug ist in Supabase noch nicht eingerichtet (Zusatz-SQL fehlt)." : sharedMsg(r.error); return; } list = r.data || []; zeige(); } catch (e) { st.textContent = sharedMsg(e); }
     })();
