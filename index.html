@@ -4314,6 +4314,7 @@ function openReport(pre) {
         body.appendChild(bar("Fotos (" + (d.fotos_n || 0) + ")", fo, lim, "#6a4ccf")); body.appendChild(bar("Rapporte, Wochen, Regie u. a.", rest, lim, "#2a1f6b")); body.appendChild(bar("Dateien und Offerten", da, lim, "#c79a1a")); body.appendChild(bar("Frei", free, lim, "#cfd3dc"));
         var warn = pc >= 80;
         body.appendChild(el("div", { style: "border:1px solid " + col + ";border-radius:10px;padding:10px 12px;margin-top:12px;background:" + (warn ? "#fdecea" : pc >= 60 ? "#fff4d6" : "#e3f4e8") }, [el("b", { text: (warn ? "Achtung: nur noch " : "Noch ") + mb(free) + " frei (" + (100 - pc) + " %)" }), el("div", { "class": "mut", style: "font-size:.85rem", text: warn ? "Bald voll. Alte Fotos und Dateien löschen oder bei Supabase auf ein grösseres Paket wechseln, sonst können keine Daten mehr gespeichert werden." : "Regie-Rapporte, Abnahmen und Fotos werden nach 14 Tagen automatisch gelöscht. Ab 80 % erscheint eine rote Warnung." })]));
+        if (isAdmin()) umzugBox(body);
       } catch (e) { msg.textContent = sharedMsg(e); }
     })();
   }
@@ -5873,6 +5874,48 @@ function openReport(pre) {
       for (var i = 0; i < names.length; i += 50) { var part = names.slice(i, i + 50), d = await sb.storage.from(SPB).remove(part); if (!d.error) n += part.length; }
       return n;
     } catch (e) { return 0; }
+  }
+  /* Umzug: bisherige Fotos/Dateien (Text in der Datenbank) in den neuen Speicher kopieren. Die alten Daten bleiben bestehen. */
+  function b64ToBlob(b64, mime) { var bin = atob(b64 || ""), a = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return new Blob([a], { type: mime || "application/octet-stream" }); }
+  async function umzugEins(it) { /* -> "ok" | "schon" | Fehlertext */
+    var g, blob, ext, mime, size;
+    if (it.art === "foto") {
+      g = await sb.rpc("foto_get2", { p_id: it.id }); if (g.error || !g.data || !g.data[0]) return "Foto nicht lesbar";
+      if (g.data[0].storage_path) return "schon"; if (!g.data[0].data) return "Foto leer";
+      blob = dataUrlToBlob(g.data[0].data); mime = blob.type || "image/jpeg"; ext = /png/.test(mime) ? "png" : "jpg";
+    } else {
+      g = await sb.rpc("datei_get2", { p_id: it.id }); if (g.error || !g.data || !g.data[0]) return "Datei nicht lesbar";
+      if (g.data[0].storage_path) return "schon"; if (!g.data[0].data) return "Datei leer";
+      mime = g.data[0].mime || "application/octet-stream"; blob = b64ToBlob(g.data[0].data, mime); ext = (/\.([A-Za-z0-9]{1,5})$/.exec(g.data[0].name || "") || [])[1] || "bin";
+    }
+    size = blob.size;
+    var u = await spUpload(blob, ext, mime); if (u.error) return sharedMsg(u.error); if (u.legacy) return "Speicher-SQL fehlt";
+    var d = await spDownload(u.path); if (d.error || !d.blob || d.blob.size !== size) { spRemove(u.path); return "Prüfung fehlgeschlagen"; }
+    var s2 = await sb.rpc("umzug_setzen", { p_art: it.art, p_id: it.id, p_path: u.path, p_size: size });
+    if (s2.error || s2.data !== true) { spRemove(u.path); return s2.error ? sharedMsg(s2.error) : "Nicht umgestellt"; }
+    return "ok";
+  }
+  function umzugBox(body) {
+    var box = el("div", { style: "border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:12px" }), t = el("b", { text: "Umzug in den neuen Speicher" }), st = el("div", { "class": "mut", style: "font-size:.85rem;margin:4px 0", text: "Wird geprüft …" }), go = el("button", { type: "button", "class": "btn primary", text: "Umzug starten" });
+    go.style.display = "none"; box.appendChild(t); box.appendChild(st); box.appendChild(go); body.appendChild(box);
+    var list = [];
+    function zeige(d) { var nf = list.filter(function (x) { return x.art === "foto"; }).length, nd = list.length - nf; st.textContent = d || (list.length ? "Noch in der Datenbank: " + nf + " Fotos, " + nd + " Dateien. Beim Umzug wird nichts gelöscht, die alten Daten bleiben vorerst bestehen." : "Alles ist bereits im neuen Speicher."); go.style.display = list.length ? "" : "none"; }
+    (async function () {
+      try { var r = await sb.rpc("umzug_liste"); if (r.error) { st.textContent = /schema cache|does not exist|could not find/i.test(String(r.error.message || "")) ? "Der Umzug ist in Supabase noch nicht eingerichtet (Zusatz-SQL fehlt)." : sharedMsg(r.error); return; } list = r.data || []; zeige(); } catch (e) { st.textContent = sharedMsg(e); }
+    })();
+    go.addEventListener("click", async function () {
+      if (!navigator.onLine) { st.textContent = "Keine Verbindung."; return; }
+      go.disabled = true; var ok = 0, bad = 0, last = "";
+      try {
+        for (var i = 0; i < list.length; i++) {
+          st.textContent = "Umzug: " + (i + 1) + " von " + list.length + " …";
+          var e1; try { e1 = await umzugEins(list[i]); } catch (e) { e1 = sharedMsg(e); }
+          if (e1 === "ok" || e1 === "schon") ok++; else { bad++; last = e1; if (/Speicher-SQL fehlt/.test(e1)) break; }
+        }
+        var r2 = await sb.rpc("umzug_liste"); list = (r2 && r2.data) || [];
+        zeige(ok + " umgezogen" + (bad ? ", " + bad + " nicht (" + last + "). Nochmal auf «Umzug starten» tippen." : ". Fertig.") + (list.length ? " Noch offen: " + list.length + "." : ""));
+      } catch (e) { zeige("Abgebrochen: " + sharedMsg(e) + ". Nochmal auf «Umzug starten» tippen."); } finally { go.disabled = false; }
+    });
   }
   async function spDownload(path) { var d = await tmo(sb.storage.from(SPB).download(path), 60000); if (d.error || !d.data) return { error: d.error || { message: "Datei nicht gefunden." } }; return { blob: d.data }; }
   async function fotoPut(kind, ref, note, thumb, dataUrl, w, h) { /* wie sb.rpc("foto_save"): {data: id} | {error} */
