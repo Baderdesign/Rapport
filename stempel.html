@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1f1a52">
+<title>Stempeln</title>
+<link rel="icon" href="icon-192.png">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#eceef4;color:#1d1a4d;font-size:18px;display:flex;flex-direction:column;min-height:100vh}
+header{background:#1f1a52;color:#f5d98a;padding:12px 16px;display:flex;align-items:center;gap:12px;justify-content:space-between}
+header h1{font-size:20px;margin:0}
+header button{background:transparent;border:2px solid #f5d98a;color:#f5d98a;border-radius:12px;padding:8px 12px;font:inherit;font-size:15px;font-weight:600;max-width:60vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+main{flex:1;padding:16px;max-width:760px;width:100%;margin:0 auto}
+.card{background:#fff;border:2px solid #e3d3a4;border-radius:18px;padding:18px;margin-bottom:14px}
+.lbl{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#6a6d85;font-weight:700;margin-bottom:8px}
+h2{margin:0 0 6px;font-size:28px}
+.sub{color:#6a6d85;font-size:16px;margin:0 0 12px}
+.btn{display:block;width:100%;text-align:center;border:2px solid #d4a848;border-radius:16px;padding:18px;font:inherit;font-weight:700;font-size:22px;background:#fff;color:#1d1a4d;margin-top:12px;cursor:pointer}
+.btn.prim{background:#1f1a52;color:#f5d98a;border-color:#1f1a52}
+.btn.big{padding:30px 18px;font-size:28px}
+.btn.g{background:#e7f5ea;border-color:#7cc08d;color:#14632b}
+.btn.y{background:#fff3cf;color:#7a5600}
+.btn.r{background:#fde8e8;border-color:#e08a8a;color:#9b1c1c}
+.btn.dim{opacity:.55}
+.btn.small{padding:12px;font-size:16px;font-weight:600}
+.btn[disabled]{opacity:.4}
+input[type=text],input[type=email],input[type=password],input[type=search]{width:100%;border:2px solid #1f1a52;border-radius:12px;padding:14px;font:inherit;font-size:20px;background:#fff;color:#1d1a4d}
+.scanbox{text-align:center;padding:34px 18px;border:3px dashed #d4a848;border-radius:22px;background:#fffaf0;color:#7a5600;font-size:24px;font-weight:700}
+.scanbox small{display:block;font-size:16px;font-weight:500;margin-top:8px;color:#6a6d85}
+.status{font-size:15px;color:#6a6d85;margin-top:10px;min-height:20px}
+.status.bad{color:#9b1c1c;font-weight:700}.status.ok{color:#14632b;font-weight:700}
+.list{max-height:60vh;overflow:auto;margin-top:10px}
+.item{padding:16px 6px;border-top:1px solid #efe9d6;font-size:20px;font-weight:600}
+.item small{display:block;color:#6a6d85;font-weight:500;font-size:15px}
+.row{display:flex;justify-content:space-between;font-size:18px;padding:6px 0;border-bottom:1px solid #efe9d6}
+.row:last-child{border:0}
+#pName,#pSub{text-align:center}
+.ask{text-align:center;margin:4px 0 12px}.askt{font-size:26px;font-weight:700;color:#7a1414;margin-bottom:6px}
+.failbox{margin:0 0 14px;background:#fdecec;border:2px solid #c0392b;border-radius:16px;padding:14px 16px;color:#7a1414}
+.failbox b{font-size:17px;display:block}.failbox>div:not(.fl){font-size:14px}.failbox .fl{font-size:13px;margin-top:8px;border-top:1px solid #e8b4b0;padding-top:8px}
+.failbox button{margin-top:10px;font:inherit;font-size:14px;padding:8px 12px;border-radius:12px;border:1px solid #c0392b;background:#fff;color:#7a1414}
+.hq{text-align:center;margin-top:14px}.hq .qrw{max-width:260px}
+.done{text-align:center;padding:30px 10px}
+.qrw{margin:14px auto 4px;max-width:300px}.qrw canvas{width:100%;height:auto;display:block;border:1px solid #e3d5a8;border-radius:12px;background:#fff}
+.qrw p{margin:8px 0 0;font-size:15px;color:#6a6d85}.qrw b{display:block;font-size:18px;color:#1e1850;margin-bottom:2px}
+.done .tick{font-size:80px;line-height:1;color:#14632b}
+.done h2{font-size:32px}
+.pend{font-size:13px;color:#7a5600;background:#fff3cf;border-radius:999px;padding:3px 10px;margin-left:8px}
+details{margin-top:20px;color:#6a6d85;font-size:15px}
+details summary{cursor:pointer;padding:8px 0}
+.tg{display:flex;align-items:center;gap:14px;margin-top:18px;font-weight:700;font-size:20px;cursor:pointer;user-select:none}
+.tg input{position:absolute;opacity:0;width:1px;height:1px}
+.tg .pill{width:60px;height:36px;border-radius:18px;background:#b9bccb;position:relative;flex:none;transition:background .15s}
+.tg .pill::after{content:"";position:absolute;left:4px;top:4px;width:28px;height:28px;border-radius:50%;background:#fff;transition:left .15s}
+.tg input:checked+.pill{background:#1f1a52}.tg input:checked+.pill::after{left:28px;background:#f5d98a}
+.pinrow{text-align:center}.pinrow input{max-width:200px;text-align:center;letter-spacing:.5em;font-size:28px}
+[hidden]{display:none!important}
+.who{text-align:center}
+.big2{font-size:34px;font-weight:800;text-align:center;margin:6px 0}
+</style>
+</head>
+<body>
+<header><h1>Stempeln</h1></header>
+<main>
+  <section id="vMsg"><div class="card"><h2 id="mT">Einen Moment …</h2><p class="sub" id="mS"></p></div></section>
+  <section id="vMain" hidden>
+    <div class="card"><h2 id="pName" class="who"></h2><p class="sub who" id="pSub"></p><div id="pTimes"></div></div>
+    <div id="pBtns"></div>
+    <div class="status" id="pNote" role="status"></div>
+  </section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+var SUPABASE_URL = "https://ygseeslxgfvokudcooyb.supabase.co";
+var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var TK = "wr2:ptok", sb = null, tok = null, code = "", nr = "", info = null, nachtOn = false, busy = false;
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function hhmm(iso) { if (!iso) return "–"; var d = new Date(iso); return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+  function msg(t, s) { $("mT").textContent = t; $("mS").textContent = s || ""; $("vMsg").hidden = false; $("vMain").hidden = true; }
+  function parseHash() {
+    var h = (location.hash || "").replace(/^#/, ""), o = {};
+    h.split("&").forEach(function (p) { var i = p.indexOf("="); if (i > 0) o[p.slice(0, i)] = decodeURIComponent(p.slice(i + 1)); });
+    if (o.c && /^[0-9]{6,9}\.[0-9a-f]{16}$/.test(o.c)) code = o.c;
+    if (o.n && /^[A-Za-z0-9._-]{1,30}$/.test(o.n)) nr = o.n;
+  }
+  async function call(aktion) {
+    var r = await Promise.race([sb.rpc("st_handy", { p_token: tok, p_code: code, p_aktion: aktion, p_nr: nr, p_nacht: aktion === "ein" && nachtOn }), new Promise(function (_, rej) { setTimeout(function () { rej(new Error("timeout")); }, 15000); })]);
+    if (r.error) throw new Error(r.error.message || "Fehler");
+    return r.data;
+  }
+  function draw(d, flash) {
+    if (!d || d.status === "unbekannt") { msg("Link nicht erkannt", "Bitte den persönlichen Link nochmals öffnen (Badge scannen oder QR-Code nach dem Stempeln an der Station)."); try { localStorage.removeItem(TK); } catch (e) { } return; }
+    if (d.status === "gesperrt") { msg("Gesperrt", "Bitte beim Büro melden."); return; }
+    info = d; $("vMsg").hidden = true; $("vMain").hidden = false;
+    $("pName").textContent = d.name;
+    var site = d.ein && d.obj ? d.obj : (d.baustelle || "");
+    $("pSub").textContent = site ? "Baustelle: " + site + (d.ein && d.nacht ? " · Nachtschicht" : "") : "Keine Baustelle gewählt";
+    var t = $("pTimes"); t.textContent = "";
+    function row(a, b) { var x = document.createElement("div"); x.className = "row"; var l = document.createElement("span"); l.textContent = a; var v = document.createElement("b"); v.textContent = b; x.appendChild(l); x.appendChild(v); t.appendChild(x); }
+    var sameDay = d.tag && d.now && String(d.tag) === dayCH(new Date(d.now));
+    var stale = !!(d.ein && !sameDay && (d.aus || !(d.nacht && Date.now() - Date.parse(d.ein) < 24 * 3600 * 1000)));
+    if (stale) { d = Object.assign({}, d, { ein: null, aus: null, pausen: [] }); }
+    var ps = d.pausen || [], open = ps.length && !ps[ps.length - 1].bis;
+    if (d.ein) { row("Eingestempelt", hhmm(d.ein)); ps.forEach(function (p, i) { row(ps.length > 1 ? "Pause " + (i + 1) : "Pause", hhmm(p.von) + " – " + (p.bis ? hhmm(p.bis) : "läuft")); }); if (d.aus) row("Feierabend", hhmm(d.aus)); }
+    var b = $("pBtns"); b.textContent = ""; var note = $("pNote"); note.className = "status"; note.textContent = "";
+    function btn(txt, cls, act) { var x = document.createElement("button"); x.type = "button"; x.className = "btn big " + cls; x.textContent = txt; x.addEventListener("click", function () { if (act === "ask") askAus(); else go(act); }); b.appendChild(x); }
+    if (!d.codeok) {
+      note.className = "status bad"; note.textContent = code ? "Der Code ist abgelaufen. Bitte den QR-Code an der Station nochmals scannen." : "Zum Stempeln bitte den QR-Code an der Station scannen.";
+      return;
+    }
+    if (!d.ein) {
+      btn("Einstempeln", "g", "ein");
+      var lb = document.createElement("label"); lb.className = "tg"; var cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = nachtOn; cb.addEventListener("change", function () { nachtOn = cb.checked; });
+      var pl = document.createElement("span"); pl.className = "pill"; var tx = document.createElement("span"); tx.textContent = "Nachtschicht"; lb.appendChild(cb); lb.appendChild(pl); lb.appendChild(tx); b.appendChild(lb);
+      if (!nr) { note.className = "status bad"; note.textContent = "An der Station ist keine Baustelle gewählt."; }
+    } else if (d.aus) { note.textContent = "Heute ist schon Feierabend gestempelt."; }
+    else {
+      btn("Pause beginnen", open ? "y dim" : "y", "pause_von");
+      btn("Pause beenden", open ? "y" : "y dim", "pause_bis");
+      btn("Feierabend", "r", "ask");
+      if (!ps.length) note.textContent = "Ohne Pause-Stempel werden " + (d.pause_def || 60) + " Min. abgezogen.";
+    }
+    if (flash) { note.className = "status ok"; note.textContent = flash; }
+  }
+  function dayCH(d) { try { return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Zurich", year: "numeric", month: "2-digit", day: "2-digit" }).format(d); } catch (e) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); } }
+  function askAus() {
+    var d = info, b = $("pBtns"), note = $("pNote"); b.textContent = ""; note.textContent = ""; $("pTimes").textContent = "";
+    var ps = d.pausen || [], zu = ps.filter(function (p) { return p.von && p.bis; }), pm = zu.length ? zu.reduce(function (a, p) { return a + Math.max(0, Math.floor((Date.parse(p.bis) - Date.parse(p.von)) / 60000)); }, 0) : (d.pause_def || 60);
+    var w = d.ein ? Math.max(0, Math.floor((Date.now() - Date.parse(d.ein)) / 60000) - pm) : 0;
+    var h = document.createElement("div"); h.className = "ask"; var t1 = document.createElement("div"); t1.className = "askt"; t1.textContent = "Wirklich Feierabend?";
+    var t2 = document.createElement("div"); t2.className = "sub"; t2.textContent = "Bisher " + Math.floor(w / 60) + "." + pad(w % 60) + " Std.Min gearbeitet. Danach kann heute nicht mehr gestempelt werden.";
+    h.appendChild(t1); h.appendChild(t2); b.appendChild(h);
+    var y = document.createElement("button"); y.type = "button"; y.className = "btn big r"; y.textContent = "Ja, Feierabend"; y.addEventListener("click", function () { go("aus"); });
+    var n = document.createElement("button"); n.type = "button"; n.className = "btn big"; n.textContent = "Nein, zurück"; n.addEventListener("click", function () { draw(info); });
+    b.appendChild(y); b.appendChild(n);
+  }
+  var LBL = { ein: "Eingestempelt", pause_von: "Pause beginnt", pause_bis: "Pause beendet", aus: "Feierabend" };
+  async function go(aktion) {
+    if (busy) return; busy = true;
+    var btns = document.querySelectorAll("#pBtns button"); for (var i = 0; i < btns.length; i++) btns[i].disabled = true;
+    try {
+      var d = await call(aktion);
+      if (d.status === "code") { info.codeok = false; draw(info); busy = false; return; }
+      if (d.status === "keine_baustelle") { draw(info); $("pNote").className = "status bad"; $("pNote").textContent = "An der Station ist keine Baustelle gewählt."; busy = false; return; }
+      draw(d, LBL[aktion] + " um " + hhmm(d.now));
+    } catch (e) { draw(info); $("pNote").className = "status bad"; $("pNote").textContent = "Keine Verbindung. Es wurde nichts gestempelt. Bitte nochmals versuchen."; }
+    busy = false;
+  }
+  async function start() {
+    parseHash();
+    try { tok = localStorage.getItem(TK); } catch (e) { tok = null; }
+    if (!tok || !/^[0-9a-f]{32}$/.test(tok)) { msg("Einmalig einrichten", "Bitte zuerst deinen persönlichen Link öffnen: Badge an der Station scannen und den QR-Code nach dem Stempeln mit diesem Handy (Kamera) öffnen. Danach hier nochmals den Code an der Station scannen."); return; }
+    if (!window.supabase) { msg("Keine Verbindung", "Bitte Internet einschalten und die Seite neu laden."); return; }
+    sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+    try { draw(await call("status")); } catch (e) { msg("Keine Verbindung", "Bitte Internet einschalten und die Seite neu laden."); }
+  }
+  document.addEventListener("visibilitychange", function () { if (!document.hidden && sb && tok && !busy) call("status").then(function (d) { draw(d); }).catch(function () { }); });
+  start();
+})();
+</script>
+</body>
+</html>

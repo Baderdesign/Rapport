@@ -42,6 +42,7 @@ input[type=text],input[type=email],input[type=password],input[type=search]{width
 .failbox{margin:0 0 14px;background:#fdecec;border:2px solid #c0392b;border-radius:16px;padding:14px 16px;color:#7a1414}
 .failbox b{font-size:17px;display:block}.failbox>div:not(.fl){font-size:14px}.failbox .fl{font-size:13px;margin-top:8px;border-top:1px solid #e8b4b0;padding-top:8px}
 .failbox button{margin-top:10px;font:inherit;font-size:14px;padding:8px 12px;border-radius:12px;border:1px solid #c0392b;background:#fff;color:#7a1414}
+.hq{text-align:center;margin-top:14px}.hq .qrw{max-width:260px}
 .done{text-align:center;padding:30px 10px}
 .qrw{margin:14px auto 4px;max-width:300px}.qrw canvas{width:100%;height:auto;display:block;border:1px solid #e3d5a8;border-radius:12px;background:#fff}
 .qrw p{margin:8px 0 0;font-size:15px;color:#6a6d85}.qrw b{display:block;font-size:18px;color:#1e1850;margin-bottom:2px}
@@ -74,6 +75,7 @@ details summary{cursor:pointer;padding:8px 0}
     <div class="scanbox" id="scanBox"><span id="scanTxt">Chip an das Gerät halten</span><small id="scanSub"></small></div>
     <button type="button" class="btn prim" id="nfcBtn" hidden>Scannen starten</button>
     <div class="status" id="scanMsg" role="status"></div>
+    <div class="card hq" id="hQr" hidden><div class="lbl">Ohne Badge: mit dem Handy</div><div class="qrw"><canvas id="hCv"></canvas></div><div class="sub" id="hSub" style="margin:8px 0 0"></div></div>
     <details id="setDet"><summary>Einstellungen und Test</summary>
       <div id="pinBox" class="pinrow" hidden><div class="lbl" style="margin-top:8px">Einstellungen gesperrt</div><div class="sub">Bitte PIN eingeben</div><input type="password" id="pinIn" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="PIN"><div class="status" id="pinMsg" role="status"></div></div>
       <div id="setBox">
@@ -118,7 +120,7 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
   var sb = null, doneT = null, busy = false, flushing = false, idleT = null, scanning = false, wake = null;
-  var KC = "st:chips", KS = "st:states", KQ = "st:queue", KSI = "st:sites", KP = "st:pause", KPIN = "st:pin";
+  var KHK = "st:hk", KC = "st:chips", KS = "st:states", KQ = "st:queue", KSI = "st:sites", KP = "st:pause", KPIN = "st:pin";
 
   function lsGet(k, d) { try { var v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
   function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
@@ -139,7 +141,7 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     if (id === "vPerson" || id === "vNew" || id === "vSites") idleT = setTimeout(function () { toScan(); }, 45000);
     if (id === "vScan") { setTimeout(function () { try { $("manUid").blur(); } catch (e) { } }, 0); }
   }
-  function toScan() { curUid = null; show("vScan"); }
+  function toScan() { curUid = null; show("vScan"); hDraw(true); }
   function pendUi() { var p = $("pend"); p.hidden = !queue.length; p.textContent = queue.length + " warten"; failUi(); }
   var LBL2 = { ein: "Einstempeln", pause_von: "Pause beginnt", pause_bis: "Pause beendet", aus: "Feierabend" };
   function failUi() { /* abgelehnte Stempel bleiben sichtbar, bis das Büro informiert ist */
@@ -149,7 +151,7 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
   }
   function giveUp(q, why) { q.why = why; failed.push(q); lsSet("st:failed", failed); }
   function siteKey() { return "st:site:" + dkey(new Date()); }
-  function loadSite() { siteChosen = lsGet(siteKey(), null); $("siteBtn").textContent = siteChosen ? siteChosen.obj || siteChosen.nr : "Baustelle wählen"; }
+  function loadSite() { siteChosen = lsGet(siteKey(), null); $("siteBtn").textContent = siteChosen ? siteChosen.obj || siteChosen.nr : "Baustelle wählen"; hDraw(true); }
 
   /* ---------- Signal ---------- */
   function beep(ok) {
@@ -193,6 +195,7 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     try {
       var r = await rpcT("st_station_sync");
       if (r.error) { if (/nicht_station/.test(r.error.message || "")) { $("scanMsg").className = "status bad"; $("scanMsg").textContent = "Dieses Konto ist keine Station. Im Wochenrapport unter «Zeiterfassung» einrichten."; } return false; }
+      if (!hkey) { try { var hk = await rpcT("st_station_handykey"); if (hk && typeof hk.data === "string" && hk.data.length >= 32) { hkey = hk.data; lsSet(KHK, hkey); hDraw(true); } } catch (e) { } }
       var d = r.data || {}, pend = {}; queue.forEach(function (q) { pend[q.uid] = 1; });
       var nc = {}; (d.chips || []).forEach(function (c) { nc[c.uid] = { name: c.name, gesperrt: !!c.gesperrt }; });
       Object.keys(chips).forEach(function (u) { if (pend[u] && !nc[u]) nc[u] = chips[u]; });
@@ -379,6 +382,38 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     if (uid && !bad) linkFor(uid).then(function (tok) { if (tok && !$("vDone").hidden && $("dTitle").textContent === title) { showQr(tok); clearTimeout(doneT); doneT = setTimeout(toScan, 25000); } });
   }
 
+
+  /* ---------- Handy-Code: QR-Code mit Code, der sich jede Minute ändert ---------- */
+  var hkey = lsGet(KHK, null), hLastW = -1, hBusy = false;
+  function qrTo(cv, text, sc) {
+    var M = qrMatrix(text), n = M.length, q = 4, W = (n + 2 * q) * sc, g; cv.width = W; cv.height = W; g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, W); g.fillStyle = "#000";
+    for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) if (M[y][x]) g.fillRect((x + q) * sc, (y + q) * sc, sc, sc);
+  }
+  async function hmacHex(key, msg) {
+    var k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    var b = await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(msg));
+    return Array.prototype.map.call(new Uint8Array(b), function (x) { return ("0" + x.toString(16)).slice(-2); }).join("");
+  }
+  async function hDraw(force) {
+    var box = $("hQr"); if (!box) return;
+    if (!hkey || $("vScan").hidden || document.hidden || !(window.crypto && crypto.subtle)) { box.hidden = !hkey || $("vScan").hidden; return; }
+    var w = Math.floor(Date.now() / 60000);
+    if (!force && w === hLastW) return;
+    if (hBusy) return; hBusy = true;
+    try {
+      var code = w + "." + (await hmacHex(hkey, String(w))).slice(0, 16);
+      var url = location.href.replace(/[#?].*$/, "").replace(/[^\/]*$/, "") + "stempel.html#c=" + code + (siteChosen && /^[A-Za-z0-9._-]{1,30}$/.test(siteChosen.nr) ? "&n=" + siteChosen.nr : "");
+      qrTo($("hCv"), url, 6); hLastW = w; box.hidden = false;
+    } catch (e) { box.hidden = true; }
+    hBusy = false;
+  }
+  function hTick() {
+    var sub = $("hSub"); if (!sub) return;
+    var left = 60 - (Math.floor(Date.now() / 1000) % 60);
+    sub.textContent = (siteChosen ? "" : "Keine Baustelle gewählt – Einstempeln geht erst nach der Wahl. ") + "Neuer Code in " + left + " Sek.";
+    hDraw(false);
+  }
+
   /* ---------- Neuer Chip ---------- */
   function newSave() {
     var n = $("newName").value.trim(); if (n.length < 2) { $("newMsg").className = "status bad"; $("newMsg").textContent = "Bitte einen Namen eingeben."; return; }
@@ -463,7 +498,8 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     $("dOk").addEventListener("click", toScan); $("failOk").addEventListener("click", function () { if (confirm("Meldung ausblenden? Das Büro trägt die Zeiten dann von Hand nach.")) { failed = []; lsSet("st:failed", failed); failUi(); } }); $("syncBtn").addEventListener("click", async function () { var ok = await sync(); await flush(); $("scanMsg").className = "status " + (ok ? "ok" : "bad"); $("scanMsg").textContent = ok ? "Synchronisiert." : "Keine Verbindung."; });
     $("outBtn").addEventListener("click", async function () { if (queue.length && !confirm("Es warten noch " + queue.length + " Stempel. Trotzdem abmelden?")) return; try { await sb.auth.signOut(); } catch (e) { } show("vLogin"); });
     window.addEventListener("online", function () { flush(); sync(); });
-    document.addEventListener("visibilitychange", function () { if (!document.hidden) { wakeOn(); loadSite(); flush(); } });
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) { wakeOn(); loadSite(); flush(); hDraw(true); } });
+    setInterval(hTick, 1000);
     setInterval(function () { if (queue.length) flush(); }, 30000);
     start();
     if ("serviceWorker" in navigator) { try { navigator.serviceWorker.register("sw.js").catch(function () { }); } catch (e) { } }
