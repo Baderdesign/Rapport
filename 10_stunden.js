@@ -485,6 +485,21 @@
           if (!fl.error && Array.isArray(fl.data)) for (var u = 0; u < fl.data.length; u++) { var x = fl.data[u];
             try { var gf = await fotoHole(x.id); var fd = Array.isArray(gf.data) ? gf.data[0] : gf.data; if (gf.error || !fd) throw 0; var pr = String(x.ref || "").split("|"); z.file("Fotos/" + sn + "/" + kd + "/" + abName((pr[2] || "") + "_" + x.id) + ".jpg", abB64(fd.data), { base64: true }); fileN++; } catch (e) { bad("Foto " + x.id + " (" + nr + ") nicht gelesen", 1); } } } catch (e) { bad("Fotoliste " + nr + " nicht gelesen", 1); } }
     }
+    var eIds = null; /* Rapport-Eingang des Jahres (gesendete Wochenrapporte als PDF); null = SQL «Jahresabschluss_SQL_2» fehlt, dann wird er auch nicht aufgeräumt */
+    try {
+      say("Rapport-Eingang wird gelesen …");
+      var er = await sb.rpc("eingang_alt", { p_start: (yy + 1) + "-01-01" });
+      if (er.error) { if (lerr(er.error)) bad("Rapport-Eingang nicht gelesen: " + sharedMsg(er.error), 1); }
+      else {
+        var el0 = er.data || [], okIds = []; J.rapport_eingang = el0;
+        for (var ei = 0; ei < el0.length; ei++) {
+          var ex = el0[ei]; say("Rapport-Eingang " + (ei + 1) + " von " + el0.length + " …");
+          try { var dd = await spDownload(ex.path); if (dd.error) throw 0; z.file("Rapport-Eingang/" + abName(ex.name || ex.email) + "/" + String(ex.week) + "_v" + ex.version + "_" + abName(ex.status) + ".pdf", dd.blob); fileN++; okIds.push(ex.id); }
+          catch (e) { bad("Rapport-PDF " + (ex.name || ex.email) + " " + ex.week + " nicht gelesen", 1); }
+        }
+        if (okIds.length === el0.length) eIds = okIds;
+      }
+    } catch (e) { bad("Rapport-Eingang nicht gelesen", 1); }
     say("Excel wird erstellt …");
     try { await expLoad(AB_JSZIP, function () { return window.JSZip; }); var X = await expCollect(D.rows, von, bis, "*", true, true); var xb = await expXlsx(X); z.file("Auswertung_" + yy + ".xlsx", xb); } catch (e) { bad("Excel nicht erstellt: " + ((e && e.message) || e), 1); }
     say("Stundenübersicht (PDF) wird erstellt …");
@@ -495,12 +510,13 @@
       "Auswertung_" + yy + ".xlsx  Stunden pro Tag, Baustelle und Mitarbeiter, Spesen, Regie (zum Nachschauen in Excel)\r\n" +
       "Stundenuebersicht_" + yy + ".pdf  Jahresübersicht pro Mitarbeiter mit Überstunden und Ferien\r\n" +
       "Sicherung_" + yy + ".json  alle Rohdaten (Wochen, Baustellen, Rapporte, Regie, Konten); mit jedem Texteditor lesbar\r\n" +
-      "Dateien, Offerten, Fotos  abgelegte Dateien, Offerten ohne Preise und Fotos pro Baustelle\r\n\r\n" +
+      "Dateien, Offerten, Fotos  abgelegte Dateien, Offerten ohne Preise und Fotos pro Baustelle\r\n" +
+      "Rapport-Eingang  die ans Büro gesendeten Wochenrapporte als PDF (alle Versionen), pro Mitarbeiter\r\n\r\n" +
       "Übertrag ins Jahr " + (yy + 1) + ":\r\n" + carry.map(function (c) { return " " + (c.name || c.em) + ": Überstunden " + hmS(c.ue) + " Std.Min, Ferien " + c.tage + " Tage"; }).join("\r\n") +
       (fehler.length ? "\r\n\r\nHinweise:\r\n- " + fehler.join("\r\n- ") : "") + "\r\n");
     say("ZIP-Datei wird gepackt …");
     var blob = await z.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 3 } }, function (m) { say("ZIP-Datei wird gepackt … " + Math.round(m.percent) + " %"); });
-    return { blob: blob, fehler: fehler, crit: crit, files: fileN };
+    return { blob: blob, fehler: fehler, crit: crit, files: fileN, eIds: eIds };
   }
   function abFallback(blob, fn, file) { /* ZIP zum Speichern anbieten (über dem Abschluss-Fenster) */
     showFallback(blob, { output: function () { return ""; } }, fn, file, "Archiv");
@@ -515,7 +531,7 @@
     var yi = el("input", { type: "number", inputmode: "numeric", min: "2020", max: "2100", value: String(yy0), "aria-label": "Jahr, das abgeschlossen wird" });
     var b1 = el("button", { type: "button", "class": "btn primary", text: "1. Archiv erstellen und sichern" }), b2 = el("button", { type: "button", "class": "btn", text: "2. Übertrag prüfen" });
     var cf = el("input", { type: "text", autocomplete: "off", autocapitalize: "characters", placeholder: "ABSCHLIESSEN", "aria-label": "Zur Bestätigung ABSCHLIESSEN schreiben" }), b3 = el("button", { type: "button", "class": "btn primary", text: "3. Jahr abschliessen" }), cl = el("button", { type: "button", "class": "btn", text: "Schliessen" });
-    var msg = el("div", { "class": "status", role: "status" }), tab = el("div", {}), D = null, arch = false, archY = 0, archSig = "";
+    var msg = el("div", { "class": "status", role: "status" }), tab = el("div", {}), D = null, arch = false, archY = 0, archSig = "", archE = null;
     b3.disabled = true;
     function abSig(d) { var t = JSON.stringify((d && d.rows) || []), h = 0, i; for (i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return t.length + ":" + h; }
     function say(t, c) { msg.textContent = t; msg.className = "status" + (c ? " " + c : ""); }
@@ -542,7 +558,7 @@
         if (isMobile() && file && navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) { try { await navigator.share({ files: [file], title: fn }); } catch (e) { if (e && e.name === "AbortError") shared = false; else abFallback(R.blob, fn, file); } }
         else abFallback(R.blob, fn, file);
         if (archOk && shared) {
-          arch = true; archY = D.y; archSig = abSig(D);
+          arch = true; archY = D.y; archSig = abSig(D); archE = R.eIds;
           say("Archiv fertig (" + Math.round(R.blob.size / 1024 / 1024 * 10) / 10 + " MB, " + R.files + " Dateien)" + (R.fehler.length ? ". Hinweis: " + R.fehler.length + " Datei(en) konnten nicht gelesen werden, siehe LIESMICH.txt im Archiv." : ".") + " Bitte jetzt am PC ablegen und kontrollieren.", "ok");
         } else if (archOk) { say("Das Teilen wurde abgebrochen, das Archiv ist nicht gesichert. Bitte nochmals «1. Archiv erstellen» tippen und die Datei speichern.", "bad"); }
         showCarry();
@@ -556,6 +572,11 @@
       try {
         await load(); if (D.y !== archY || abSig(D) !== archSig) { arch = false; throw new Error("Seit dem Archiv haben sich Daten geändert. Bitte das Archiv nochmals erstellen. Es wurde nichts gelöscht."); }
         var C = abCarry(D), ny = D.y + 1;
+        if (archE && archE.length) { /* Rapport-Eingang: seit dem Archiv darf nichts Neues dazugekommen sein, sonst ginge es verloren */
+          var er2 = await sb.rpc("eingang_alt", { p_start: ny + "-01-01" });
+          if (er2.error) throw new Error("Rapport-Eingang nicht lesbar: " + sharedMsg(er2.error) + " Es wurde noch nichts gelöscht.");
+          if ((er2.data || []).some(function (x) { return archE.indexOf(x.id) < 0; })) { arch = false; throw new Error("Seit dem Archiv sind neue Rapporte im Rapport-Eingang angekommen. Bitte das Archiv nochmals erstellen. Es wurde nichts gelöscht."); }
+        }
         for (var i = 0; i < C.length; i++) {
           say("Überträge werden gespeichert (" + (i + 1) + " von " + C.length + ") …");
           var kr = await sb.rpc("konten_set", { p_email: C[i].em, p_jahr: ny, p_ue: hmS(C[i].ue), p_fa: C[i].fa, p_fv: C[i].tage, p_us: "" });
@@ -564,15 +585,24 @@
         say("Jahr wird abgeschlossen …");
         var ar = await sb.rpc("jahresabschluss", { p_start: ny + "-01-01", p_confirm: "ABSCHLIESSEN" });
         if (ar.error) throw new Error(/schema cache|could not find|does not exist/i.test(String(ar.error.message || "")) ? "In Supabase fehlt noch das SQL «Jahresabschluss». Die Überträge sind gespeichert, gelöscht wurde nichts." : sharedMsg(ar.error));
+        var eTxt = "";
+        if (archE && archE.length) { /* gesendete Rapporte des alten Jahres samt PDF entfernen (sie liegen im Archiv) */
+          try {
+            var ea = await sb.rpc("eingang_abschluss", { p_start: ny + "-01-01", p_ids: archE });
+            if (ea.error) throw ea.error;
+            var eps = ea.data || []; for (var pi = 0; pi < eps.length; pi++) await spRemove(eps[pi]);
+            eTxt = " Der Rapport-Eingang des alten Jahres (" + eps.length + " Rapporte) ist entfernt.";
+          } catch (e) { eTxt = " Der Rapport-Eingang konnte nicht aufgeräumt werden (" + sharedMsg(e) + "). Er liegt im Archiv."; }
+        } else if (archE === null) eTxt = " Der Rapport-Eingang blieb stehen, weil das SQL «Jahresabschluss_SQL_2» in Supabase noch fehlt.";
         try { await spSweep(); } catch (e) { }
         try { await pullAll(); } catch (e) { }
-        arch = false; tab.textContent = ""; cf.value = "";
-        say("Jahr " + D.y + " ist abgeschlossen. Die Überträge für " + ny + " sind gespeichert. Baustellen, Rapporte und Stunden sind entfernt; auf den Geräten verschwinden die alten Wochen beim nächsten Start der App.", "ok");
+        arch = false; archE = null; tab.textContent = ""; cf.value = "";
+        say("Jahr " + D.y + " ist abgeschlossen. Die Überträge für " + ny + " sind gespeichert. Baustellen, Rapporte und Stunden sind entfernt; auf den Geräten verschwinden die alten Wochen beim nächsten Start der App." + eTxt, "ok");
         toast("Jahr abgeschlossen ✓");
       } catch (e) { say((e && e.message) || String(e), "bad"); } finally { b1.disabled = false; b2.disabled = false; upd(); }
     });
     var sheet = el("div", { "class": "sheet", style: "max-height:90vh;overflow:auto" }, [el("h2", { text: "Jahresabschluss" }),
-      el("p", { text: "So beginnt das neue Jahr leer. Zuerst das Archiv des alten Jahres auf dem Gerät sichern, dann den Übertrag prüfen, zuletzt abschliessen. Es bleiben nur Mitarbeiter, Überstunden und Ferien (als Übertrag) sowie die Einstellungen. Alles andere (Baustellen, Stunden, Rapporte, Regie, Offerten, Dateien, Fotos) wird entfernt." }),
+      el("p", { text: "So beginnt das neue Jahr leer. Zuerst das Archiv des alten Jahres auf dem Gerät sichern, dann den Übertrag prüfen, zuletzt abschliessen. Es bleiben nur Mitarbeiter, Überstunden und Ferien (als Übertrag) sowie die Einstellungen. Alles andere (Baustellen, Stunden, Rapporte, Regie, Offerten, Dateien, Fotos, gesendete Rapporte im Rapport-Eingang) wird entfernt. Die Stempeldaten und das Pensum bleiben." }),
       el("label", {}, [el("span", { "class": "lbl", text: "Jahr, das abgeschlossen wird" }), yi]),
       el("div", { "class": "actions", style: "flex-direction:column;align-items:stretch;margin-top:8px" }, [b1, b2]), tab,
       el("label", { style: "margin-top:12px" }, [el("span", { "class": "lbl", text: "Zur Bestätigung ABSCHLIESSEN schreiben (nicht rückgängig zu machen)" }), cf]),
@@ -592,7 +622,7 @@
       ["Datenschutz: welche Daten", "Konto (E-Mail, Name, Rolle, Passwort nur verschlüsselt), Arbeitszeiten, Absenzen, Baustellen, Wochen- und Regie-Rapporte, Fotos und Belege, Unterschriften, Kalkulationen, Offerten ohne Preise und Stundenvorgaben pro Baustelle sowie technische Angaben beim Aufruf (z. B. IP-Adresse). Keine Werbung, kein Tracking, keine Standortdaten."],
       ["Offerten und Stundenvorgaben", "Offerten werden als Foto oder PDF abgelegt. Die Preise werden zuvor auf dem eigenen Gerät abgedeckt; das ist nicht rückgängig zu machen, die Preise gelangen nie auf den Server. Die Offerte darf nur von Admin und Büro abgelegt oder gelöscht werden, alle Mitarbeitenden der Firma dürfen sie ansehen. Die Stundenvorgabe (Summe, Anteil, Stundensatz, Stunden) ist nur für Admin und Büro sichtbar. Es erfolgt keine Auswertung durch künstliche Intelligenz und keine Weitergabe an Dritte."],
       ["Temporäre Personen", "Temporäre Personen melden sich mit Code und PIN an, eine E-Mail-Adresse ist nicht nötig. Gespeichert werden Name, Code und die PIN nur verschlüsselt. Admin und Büro können den Zugang jederzeit sperren; bereits erfasste Rapporte bleiben bestehen."],
-      ["Jahreswechsel", "Zum Jahresende sichert der Administrator die Daten des alten Jahres (Stunden, Baustellen, Rapporte, Regie, Offerten, Dateien, Fotos) als Archiv auf seinem Gerät. Danach werden sie aus der App entfernt. Nur Überstunden- und Ferienkonten werden ins neue Jahr übertragen. Das Archiv liegt allein beim Administrator beziehungsweise Arbeitgeber; für Auskunft oder Herausgabe genügt eine Mail an davidbader@gmx.ch."],
+      ["Jahreswechsel", "Zum Jahresende sichert der Administrator die Daten des alten Jahres (Stunden, Baustellen, Rapporte, Regie, Offerten, Dateien, Fotos, gesendete Rapporte im Rapport-Eingang) als Archiv auf seinem Gerät. Danach werden sie aus der App entfernt. Nur Überstunden- und Ferienkonten werden ins neue Jahr übertragen. Das Archiv liegt allein beim Administrator beziehungsweise Arbeitgeber; für Auskunft oder Herausgabe genügt eine Mail an davidbader@gmx.ch."],
       ["Kamera", "Die Kamera wird nur geöffnet, wenn Sie selbst auf «Foto» tippen, nie im Hintergrund. Zum Lesen von PDF-Dateien lädt die App eine Hilfsbibliothek von cdnjs; dabei wird technisch bedingt Ihre IP-Adresse übertragen, jedoch keine Inhalte."],
       ["Wer die Daten sieht", "Sie sehen Ihre eigenen Daten. Büro, Admin und Inhaber sehen je nach Rolle die Daten der Mitarbeitenden ihrer Firma. Der Anbieter hat als Entwickler und Betreiber technisch Zugriff auf alle Daten. Er nutzt ihn nur für Betrieb, Support und Fehlerbehebung und gibt die Daten nicht weiter. Rapporte und PDFs geben Sie selbst weiter."],
       ["Dienstleister", "Supabase (Datenbank und Anmeldung, Standort Zürich), GitHub Pages (Bereitstellung der App), cdnjs und jsDelivr (Hilfsbibliotheken). Dabei können Daten ins Ausland gelangen. Die Datenbank wird nachts automatisch gesichert. Die Sicherungen liegen in einem privaten Speicher bei GitHub und werden nach 30 Tagen gelöscht, eine gelöschte Person kann deshalb noch bis zu 30 Tage darin enthalten sein. Auf Ihrem Gerät speichert die App Einträge und einen Zwischenspeicher, damit sie auch ohne Empfang startet."],
