@@ -23,6 +23,7 @@ h2{margin:0 0 6px;font-size:28px}
 .btn.prim{background:#1f1a52;color:#f5d98a;border-color:#1f1a52}
 .btn.big{padding:30px 18px;font-size:28px}
 .btn.g{background:#e7f5ea;border-color:#7cc08d;color:#14632b}
+.btn.b{background:#e9e7fb;border-color:#9a93e0;color:#2a1f6b}
 .btn.y{background:#fff3cf;color:#7a5600}
 .btn.r{background:#fde8e8;border-color:#e08a8a;color:#9b1c1c}
 .btn.dim{opacity:.55}
@@ -144,7 +145,7 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
   }
   function toScan() { curUid = null; show("vScan"); hDraw(true); }
   function pendUi() { var p = $("pend"); p.hidden = !queue.length; p.textContent = queue.length + " warten"; failUi(); }
-  var LBL2 = { ein: "Einstempeln", pause_von: "Pause beginnt", pause_bis: "Pause beendet", aus: "Feierabend" };
+  var LBL2 = { ein: "Einstempeln", pause_von: "Pause beginnt", pause_bis: "Pause beendet", aus: "Feierabend", wechsel: "Baustellenwechsel" };
   function failUi() { /* abgelehnte Stempel bleiben sichtbar, bis das Büro informiert ist */
     var b = $("failBox"); if (!b) return; b.hidden = !failed.length; if (!failed.length) return;
     $("failT").textContent = failed.length + (failed.length === 1 ? " Stempel nicht gesendet" : " Stempel nicht gesendet");
@@ -171,13 +172,17 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
   function apply(uid, aktion, ts, nr, obj, nacht) {
     var today = dkey(new Date(ts)), s = states[uid];
     if (aktion === "ein") {
-      if (!s || s.tag !== today || !s.ein) states[uid] = { tag: today, nr: nr || "", obj: obj || "", ein: ts, pausen: [], aus: null, nacht: !!nacht };
+      if (!s || s.tag !== today || !s.ein) states[uid] = { tag: today, nr: nr || "", obj: obj || "", ein: ts, pausen: [], segs: [], aus: null, nacht: !!nacht };
     } else if (s) {
       if (!s.pausen) s.pausen = s.p_von ? [{ von: s.p_von, bis: s.p_bis || null }] : [];
       var last = s.pausen.length ? s.pausen[s.pausen.length - 1] : null;
       if (aktion === "pause_von" && !s.aus && (!last || last.bis) && !s.pausen.some(function (p) { return p.von === ts; })) s.pausen.push({ von: ts, bis: null });
       else if (aktion === "pause_bis" && last && !last.bis) last.bis = ts;
       else if (aktion === "aus" && !s.aus) s.aus = ts;
+      else if (aktion === "wechsel" && !s.aus && s.ein && nr && !(last && !last.bis)) {
+        var sg = Array.isArray(s.segs) ? s.segs : (s.segs = []), ln = sg.length ? sg[sg.length - 1].nr : s.nr;
+        if (String(ln) !== String(nr)) sg.push({ von: ts, nr: nr, obj: obj || "" });
+      }
     }
     lsSet(KS, states);
   }
@@ -201,8 +206,8 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
       var nc = {}; (d.chips || []).forEach(function (c) { nc[c.uid] = { name: c.name, gesperrt: !!c.gesperrt }; });
       Object.keys(chips).forEach(function (u) { if (pend[u] && !nc[u]) nc[u] = chips[u]; });
       chips = nc; lsSet(KC, chips);
-      function score(x) { var p = (x && x.pausen) || []; return x ? (x.ein ? 1 : 0) + p.length * 2 + p.filter(function (q) { return q.bis; }).length + (x.aus ? 1 : 0) : -1; }
-      (d.tage || []).forEach(function (t) { if (!pend[t.uid]) { var old = states[t.uid], neu = { tag: t.tag, ein: t.ein, pausen: Array.isArray(t.pausen) ? t.pausen : [], aus: t.aus, nacht: !!t.nacht }; if (!old || old.tag < t.tag || (old.tag === t.tag && score(neu) >= score(old))) states[t.uid] = { tag: t.tag, nr: t.nr || "", obj: t.obj || "", ein: t.ein, pausen: Array.isArray(t.pausen) ? t.pausen : [], aus: t.aus, nacht: !!t.nacht }; } });
+      function score(x) { var p = (x && x.pausen) || []; return x ? (x.ein ? 1 : 0) + p.length * 2 + p.filter(function (q) { return q.bis; }).length + (x.aus ? 1 : 0) + ((x.segs && x.segs.length) || 0) : -1; }
+      (d.tage || []).forEach(function (t) { if (!pend[t.uid]) { var old = states[t.uid], neu = { tag: t.tag, ein: t.ein, pausen: Array.isArray(t.pausen) ? t.pausen : [], aus: t.aus, nacht: !!t.nacht, segs: Array.isArray(t.segs) ? t.segs : [] }; if (!old || old.tag < t.tag || (old.tag === t.tag && score(neu) >= score(old))) states[t.uid] = { tag: t.tag, nr: t.nr || "", obj: t.obj || "", ein: t.ein, pausen: Array.isArray(t.pausen) ? t.pausen : [], aus: t.aus, nacht: !!t.nacht, segs: Array.isArray(t.segs) ? t.segs : [] }; } });
       lsSet(KS, states);
       if (Array.isArray(d.sites) && d.sites.length) { sites = d.sites; lsSet(KSI, sites); }
       if (typeof d.pause === "number") { pauseDef = d.pause; lsSet(KP, pauseDef); }
@@ -243,21 +248,40 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     if (c.gesperrt) { done("Chip gesperrt", c.name + ": bitte beim Büro melden.", true); return; }
     personView();
   }
+  function segsOf(st) { /* Abschnitte des Tages: erste Baustelle ab Einstempeln, dann jeder Wechsel */
+    if (!st || !st.ein) return [];
+    var out = [{ nr: st.nr, obj: st.obj, von: st.ein }], x = Array.isArray(st.segs) ? st.segs : [];
+    x.forEach(function (g) { out.push({ nr: g.nr, obj: g.obj, von: g.von }); });
+    for (var i = 0; i < out.length; i++) out[i].bis = i < out.length - 1 ? out[i + 1].von : (st.aus || null);
+    return out;
+  }
+  var siteMode = null;
+  function wechselTo(w) {
+    var uid = curUid, c = chips[uid]; if (!c) { toScan(); return; }
+    var st = stateOf(uid), ps = st && st.pausen ? st.pausen : [];
+    if (!st || !st.ein || st.aus) { toScan(); return; }
+    if (ps.length && !ps[ps.length - 1].bis) { personView(); return; }
+    var sg = segsOf(st), ln = sg.length ? sg[sg.length - 1].nr : "";
+    if (String(ln) === String(w.nr)) { done(c.name, "Schon auf dieser Baustelle", false); return; }
+    var ts = nowISO(); apply(uid, "wechsel", ts, w.nr, w.obj, false); enqueue(uid, "wechsel", ts, w.nr, w.obj, "", false);
+    done(c.name, "Auf " + (w.obj || w.nr) + " um " + hhmm(ts), false);
+  }
   function personView() {
     var c = chips[curUid], s = stateOf(curUid), st = s && !s.stale ? s : null;
     $("pName").textContent = c.name;
-    var site = st && st.obj ? st.obj : (siteChosen ? siteChosen.obj : "");
+    var sg = segsOf(st), site = st && sg.length ? (sg[sg.length - 1].obj || sg[sg.length - 1].nr) : (st && st.obj ? st.obj : (siteChosen ? siteChosen.obj : ""));
     $("pSub").textContent = (site ? "Baustelle: " + site : "Keine Baustelle gewählt") + (st && st.nacht ? " · Nachtschicht" : "");
     var t = $("pTimes"); t.textContent = "";
     function row(a, b) { var d = document.createElement("div"); d.className = "row"; var x = document.createElement("span"); x.textContent = a; var y = document.createElement("b"); y.textContent = b; d.appendChild(x); d.appendChild(y); t.appendChild(d); }
     var ps = st && st.pausen ? st.pausen : [], open = ps.length && !ps[ps.length - 1].bis;
-    if (st) { row("Eingestempelt", hhmm(st.ein)); ps.forEach(function (p, i) { row(ps.length > 1 ? "Pause " + (i + 1) : "Pause", hhmm(p.von) + " – " + (p.bis ? hhmm(p.bis) : "läuft")); }); if (st.aus) row("Feierabend", hhmm(st.aus)); }
+    if (st) { row("Eingestempelt", hhmm(st.ein)); if (sg.length > 1) sg.forEach(function (x) { row(x.obj || x.nr, hhmm(x.von) + " – " + (x.bis ? hhmm(x.bis) : "jetzt")); }); ps.forEach(function (p, i) { row(ps.length > 1 ? "Pause " + (i + 1) : "Pause", hhmm(p.von) + " – " + (p.bis ? hhmm(p.bis) : "läuft")); }); if (st.aus) row("Feierabend", hhmm(st.aus)); }
     var b = $("pBtns"); b.textContent = ""; $("pNote").textContent = "";
-    function btn(txt, cls, act) { var x = document.createElement("button"); x.type = "button"; x.className = "btn big " + cls; x.textContent = txt; x.addEventListener("click", function () { if (act === "ask") askAus(); else act2(act); }); b.appendChild(x); }
+    function btn(txt, cls, act) { var x = document.createElement("button"); x.type = "button"; x.className = "btn big " + cls; x.textContent = txt; x.addEventListener("click", function () { if (act === "ask") askAus(); else if (act === "wechsel") { if (open) { $("pNote").textContent = "Bitte zuerst die Pause beenden."; } else { openSites(null, "wechsel"); } } else act2(act); }); b.appendChild(x); }
     if (s && s.stale) $("pNote").textContent = "Gestern fehlt der Feierabend. Das Büro korrigiert das.";
     if (!st || !st.ein) { btn("Einstempeln", "g", "ein"); var lb = document.createElement("label"); lb.className = "tg"; var cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = nachtOn; cb.addEventListener("change", function () { nachtOn = cb.checked; }); var pl = document.createElement("span"); pl.className = "pill"; var tx = document.createElement("span"); tx.textContent = "Nachtschicht (über Mitternacht)"; lb.appendChild(cb); lb.appendChild(pl); lb.appendChild(tx); b.appendChild(lb); }
     else if (st.aus) { $("pNote").textContent = "Heute ist schon Feierabend gestempelt."; }
     else {
+      btn("Baustelle wechseln", open ? "b dim" : "b", "wechsel");
       btn("Pause beginnen", open ? "y dim" : "y", "pause_von");
       btn("Pause beenden", open ? "y" : "y dim", "pause_bis");
       btn("Feierabend", "r", "ask");
@@ -276,7 +300,7 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     var nn = document.createElement("button"); nn.type = "button"; nn.className = "btn big"; nn.textContent = "Nein, zurück"; nn.addEventListener("click", function () { personView(); });
     b.appendChild(y); b.appendChild(nn); show("vPerson");
   }
-  var LBL = { ein: "Eingestempelt", pause_von: "Pause beginnt", pause_bis: "Pause beendet", aus: "Feierabend" };
+  var LBL = { ein: "Eingestempelt", pause_von: "Pause beginnt", pause_bis: "Pause beendet", aus: "Feierabend", wechsel: "Baustelle gewechselt" };
   /* PIN für die Einstellungen (Chipnummer von Hand, Abmelden): nur wenn das Büro einen PIN festgelegt hat */
   async function sha256hex(t) { var b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)); return Array.prototype.map.call(new Uint8Array(b), function (x) { return ("0" + x.toString(16)).slice(-2); }).join(""); }
   function pinGate() {
@@ -426,14 +450,14 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
 
   /* ---------- Baustelle ---------- */
   var afterSite = null;
-  function openSites(cb) { afterSite = cb || null; $("siteQ").value = ""; drawSites(); show("vSites"); setTimeout(function () { try { $("siteQ").focus(); } catch (e) { } }, 50); }
+  function openSites(cb, mode) { afterSite = cb || null; siteMode = mode || null; var hh = document.querySelector("#vSites h2"), hp = document.querySelector("#vSites p.sub"); if (hh) hh.textContent = mode ? "Neue Baustelle wählen" : "Baustelle von heute"; if (hp) hp.textContent = mode ? "Ab jetzt auf dieser Baustelle (nur für diese Person)." : "Wird für alle gewählt, die sich heute einstempeln."; $("siteQ").value = ""; drawSites(); show("vSites"); setTimeout(function () { try { $("siteQ").focus(); } catch (e) { } }, 50); }
   function drawSites() {
     var q = $("siteQ").value.trim().toLowerCase(), l = $("siteList"); l.textContent = "";
     var n = 0;
     sites.forEach(function (s) {
       var hay = (String(s.nr) + " " + (s.name || "") + " " + (s.name2 || "")).toLowerCase(); if (q && hay.indexOf(q) < 0) return; if (++n > 60) return;
       var d = document.createElement("div"); d.className = "item"; d.textContent = s.name || s.nr; var sm = document.createElement("small"); sm.textContent = "Nr. " + s.nr + (s.name2 ? " · " + s.name2 : ""); d.appendChild(sm);
-      d.addEventListener("click", function () { siteChosen = { nr: String(s.nr), obj: s.name || String(s.nr) }; lsSet(siteKey(), siteChosen); loadSite(); var cb = afterSite; afterSite = null; if (cb) cb(); else toScan(); });
+      d.addEventListener("click", function () { if (siteMode === "wechsel") { siteMode = null; afterSite = null; wechselTo({ nr: String(s.nr), obj: s.name || String(s.nr) }); return; } siteChosen = { nr: String(s.nr), obj: s.name || String(s.nr) }; lsSet(siteKey(), siteChosen); loadSite(); var cb = afterSite; afterSite = null; if (cb) cb(); else toScan(); });
       l.appendChild(d);
     });
     if (!n) { var e = document.createElement("div"); e.className = "status"; e.textContent = sites.length ? "Nichts gefunden." : "Keine Baustellen geladen. Bitte Internet einschalten und synchronisieren."; l.appendChild(e); }
@@ -491,7 +515,7 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     $("lgGo").addEventListener("click", function () { if (sb) login(); });
     $("nfcBtn").addEventListener("click", startNfc);
     $("siteBtn").addEventListener("click", function () { if (!$("vLogin").hidden) return; openSites(null); });
-    $("siteBack").addEventListener("click", function () { afterSite = null; toScan(); });
+    $("siteBack").addEventListener("click", function () { afterSite = null; siteMode = null; toScan(); });
     $("siteQ").addEventListener("input", drawSites);
     $("newGo").addEventListener("click", newSave); $("newName").addEventListener("keydown", function (e) { if (e.key === "Enter") newSave(); });
     $("newCancel").addEventListener("click", toScan); $("pBack").addEventListener("click", toScan);

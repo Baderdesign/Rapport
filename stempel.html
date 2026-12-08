@@ -25,6 +25,7 @@ h2{margin:0 0 6px;font-size:28px}
 .btn.y{background:#fff3cf;color:#7a5600}
 .btn.r{background:#fde8e8;border-color:#e08a8a;color:#9b1c1c}
 .btn.dim{opacity:.55}
+.btn.b{background:#e9e7fb;border-color:#9a93e0;color:#2a1f6b}
 .btn.small{padding:12px;font-size:16px;font-weight:600}
 .btn[disabled]{opacity:.4}
 input[type=text],input[type=email],input[type=password],input[type=search]{width:100%;border:2px solid #1f1a52;border-radius:12px;padding:14px;font:inherit;font-size:20px;background:#fff;color:#1d1a4d}
@@ -79,7 +80,7 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
-  var TK = "wr2:ptok", sb = null, tok = null, code = "", nr = "", info = null, nachtOn = false, busy = false;
+  var TK = "wr2:ptok", sitesL = null, sb = null, tok = null, code = "", nr = "", info = null, nachtOn = false, busy = false;
   function pad(n) { return (n < 10 ? "0" : "") + n; }
   function hhmm(iso) { if (!iso) return "–"; var d = new Date(iso); return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
   function msg(t, s) { $("mT").textContent = t; $("mS").textContent = s || ""; $("vMsg").hidden = false; $("vMain").hidden = true; }
@@ -89,17 +90,18 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     if (o.c && /^[0-9]{6,9}\.[0-9a-f]{16}$/.test(o.c)) code = o.c;
     if (o.n && /^[A-Za-z0-9._-]{1,30}$/.test(o.n)) nr = o.n;
   }
-  async function call(aktion) {
-    var r = await Promise.race([sb.rpc("st_handy", { p_token: tok, p_code: code, p_aktion: aktion, p_nr: nr, p_nacht: aktion === "ein" && nachtOn }), new Promise(function (_, rej) { setTimeout(function () { rej(new Error("timeout")); }, 15000); })]);
+  async function call(aktion, nrX) {
+    var r = await Promise.race([sb.rpc("st_handy", { p_token: tok, p_code: code, p_aktion: aktion, p_nr: nrX != null ? nrX : nr, p_nacht: aktion === "ein" && nachtOn }), new Promise(function (_, rej) { setTimeout(function () { rej(new Error("timeout")); }, 15000); })]);
     if (r.error) throw new Error(r.error.message || "Fehler");
     return r.data;
   }
   function draw(d, flash) {
     if (!d || d.status === "unbekannt") { msg("Link nicht erkannt", "Bitte den persönlichen Link nochmals öffnen (Badge scannen oder QR-Code nach dem Stempeln an der Station)."); try { localStorage.removeItem(TK); } catch (e) { } return; }
     if (d.status === "gesperrt") { msg("Gesperrt", "Bitte beim Büro melden."); return; }
+    if (Array.isArray(d.sites)) sitesL = d.sites; else if (sitesL && info) d.sites = sitesL;
     info = d; $("vMsg").hidden = true; $("vMain").hidden = false;
     $("pName").textContent = d.name;
-    var site = d.ein && d.obj ? d.obj : (d.baustelle || "");
+    var sg = segsOf(d), site = d.ein && sg.length ? (sg[sg.length - 1].obj || sg[sg.length - 1].nr) : (d.ein && d.obj ? d.obj : (d.baustelle || ""));
     $("pSub").textContent = site ? "Baustelle: " + site + (d.ein && d.nacht ? " · Nachtschicht" : "") : "Keine Baustelle gewählt";
     var t = $("pTimes"); t.textContent = "";
     function row(a, b) { var x = document.createElement("div"); x.className = "row"; var l = document.createElement("span"); l.textContent = a; var v = document.createElement("b"); v.textContent = b; x.appendChild(l); x.appendChild(v); t.appendChild(x); }
@@ -107,10 +109,11 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     var stale = !!(d.ein && !sameDay && (d.aus || !(d.nacht && Date.now() - Date.parse(d.ein) < 24 * 3600 * 1000)));
     if (stale) { d = Object.assign({}, d, { ein: null, aus: null, pausen: [] }); }
     var ps = d.pausen || [], open = ps.length && !ps[ps.length - 1].bis;
-    if (d.ein) { row("Eingestempelt", hhmm(d.ein)); ps.forEach(function (p, i) { row(ps.length > 1 ? "Pause " + (i + 1) : "Pause", hhmm(p.von) + " – " + (p.bis ? hhmm(p.bis) : "läuft")); }); if (d.aus) row("Feierabend", hhmm(d.aus)); }
+    if (d.ein) { row("Eingestempelt", hhmm(d.ein)); if (sg.length > 1) sg.forEach(function (x) { row((x.obj || x.nr), hhmm(x.von) + " – " + (x.bis ? hhmm(x.bis) : "jetzt")); }); ps.forEach(function (p, i) { row(ps.length > 1 ? "Pause " + (i + 1) : "Pause", hhmm(p.von) + " – " + (p.bis ? hhmm(p.bis) : "läuft")); }); if (d.aus) row("Feierabend", hhmm(d.aus)); }
     var b = $("pBtns"); b.textContent = ""; var note = $("pNote"); note.className = "status"; note.textContent = "";
-    function btn(txt, cls, act) { var x = document.createElement("button"); x.type = "button"; x.className = "btn big " + cls; x.textContent = txt; x.addEventListener("click", function () { if (act === "ask") askAus(); else go(act); }); b.appendChild(x); }
+    function btn(txt, cls, act) { var x = document.createElement("button"); x.type = "button"; x.className = "btn big " + cls; x.textContent = txt; x.addEventListener("click", function () { if (act === "ask") askAus(); else if (act === "wechsel") pickSite(); else go(act); }); b.appendChild(x); }
     if (!d.codeok) {
+      if (d.ein && !d.aus) { btn("Baustelle wechseln", "b", "wechsel"); }
       note.className = "status bad"; note.textContent = code ? "Der Code ist abgelaufen. Bitte den QR-Code an der Station nochmals scannen." : "Zum Stempeln bitte den QR-Code an der Station scannen.";
       return;
     }
@@ -121,12 +124,40 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
       if (!nr) { note.className = "status bad"; note.textContent = "An der Station ist keine Baustelle gewählt."; }
     } else if (d.aus) { note.textContent = "Heute ist schon Feierabend gestempelt."; }
     else {
+      btn("Baustelle wechseln", "b", "wechsel");
       btn("Pause beginnen", open ? "y dim" : "y", "pause_von");
       btn("Pause beenden", open ? "y" : "y dim", "pause_bis");
       btn("Feierabend", "r", "ask");
       if (!ps.length) note.textContent = "Ohne Pause-Stempel werden " + (d.pause_def || 60) + " Min. abgezogen.";
     }
     if (flash) { note.className = "status ok"; note.textContent = flash; }
+  }
+  function segsOf(d) { /* Abschnitte des Tages: erste Baustelle ab Einstempeln, dann jeder Wechsel */
+    if (!d || !d.ein) return [];
+    var out = [{ nr: d.nr, obj: d.obj, von: d.ein }], x = Array.isArray(d.segs) ? d.segs : [];
+    x.forEach(function (s) { out.push({ nr: s.nr, obj: s.obj, von: s.von }); });
+    for (var i = 0; i < out.length; i++) out[i].bis = i < out.length - 1 ? out[i + 1].von : (d.aus || null);
+    return out;
+  }
+  function pickSite() { /* Liste der Baustellen: tippen = ab jetzt auf dieser Baustelle */
+    var b = $("pBtns"), note = $("pNote"); b.textContent = ""; note.className = "status"; note.textContent = ""; $("pTimes").textContent = "";
+    var cur = segsOf(info), now = cur.length ? cur[cur.length - 1].nr : "";
+    var h = document.createElement("div"); h.className = "ask"; var t1 = document.createElement("div"); t1.className = "askt"; t1.style.color = "#1d1a4d"; t1.textContent = "Neue Baustelle wählen"; h.appendChild(t1); b.appendChild(h);
+    var inp = document.createElement("input"); inp.type = "search"; inp.placeholder = "Nummer oder Name suchen"; inp.autocomplete = "off"; b.appendChild(inp);
+    var list = document.createElement("div"); list.className = "list"; b.appendChild(list);
+    function fold(v) { v = String(v == null ? "" : v).toLowerCase(); try { v = v.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); } catch (e) { } return v; }
+    function fill() {
+      list.textContent = ""; var q = fold(inp.value).split(/\s+/).filter(Boolean), n = 0;
+      (sitesL || []).forEach(function (s) {
+        if (String(s.nr) === String(now)) return;
+        var hay = fold(s.nr + " " + s.name); if (!q.every(function (w) { return hay.indexOf(w) >= 0; })) return; if (++n > 40) return;
+        var it = document.createElement("div"); it.className = "item"; it.textContent = (s.name || s.nr); var sm = document.createElement("small"); sm.textContent = "Nr. " + s.nr; it.appendChild(sm);
+        it.addEventListener("click", function () { go("wechsel", String(s.nr)); }); list.appendChild(it);
+      });
+      if (!n) { var e = document.createElement("div"); e.className = "status"; e.textContent = sitesL && sitesL.length ? "Nichts gefunden." : "Die Baustellen konnten nicht geladen werden. Bitte die Seite neu laden."; list.appendChild(e); }
+    }
+    inp.addEventListener("input", fill); fill();
+    var nn = document.createElement("button"); nn.type = "button"; nn.className = "btn big"; nn.textContent = "Abbrechen"; nn.addEventListener("click", function () { draw(info); }); b.appendChild(nn);
   }
   function dayCH(d) { try { return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Zurich", year: "numeric", month: "2-digit", day: "2-digit" }).format(d); } catch (e) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); } }
   function askAus() {
@@ -140,14 +171,16 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     var n = document.createElement("button"); n.type = "button"; n.className = "btn big"; n.textContent = "Nein, zurück"; n.addEventListener("click", function () { draw(info); });
     b.appendChild(y); b.appendChild(n);
   }
-  var LBL = { ein: "Eingestempelt", pause_von: "Pause beginnt", pause_bis: "Pause beendet", aus: "Feierabend" };
-  async function go(aktion) {
+  var LBL = { ein: "Eingestempelt", pause_von: "Pause beginnt", pause_bis: "Pause beendet", aus: "Feierabend", wechsel: "Baustelle gewechselt" };
+  async function go(aktion, nrX) {
     if (busy) return; busy = true;
     var btns = document.querySelectorAll("#pBtns button"); for (var i = 0; i < btns.length; i++) btns[i].disabled = true;
     try {
-      var d = await call(aktion);
+      var d = await call(aktion, nrX);
       if (d.status === "code") { info.codeok = false; draw(info); busy = false; return; }
       if (d.status === "zu_schnell") { draw(info); $("pNote").className = "status bad"; $("pNote").textContent = "Bitte einen Moment warten und dann nochmals drücken."; busy = false; return; }
+      if (d.status === "pause_offen") { draw(info); $("pNote").className = "status bad"; $("pNote").textContent = "Bitte zuerst die Pause beenden, dann die Baustelle wechseln."; busy = false; return; }
+      if (d.status === "keine_baustelle" && aktion === "wechsel") { draw(info); $("pNote").className = "status bad"; $("pNote").textContent = "Diese Baustelle ist nicht in der Liste."; busy = false; return; }
       if (d.status === "keine_baustelle") { draw(info); $("pNote").className = "status bad"; $("pNote").textContent = "An der Station ist keine Baustelle gewählt."; busy = false; return; }
       draw(d, LBL[aktion] + " um " + hhmm(d.now));
     } catch (e) { draw(info); $("pNote").className = "status bad"; $("pNote").textContent = "Keine Verbindung. Es wurde nichts gestempelt. Bitte nochmals versuchen."; }

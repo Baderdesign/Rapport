@@ -8,7 +8,7 @@
 <!--
   WOCHENRAPPORT / BADER DESIGN (eine Datei: index.html, dazu sw.js, station.html, stempel.html)
   Backend: Supabase (Postgres, Zürich). Die Einrichtung steht in den SQL-Dateien (im Supabase SQL Editor ausführen):
-    Stempeluhr_SQL_Komplett.sql, Stempeluhr_SQL_Handy.sql, Speicher_SQL_1 bis 6, Rapport_SQL_1_Eingang.
+    Stempeluhr_SQL_Komplett.sql, Stempeluhr_SQL_Handy.sql, Speicher_SQL_1 bis 6, Rapport_SQL_1_Eingang, Stempeluhr_SQL_Wechsel.
   Rollen (Tabelle members): mitarbeiter, buero, admin, inhaber, temporaer. Zugriff nur über RPC-Funktionen (SECURITY DEFINER) und Row Level Security.
   Der öffentliche Schlüssel (sb_publishable_…) unten im Skript darf im Code stehen; geheime Schlüssel gehören nie hierher.
 -->
@@ -1234,10 +1234,8 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
     var n = 0, warn = [];
     (r.data.rows || []).forEach(function (x) {
       var di = Math.round((fromKey(String(x.tag).slice(0, 10)) - fromKey(wk)) / 864e5); if (di < 0 || di > 6 || !x.ein) return;
-      var c = stCalc(x, r.data.pause_def), e = blank();
-      e.nr = x.nr || ""; e.obj = x.obj || ""; e.von = stFmtT(x.ein); e.bis = x.aus ? stFmtT(x.aus) : ""; e.pause = x.aus ? String(c.pause) : ""; e.ta = 1;
-      if (x.aus && zkey(x.aus) > zkey(x.ein)) e.nacht = "1";
-      state.days[di] = [e]; n++;
+      var c = stCalc(x, r.data.pause_def), er = stEntries(x, r.data.pause_def);
+      state.days[di] = er.slice(0, MAXROWS); n++;
       var tk = String(x.tag).slice(0, 10), td = fromKey(tk), tn = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"][td.getDay()] + " " + pad(td.getDate()) + "." + pad(td.getMonth() + 1) + ".";
       if (c.offen) warn.push(tn + ": Eine Pause wurde nicht beendet.");
       if (!x.aus && tk < zkey(new Date().toISOString())) warn.push(tn + ": Der Feierabend fehlt.");
@@ -1266,7 +1264,7 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
       if (sec.hidden) { (WE[state.week] || (WE[state.week] = {}))[di] = 1; sec.hidden = false; var wa = document.querySelector(".weadd"); if (wa) { wa.querySelectorAll("[data-we]").forEach(function (b2) { b2.hidden = weShow(+b2.dataset.we); }); wa.hidden = weShow(5) && weShow(6); } }
       var c = stCalc(x, x.pause_def), ps = stPausen(x).filter(function (p) { return p.von; });
       var box = document.createElement("div"); box.className = "stbox";
-      var t1 = (x.nr ? x.nr + " " : "") + (x.obj || ""), t2 = "Ein " + stFmtT(x.ein) + (ps.length ? " · Pause " + ps.map(function (p) { return stFmtT(p.von) + (p.bis ? "–" + stFmtT(p.bis) : " (offen)"); }).join(", ") : "") + (x.aus ? " · Feierabend " + stFmtT(x.aus) : " · Feierabend noch nicht gestempelt");
+      var sgs = stSegs(x), t1 = sgs.length > 1 ? sgs.map(function (g) { return (g.obj || g.nr) + " " + stFmtT(g.von) + "–" + (g.bis ? stFmtT(g.bis) : "…"); }).join(" · ") : (x.nr ? x.nr + " " : "") + (x.obj || ""), t2 = "Ein " + stFmtT(x.ein) + (ps.length ? " · Pause " + ps.map(function (p) { return stFmtT(p.von) + (p.bis ? "–" + stFmtT(p.bis) : " (offen)"); }).join(", ") : "") + (x.aus ? " · Feierabend " + stFmtT(x.aus) : " · Feierabend noch nicht gestempelt");
       var b1 = document.createElement("b"); b1.textContent = "Zeiterfassung"; box.appendChild(b1);
       [t1, t2, x.aus ? "= " + hm(c.work) + " Std.Min (Pause " + c.pause + " Min.)" : ""].forEach(function (t) { if (!t) return; var d = document.createElement("div"); d.textContent = t; box.appendChild(d); });
       var bt = document.createElement("button"); bt.type = "button"; bt.className = "add"; bt.textContent = "In den Tag übernehmen"; bt.addEventListener("click", function () { stTake(di); }); box.appendChild(bt);
@@ -1276,11 +1274,11 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
   function stTake(di) {
     var m = stMy[state.week], dk = key(addDays(fromKey(state.week), di)), x = m && m[dk]; if (!x || !x.ein) return;
     var rows = state.days[di], i = -1; rows.forEach(function (e, k) { if (i < 0 && !(e.nr || e.obj || e.von || e.bis)) i = k; });
-    if (i < 0) { if (!confirm("Dieser Tag hat schon Einträge. Den ersten Eintrag durch die Stempelzeiten ersetzen?")) return; i = 0; }
-    var c = stCalc(x, x.pause_def), site = x.nr ? siteByNr(String(x.nr).trim()) : null, e = blank();
-    e.nr = x.nr || ""; e.obj = site ? site.n : (x.obj || ""); e.von = stFmtT(x.ein); e.bis = x.aus ? stFmtT(x.aus) : ""; e.pause = x.aus ? String(c.pause) : ""; e.ta = 1;
-    if (x.aus && zkey(x.aus) > zkey(x.ein)) e.nacht = "1"; /* Feierabend nach Mitternacht */
-    rows[i] = e; travelDay(di); persist(); renderAll();
+    var er = stEntries(x, x.pause_def, function (nr) { var s = siteByNr(nr); return s ? s.n : null; });
+    if (i < 0) { if (!confirm(er.length > 1 ? "Dieser Tag hat schon Einträge. Den Tag durch die Stempelzeiten ersetzen?" : "Dieser Tag hat schon Einträge. Den ersten Eintrag durch die Stempelzeiten ersetzen?")) return; if (er.length > 1) { state.days[di] = er.slice(0, MAXROWS); renderAll(); travelDay(di); persist(); return; } i = 0; }
+    rows[i] = er[0];
+    for (var j = 1; j < er.length; j++) { var at = i + j; if (at < rows.length && !(rows[at].nr || rows[at].obj || rows[at].von || rows[at].bis)) rows[at] = er[j]; else if (rows.length < MAXROWS) rows.push(er[j]); }
+    renderAll(); travelDay(di); persist();
   }
 
   function recalc() {
@@ -1779,7 +1777,7 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
         if (inc.st) {
           if (!stOk) fehler.push("Stempeldaten nicht verfügbar");
           else { var sr = [["Person", "Datum", "Baustelle Nr.", "Baustelle", "Ein", "Aus", "Pausen", "Pause Min.", "Arbeitszeit Std.Min", "Hinweis"]];
-            tage.forEach(function (x) { var c = stCalc(x, defP); sr.push([x.name, dmy(fromKey(String(x.tag).slice(0, 10))), x.nr, x.obj, stHm(x.ein), stHm(x.aus), stPz(x), c.pause, c.work == null ? "" : hm(c.work), stKorr(x)]); });
+            tage.forEach(function (x) { var sgs = stSegRows(x, defP), c = stCalc(x, defP); sgs.forEach(function (g, gi) { sr.push([x.name, dmy(fromKey(String(x.tag).slice(0, 10))), g.nr, g.obj, stHm(g.von), g.bis ? stHm(g.bis) : "", gi === 0 ? stPz(x) : "", g.pause, g.work == null ? "" : hm(g.work), gi === 0 ? stKorr(x) : ""]); }); if (!sgs.length) sr.push([x.name, dmy(fromKey(String(x.tag).slice(0, 10))), x.nr, x.obj, "", stHm(x.aus), stPz(x), c.pause, "", stKorr(x)]); });
             z.file("Stempeldaten_" + R.fn + ".csv", csvText(sr)); }
         }
         if (inc.ko) { var kr = [["Person", "Datum", "Zeitpunkt", "Geändert von", "Art", "Vorher", "Nachher"]];
@@ -2371,13 +2369,42 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
   function stStd(min) { return min == null ? "–" : hm(min); } /* Stunden.Minuten wie im Wochenrapport */
   function stHv(iso) { if (!iso) return ""; var z = zp(iso); return z.h + "." + pad(z.m); }
   function stKorr(r) { var k = String(r.korr || "").split(",").filter(Boolean); return k.length ? k.join(", ") : ""; }
+  function stSegs(r) { /* Abschnitte eines Stempeltags: erste Baustelle ab Einstempeln, dann jeder Baustellenwechsel (r.segs) */
+    if (!r || !r.ein) return [];
+    var out = [{ nr: r.nr || "", obj: r.obj || "", von: r.ein }], x = Array.isArray(r.segs) ? r.segs : [];
+    x.forEach(function (g) { if (g && g.von) out.push({ nr: g.nr || "", obj: g.obj || "", von: g.von }); });
+    for (var i = 1; i < out.length; i++) { var j = i; while (j > 1 && Date.parse(out[j].von) < Date.parse(out[j - 1].von)) { var tmp = out[j]; out[j] = out[j - 1]; out[j - 1] = tmp; j--; } }
+    for (var k = 0; k < out.length; k++) out[k].bis = k < out.length - 1 ? out[k + 1].von : (r.aus || null);
+    return out;
+  }
+  function stSegRows(r, defPause) { /* Abschnitte mit Pause und Arbeitszeit. Die Pause gilt einmal pro Tag: gestempelte Pausen zählen dort, wo sie liegen, Standard/Hand-Pause beim längsten Abschnitt. */
+    var sg = stSegs(r); if (!sg.length) return [];
+    var c = stCalc(r, defPause), mins = function (a, b) { return Math.max(0, stMin(b) - stMin(a)); };
+    sg.forEach(function (g) { g.pause = 0; g.gross = g.bis ? mins(g.von, g.bis) : 0; });
+    if (sg.length === 1) sg[0].pause = c.pause;
+    else if (c.art === "gestempelt") {
+      stPausen(r).forEach(function (p) { if (!p.von || !p.bis) return; sg.forEach(function (g) { if (!g.bis) return; var a = Math.max(stMin(p.von), stMin(g.von)), b = Math.min(stMin(p.bis), stMin(g.bis)); if (b > a) g.pause += b - a; }); });
+    } else if (c.pause) { var best = 0; sg.forEach(function (g, i) { if (g.gross > sg[best].gross) best = i; }); sg[best].pause = c.pause; }
+    sg.forEach(function (g) { g.work = g.bis ? Math.max(0, g.gross - g.pause) : null; });
+    return sg;
+  }
+  function stEntries(r, defPause, siteName) { /* Zeilen für den Wochenrapport: eine pro Baustelle des Tages */
+    return stSegRows(r, defPause).map(function (g) {
+      var e = blank(), site = siteName && g.nr ? siteName(String(g.nr).trim()) : null;
+      e.nr = g.nr || ""; e.obj = site || g.obj || ""; e.von = stFmtT(g.von); e.bis = g.bis ? stFmtT(g.bis) : ""; e.pause = g.bis ? String(g.pause) : ""; e.ta = 1;
+      if (g.bis && zkey(g.bis) > zkey(g.von)) e.nacht = "1"; /* Feierabend nach Mitternacht */
+      return e;
+    });
+  }
   function stWeekPdf(person, mon, defPause, prevDoc) { /* Wochenrapport im selben Layout wie bei den Mitarbeitern, gefüllt aus den Stempelzeiten */
     var days = emptyWeek();
     person.rows.forEach(function (r) {
       var i = Math.round((fromKey(r.tag) - mon) / 864e5); if (i < 0 || i > 6) return;
-      var c = stCalc(r, defPause), e = blank(); e.nr = r.nr || ""; e.obj = r.obj || ""; e.von = stHv(r.ein); e.bis = r.aus ? stHv(r.aus) : ""; e.pause = String(c.pause);
-      if (r.aus && zkey(r.aus) > zkey(r.ein)) e.nacht = "1"; /* Feierabend nach Mitternacht */
-      if (days[i].length === 1 && isEmptyEntry(days[i][0])) days[i] = [e]; else if (days[i].length < MAXROWS) days[i].push(e);
+      stSegRows(r, defPause).forEach(function (g) {
+        var e = blank(); e.nr = g.nr || ""; e.obj = g.obj || ""; e.von = stHv(g.von); e.bis = g.bis ? stHv(g.bis) : ""; e.pause = g.bis ? String(g.pause) : "";
+        if (g.bis && zkey(g.bis) > zkey(g.von)) e.nacht = "1"; /* Feierabend nach Mitternacht */
+        if (days[i].length === 1 && isEmptyEntry(days[i][0])) days[i] = [e]; else if (days[i].length < MAXROWS) days[i].push(e);
+      });
     });
     return buildPdf({ week: key(mon), name: person.name, days: days, sig: { m: null, v: null } }, prevDoc);
   }
@@ -2403,12 +2430,15 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
       if (kl.length) { var lk = kl[kl.length - 1], dd = new Date(lk.wann), lb = []; kl.forEach(function (k) { stDiff(k).forEach(function (d) { if (lb.indexOf(d.lab) < 0) lb.push(d.lab); }); }); hint.push((lk.art === "nachtrag" ? "nachgetragen " : "korrigiert ") + pad(dd.getDate()) + "." + pad(dd.getMonth() + 1) + ". " + pad(dd.getHours()) + ":" + pad(dd.getMinutes()) + " (" + lb.join(", ") + ")"); }
       else if (r.korr) hint.push("korrigiert: " + stKorr(r));
       var pz = c.pause + " Min.";
-      var cells = [["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][i] + " " + pad(fromKey(dk).getDate()) + "." + pad(fromKey(dk).getMonth() + 1) + ".", r.obj || r.nr || "", stHm(r.ein), pz, stHm(r.aus), stStd(c.work), ""];
-      doc.setFont("helvetica", "normal"); doc.setFontSize(8.5);
-      cells.forEach(function (s, k) { if (k === 6) return; var t = doc.splitTextToSize(String(s), cw[k] - 2)[0] || ""; if (k === 5) { doc.setFont("helvetica", "bold"); doc.text(t, cx[k] + cw[k] - 1.5, y + 4.4, { align: "right" }); doc.setFont("helvetica", "normal"); } else doc.text(t, cx[k] + 1.5, y + 4.4); });
-      doc.setFontSize(7); var hl = doc.splitTextToSize(hint.join("; "), cw[6] - 1); doc.text(hl.slice(0, 3), cx[6] + 1, y + 3.4);
-      if (c.art === "gestempelt") { var pl = doc.splitTextToSize(stPz(r), cw[3] - 2); doc.text(pl.slice(0, 2), cx[3] + 1.5, y + 8); }
-      doc.setLineWidth(0.1); doc.line(mx, y + rh, mx + W, y + rh); y += rh;
+      var sgr = stSegRows(r, defPause); if (sgr.length < 2) sgr = [null];
+      sgr.forEach(function (g, gi) {
+        var cells = [gi === 0 ? ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][i] + " " + pad(fromKey(dk).getDate()) + "." + pad(fromKey(dk).getMonth() + 1) + "." : "", g ? (g.obj || g.nr || "") : (r.obj || r.nr || ""), g ? stHm(g.von) : stHm(r.ein), g ? g.pause + " Min." : pz, g ? (g.bis ? stHm(g.bis) : "") : stHm(r.aus), g ? stStd(g.work) : stStd(c.work), ""];
+        doc.setFont("helvetica", "normal"); doc.setFontSize(8.5);
+        cells.forEach(function (s, k) { if (k === 6) return; var t = doc.splitTextToSize(String(s), cw[k] - 2)[0] || ""; if (k === 5) { doc.setFont("helvetica", "bold"); doc.text(t, cx[k] + cw[k] - 1.5, y + 4.4, { align: "right" }); doc.setFont("helvetica", "normal"); } else doc.text(t, cx[k] + 1.5, y + 4.4); });
+        if (gi === 0) { doc.setFontSize(7); var hl = doc.splitTextToSize(hint.join("; "), cw[6] - 1); doc.text(hl.slice(0, 3), cx[6] + 1, y + 3.4); }
+        if (c.art === "gestempelt" && gi === 0) { var pl = doc.splitTextToSize(stPz(r), cw[3] - 2); doc.text(pl.slice(0, 2), cx[3] + 1.5, y + 8); }
+        doc.setLineWidth(0.1); doc.line(mx, y + rh, mx + W, y + rh); y += rh;
+      });
     }
     doc.setFillColor(246, 241, 225); doc.rect(mx, y, W, rh + 1, "F"); doc.setLineWidth(0.4); doc.line(mx, y, mx + W, y);
     doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.text("Total Woche", mx + 1.5, y + 6); doc.text(stStd(tot), cx[5] + cw[5] - 1.5, y + 6, { align: "right" }); y += rh + 9;
@@ -2419,7 +2449,7 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
     return doc;
   }
   function stFmtP(arr) { return (arr || []).map(function (x) { return stHm(x.von) + "–" + (x.bis ? stHm(x.bis) : "?"); }).join(", ") || "keine"; }
-  function stSnapTxt(o) { if (!o) return ""; return stHm(o.ein) + " – " + (o.aus ? stHm(o.aus) : "fehlt") + ", Pausen: " + stFmtP(o.pausen) + (o.pause_man != null ? ", Pause gesamt " + o.pause_man + " Min." : "") + (o.obj ? ", " + o.obj : ""); }
+  function stSnapTxt(o) { if (!o) return ""; return stHm(o.ein) + " – " + (o.aus ? stHm(o.aus) : "fehlt") + ", Pausen: " + stFmtP(o.pausen) + (o.pause_man != null ? ", Pause gesamt " + o.pause_man + " Min." : "") + (o.obj ? ", " + o.obj : "") + (o.segs && o.segs.length ? ", Wechsel: " + o.segs.map(function (g) { return (g.obj || g.nr) + " ab " + stHm(g.von); }).join(", ") : ""); }
   function stDiff(k) { /* Liste der Änderungen eines Korrektur-Stempels: {lab, txt} */
     var a = k.alt || {}, n = k.neu || {}, out = [], T = function (v) { return v ? stHm(v) : "fehlte"; };
     if (k.art === "loeschen") return [{ lab: "gelöscht", txt: "Tag gelöscht: " + stSnapTxt(k.alt) }];
@@ -2428,6 +2458,7 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
     if (stFmtP(a.pausen) !== stFmtP(n.pausen)) out.push({ lab: "Pause", txt: "Pausen: " + stFmtP(a.pausen) + " → " + stFmtP(n.pausen) });
     if ((a.pause_man == null ? "" : a.pause_man) !== (n.pause_man == null ? "" : n.pause_man)) out.push({ lab: "Pause", txt: "Pause gesamt: " + (a.pause_man == null ? "gestempelt/Standard" : a.pause_man + " Min.") + " → " + (n.pause_man == null ? "gestempelt/Standard" : n.pause_man + " Min.") });
     if (T(a.aus) !== T(n.aus)) out.push({ lab: "Aus", txt: "Feierabend: " + T(a.aus) + " → " + T(n.aus) });
+    if (JSON.stringify(a.segs || []) !== JSON.stringify(n.segs || [])) { var SF = function (z) { return (z || []).map(function (g) { return (g.obj || g.nr) + " ab " + stHm(g.von); }).join(", ") || "keine"; }; out.push({ lab: "Baustelle", txt: "Baustellenwechsel: " + SF(a.segs) + " → " + SF(n.segs) }); }
     if ((a.nr || "") !== (n.nr || "")) out.push({ lab: "Baustelle", txt: "Baustelle: " + (a.obj || a.nr || "keine") + " → " + (n.obj || n.nr || "keine") });
     return out;
   }
@@ -2588,6 +2619,22 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
         if (r && r.nr) { var has = sl.some(function (s) { return String(s.nr) === String(r.nr); }); if (!has) sel.appendChild(el("option", { value: String(r.nr), text: String(r.nr) + " · " + (r.obj || "") })); sel.value = String(r.nr); }
         box.appendChild(el("div", { "class": "lbl", text: "Baustelle" })); box.appendChild(sel); }
       else { nrI = inp("Baustelle (Nummer)", "text", r ? r.nr : ""); box.appendChild(el("div", { "class": "lbl", text: "Baustelle (Nummer)" })); box.appendChild(nrI); }
+      var SG = (r && Array.isArray(r.segs) ? r.segs : []).map(function (g) { return { von: stHm(g.von), nr: String(g.nr || ""), obj: g.obj || "" }; }), sgBox = el("div", {}), sgDirty = false;
+      function drawSg() {
+        sgBox.textContent = ""; sgBox.appendChild(el("div", { "class": "lbl", text: "Baustellenwechsel (neue Baustelle ab Uhrzeit)" }));
+        SG.forEach(function (x, i) {
+          var tI = inp("Wechsel " + (i + 1) + " ab", "time", x.von), d = el("button", { type: "button", "class": "x", text: "Entfernen" }), sI;
+          if (sl.length) { sI = el("select", { "aria-label": "Baustelle ab Wechsel " + (i + 1), style: IS }); sI.appendChild(el("option", { value: "", text: "(Baustelle wählen)" })); sl.forEach(function (s) { sI.appendChild(el("option", { value: String(s.nr), text: String(s.nr) + " · " + (s.name || "") })); });
+            if (x.nr && !sl.some(function (s) { return String(s.nr) === x.nr; })) sI.appendChild(el("option", { value: x.nr, text: x.nr + " · " + (x.obj || "") })); sI.value = x.nr; sI.addEventListener("change", function () { x.nr = sI.value; sgDirty = true; }); }
+          else { sI = inp("Baustelle (Nummer)", "text", x.nr); sI.addEventListener("input", function () { x.nr = sI.value.trim(); sgDirty = true; }); }
+          tI.addEventListener("input", function () { x.von = tI.value; sgDirty = true; }); d.addEventListener("click", function () { SG.splice(i, 1); sgDirty = true; drawSg(); });
+          sgBox.appendChild(el("div", { style: "border:1.5px solid #e3d3a4;border-radius:12px;padding:8px 10px;margin-bottom:8px" }, [
+            el("div", { style: "display:flex;justify-content:space-between;align-items:center;margin-bottom:4px" }, [el("b", { text: "Wechsel " + (i + 1) }), d]),
+            el("div", { style: RS }, [col("ab", tI), col("Baustelle", sI)])]));
+        });
+        var ad = el("button", { type: "button", text: "Baustellenwechsel hinzufügen" }); ad.addEventListener("click", function () { SG.push({ von: "", nr: "", obj: "" }); sgDirty = true; drawSg(); }); sgBox.appendChild(el("div", { "class": "actions" }, [ad]));
+      }
+      drawSg(); box.appendChild(sgBox);
       var sv = el("button", { type: "button", "class": "btn primary", text: "Speichern" }), cn = el("button", { type: "button", "class": "btn", text: "Abbrechen" }), acts = [sv];
       if (r) { var dl = el("button", { type: "button", "class": "x", text: "Tag löschen" }); dl.addEventListener("click", function () { if (confirm("Diesen Tag löschen? Er bleibt im Korrektur-Verlauf sichtbar.")) { edit = null; run("st_admin_tag_loeschen", { p_id: r.id }, "Tag gelöscht."); } }); acts.push(dl); }
       acts.push(cn);
@@ -2598,7 +2645,19 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
         var nr = sel ? sel.value : nrI.value.trim(), ob = "";
         if (sel) { sl.forEach(function (s) { if (String(s.nr) === nr) ob = s.name || ""; }); if (!ob && r && String(r.nr) === nr) ob = r.obj || ""; } else if (r && String(r.nr) === nr) ob = r.obj || "";
         var pm = f.pm.value === "" ? null : Math.max(0, Math.min(240, parseInt(f.pm.value, 10) || 0));
-        edit = null; run("st_admin_tag_set", { p_chip_id: p.id, p_tag: dk, p_nr: nr, p_obj: ob, p_ein: ein, p_pausen: pz, p_aus: aus, p_pause_man: pm }, "Gespeichert.");
+        var sgs = null;
+        if (sgDirty) {
+          sgs = []; for (var q = 0; q < SG.length; q++) {
+            var g = SG[q]; if (!g.von && !g.nr) continue;
+            if (!g.von || !g.nr) { say("Bei jedem Baustellenwechsel Uhrzeit und Baustelle eintragen.", "bad"); return; }
+            var gi = stIso(dk, g.von, ein), gob = ""; sl.forEach(function (s) { if (String(s.nr) === g.nr) gob = s.name || ""; }); if (!gob) gob = g.obj || "";
+            if (ein && Date.parse(gi) <= Date.parse(ein)) { say("Ein Baustellenwechsel muss nach dem Einstempeln liegen.", "bad"); return; }
+            if (aus && Date.parse(gi) >= Date.parse(aus)) { say("Ein Baustellenwechsel muss vor dem Feierabend liegen.", "bad"); return; }
+            sgs.push({ von: gi, nr: g.nr, obj: gob });
+          }
+          sgs.sort(function (a, b) { return Date.parse(a.von) - Date.parse(b.von); });
+        }
+        edit = null; run("st_admin_tag_set", { p_chip_id: p.id, p_tag: dk, p_nr: nr, p_obj: ob, p_ein: ein, p_pausen: pz, p_aus: aus, p_pause_man: pm, p_segs: sgs }, "Gespeichert.");
       });
       cn.addEventListener("click", function () { edit = null; drawWeek(); });
       box.appendChild(el("div", { "class": "actions" }, acts)); return box;
@@ -2619,7 +2678,7 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
           var dk = key(addDays(mon, i)), r = p.rows.filter(function (x) { return x.tag === dk; })[0]; if (!r) continue;
           var c = stCalc(r, cfg); if (c.work != null) tot += c.work;
           var tx = [["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][i] + " " + pad(fromKey(dk).getDate()) + "." + pad(fromKey(dk).getMonth() + 1) + ".", stHm(r.ein) + " – " + (r.aus ? stHm(r.aus) : "fehlt")].join("  ");
-          var det = "Pause " + c.pause + " Min." + (c.art === "gestempelt" ? " (" + stPz(r) + ")" : c.art === "auto" ? " (automatisch)" : " (von Hand)") + (c.offen ? " · Pause nicht beendet: bitte prüfen und die Pause von Hand eintragen (Ändern)" : "") + (r.obj ? " · " + r.obj : "") + ((r.nacht || (r.aus && zkey(r.aus) > zkey(r.ein))) ? " · Nachtschicht" : "") + (r.korr ? " · korrigiert: " + stKorr(r) : "");
+          var det = "Pause " + c.pause + " Min." + (c.art === "gestempelt" ? " (" + stPz(r) + ")" : c.art === "auto" ? " (automatisch)" : " (von Hand)") + (c.offen ? " · Pause nicht beendet: bitte prüfen und die Pause von Hand eintragen (Ändern)" : "") + (stSegs(r).length > 1 ? " · " + stSegRows(r, cfg).map(function (g) { return (g.obj || g.nr) + " " + stHm(g.von) + "–" + (g.bis ? stHm(g.bis) : "…") + (g.work != null ? " (" + stStd(g.work) + ")" : ""); }).join(" · ") : (r.obj ? " · " + r.obj : "")) + ((r.nacht || (r.aus && zkey(r.aus) > zkey(r.ein))) ? " · Nachtschicht" : "") + (r.korr ? " · korrigiert: " + stKorr(r) : "");
           var t = el("div", { "class": "t" }); t.appendChild(el("b", { text: tx })); t.appendChild(el("small", { text: det, "class": (!r.aus || r.korr || c.offen) ? "bad" : "" }));
           var h = el("b", { text: stStd(c.work), style: "white-space:nowrap" }), eb = el("button", { type: "button", text: "Ändern" });
           (function (r, dk) { eb.addEventListener("click", function () { edit = { id: p.id, dk: dk }; drawWeek(); }); })(r, dk);
@@ -3600,9 +3659,12 @@ function openReport(pre) {
   function rpBuild(nr, a, b, wochen, reps, stamps) {
     var h = siteHours(wochen, nr, a, b), people = h.people, days = {}, texts = {}, fehlt = {};
     if (stamps && stamps.rows) stamps.rows.forEach(function (r) { /* Temporäre: Stunden ohne Pause aus der Zeiterfassung, Baustelle = beim Einstempeln gewählt */
-      if (String(r.nr == null ? "" : r.nr).trim() !== nr || r.tag < a || r.tag > b) return;
-      var k = "stempel:" + r.chip_id, c = stCalc(r, stamps.cfg); people[k] = r.name;
-      var o = h.days[r.tag] || (h.days[r.tag] = {}); o[k] = (o[k] || 0) + (c.work || 0); if (!r.aus) fehlt[r.tag + "|" + k] = 1;
+      if (r.tag < a || r.tag > b) return;
+      var k = "stempel:" + r.chip_id;
+      stSegRows(r, stamps.cfg).forEach(function (g) {
+        if (String(g.nr == null ? "" : g.nr).trim() !== nr) return;
+        people[k] = r.name; var o = h.days[r.tag] || (h.days[r.tag] = {}); o[k] = (o[k] || 0) + (g.work || 0); if (!r.aus) fehlt[r.tag + "|" + k] = 1;
+      });
     });
     Object.keys(h.days).forEach(function (dk) { days[dk] = 1; });
     reps.forEach(function (r) {
