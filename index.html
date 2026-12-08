@@ -8,7 +8,7 @@
 <!--
   WOCHENRAPPORT / BADER DESIGN (eine Datei: index.html, dazu sw.js, station.html, stempel.html)
   Backend: Supabase (Postgres, Zürich). Die Einrichtung steht in den SQL-Dateien (im Supabase SQL Editor ausführen):
-    Stempeluhr_SQL_Komplett.sql, Stempeluhr_SQL_Handy.sql, Speicher_SQL_1 bis 6, Rapport_SQL_1_Eingang, Stempeluhr_SQL_Wechsel.
+    Stempeluhr_SQL_Komplett.sql, Stempeluhr_SQL_Handy.sql, Speicher_SQL_1 bis 6, Rapport_SQL_1_Eingang, Stempeluhr_SQL_Wechsel, Stempeluhr_SQL_Wechsel_2, Pensum_SQL_1.
   Rollen (Tabelle members): mitarbeiter, buero, admin, inhaber, temporaer. Zugriff nur über RPC-Funktionen (SECURITY DEFINER) und Row Level Security.
   Der öffentliche Schlüssel (sb_publishable_…) unten im Skript darf im Code stehen; geheime Schlüssel gehören nie hierher.
 -->
@@ -798,6 +798,7 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
     try { thRender(); } catch (e) { }
     try { spBuild(); } catch (e) { }
     try { officeRefresh(); } catch (e) { }
+    try { pensLoad(); } catch (e) { }
   }
   async function sharedWrite(add, del) {
     if (!sb || !user) return "Bitte zuerst anmelden.";
@@ -1680,9 +1681,9 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
     }
     function nmKey(v) { return fold(v).replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter(Boolean).sort().join(" "); } /* ohne Gross/Klein, Akzente und Reihenfolge */
     function stSum(r) { /* Stempel-Minuten der Woche dieser Person (nur wenn Name übereinstimmt und alle Tage abgeschlossen) */
-      var nm = nmKey(r.name), a = r.week, b = key(addDays(fromKey(r.week), 6)), sum = 0, n = 0;
-      if (!nm) return null;
-      tage.forEach(function (x) { if (nmKey(x.name) !== nm) return; var t = String(x.tag).slice(0, 10); if (t < a || t > b) return; var c = stCalc(x, defP); if (c.work == null) return; sum += c.work; n++; });
+      var nm = nmKey(r.name), em = String(r.email || "").toLowerCase(), a = r.week, b = key(addDays(fromKey(r.week), 6)), sum = 0, n = 0;
+      if (!nm && !em) return null;
+      tage.forEach(function (x) { var ce = String(x.chip_email || "").toLowerCase(); if (ce ? ce !== em : (!nm || nmKey(x.name) !== nm)) return; var t = String(x.tag).slice(0, 10); if (t < a || t > b) return; var c = stCalc(x, defP); if (c.work == null) return; sum += c.work; n++; });
       return n ? sum : null;
     }
     async function load() {
@@ -2351,9 +2352,15 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
   function stMsg(er) { var m = String((er && er.message) || er || ""); return /schema cache|does not exist|could not find/i.test(m) ? "Die Zeiterfassung ist in Supabase noch nicht eingerichtet (Zusatz-SQL fehlt)." : sharedMsg(er); }
   function stHm(iso) { if (!iso) return ""; var z = zp(iso); return pad(z.h) + ":" + pad(z.m); }
   function stMin(iso) { return Math.floor(Date.parse(iso) / 60000); }
-  function stIso(dk, hm, after) { /* "JJJJ-MM-TT" + "HH:MM" → ISO; after: Zeit gehört zum Folgetag, falls sie vor «after» liegt */
-    if (!hm) return null; var p = fromKey(dk), t = hm.split(":"), d = new Date(p.getFullYear(), p.getMonth(), p.getDate(), +t[0], +t[1]);
-    if (after && d.getTime() <= Date.parse(after)) d = new Date(d.getTime() + 864e5); return d.toISOString();
+  function stZ(dk, hm) { /* Datum + Uhrzeit in Schweizer Zeit → ISO, unabhängig von der Zeitzone des Geräts */
+    var p = dk.split("-"), t = hm.split(":"), g = Date.UTC(+p[0], +p[1] - 1, +p[2], +t[0], +t[1]), d = g;
+    for (var i = 0; i < 2; i++) { var z = zp(new Date(d).toISOString()), as = Date.UTC(+z.k.slice(0, 4), +z.k.slice(5, 7) - 1, +z.k.slice(8, 10), z.h, z.m); d += g - as; }
+    return new Date(d).toISOString();
+  }
+  function stIso(dk, hm, after) { /* "JJJJ-MM-TT" + "HH:MM" (Schweizer Zeit) → ISO; after: Zeit gehört zum Folgetag, falls sie vor «after» liegt */
+    if (!hm) return null; var iso = stZ(dk, hm);
+    if (after && Date.parse(iso) <= Date.parse(after)) iso = stZ(key(addDays(fromKey(dk), 1)), hm);
+    return iso;
   }
   function stPausen(r) { var a = Array.isArray(r.pausen) ? r.pausen : []; if (!a.length && r.p_von) a = [{ von: r.p_von, bis: r.p_bis || null }]; return a; }
   function stPz(r) { return stPausen(r).map(function (x) { return stHm(x.von) + "–" + (x.bis ? stHm(x.bis) : "?"); }).join(", "); }
@@ -2372,7 +2379,7 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
   function stSegs(r) { /* Abschnitte eines Stempeltags: erste Baustelle ab Einstempeln, dann jeder Baustellenwechsel (r.segs) */
     if (!r || !r.ein) return [];
     var out = [{ nr: r.nr || "", obj: r.obj || "", von: r.ein }], x = Array.isArray(r.segs) ? r.segs : [];
-    x.forEach(function (g) { if (g && g.von) out.push({ nr: g.nr || "", obj: g.obj || "", von: g.von }); });
+    x.forEach(function (g) { if (g && g.von) out.push({ nr: g.nr || "", obj: g.obj || "", von: g.von, handy: !!g.handy }); });
     for (var i = 1; i < out.length; i++) { var j = i; while (j > 1 && Date.parse(out[j].von) < Date.parse(out[j - 1].von)) { var tmp = out[j]; out[j] = out[j - 1]; out[j - 1] = tmp; j--; } }
     for (var k = 0; k < out.length; k++) out[k].bis = k < out.length - 1 ? out[k + 1].von : (r.aus || null);
     return out;
@@ -2384,8 +2391,12 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
     if (sg.length === 1) sg[0].pause = c.pause;
     else if (c.art === "gestempelt") {
       stPausen(r).forEach(function (p) { if (!p.von || !p.bis) return; sg.forEach(function (g) { if (!g.bis) return; var a = Math.max(stMin(p.von), stMin(g.von)), b = Math.min(stMin(p.bis), stMin(g.bis)); if (b > a) g.pause += b - a; }); });
+      var vt = 0; sg.forEach(function (g) { vt += g.pause; });
+      if (vt < c.pause) { /* Pause liegt (nach einer Korrektur) teilweise ausserhalb der Abschnitte: Rest beim längsten abgeschlossenen Abschnitt, damit die Summe stimmt */
+        var lg = -1; sg.forEach(function (g, i) { if (g.bis && (lg < 0 || g.gross > sg[lg].gross)) lg = i; }); if (lg >= 0) sg[lg].pause += c.pause - vt;
+      }
     } else if (c.pause) { /* nicht gestempelte Pause: bei der Baustelle, die am meisten Zeit zwischen 12 und 13 Uhr hat; sonst beim längsten Abschnitt */
-      var n0 = stMin(stIso(zkey(r.ein), "12:00")), n1 = stMin(stIso(zkey(r.ein), "13:00")), best = -1, bo = 0;
+      var n0 = stMin(stZ(zkey(r.ein), "12:00")), n1 = stMin(stZ(zkey(r.ein), "13:00")), best = -1, bo = 0;
       sg.forEach(function (g, i) { if (!g.bis) return; var ov = Math.min(n1, stMin(g.bis)) - Math.max(n0, stMin(g.von)); if (ov > bo) { bo = ov; best = i; } });
       if (best < 0) { best = 0; sg.forEach(function (g, i) { if (g.gross > sg[best].gross) best = i; }); }
       sg[best].pause = c.pause;
@@ -2624,7 +2635,7 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
         if (r && r.nr) { var has = sl.some(function (s) { return String(s.nr) === String(r.nr); }); if (!has) sel.appendChild(el("option", { value: String(r.nr), text: String(r.nr) + " · " + (r.obj || "") })); sel.value = String(r.nr); }
         box.appendChild(el("div", { "class": "lbl", text: "Baustelle" })); box.appendChild(sel); }
       else { nrI = inp("Baustelle (Nummer)", "text", r ? r.nr : ""); box.appendChild(el("div", { "class": "lbl", text: "Baustelle (Nummer)" })); box.appendChild(nrI); }
-      var SG = (r && Array.isArray(r.segs) ? r.segs : []).map(function (g) { return { von: stHm(g.von), nr: String(g.nr || ""), obj: g.obj || "" }; }), sgBox = el("div", {}), sgDirty = false;
+      var SG = (r && Array.isArray(r.segs) ? r.segs : []).map(function (g) { return { von: stHm(g.von), nr: String(g.nr || ""), obj: g.obj || "", handy: !!g.handy, vonIso: g.von }; }), sgBox = el("div", {}), sgDirty = false;
       function drawSg() {
         sgBox.textContent = ""; sgBox.appendChild(el("div", { "class": "lbl", text: "Baustellenwechsel (neue Baustelle ab Uhrzeit)" }));
         SG.forEach(function (x, i) {
@@ -2658,7 +2669,7 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
             var gi = stIso(dk, g.von, ein), gob = ""; sl.forEach(function (s) { if (String(s.nr) === g.nr) gob = s.name || ""; }); if (!gob) gob = g.obj || "";
             if (ein && Date.parse(gi) <= Date.parse(ein)) { say("Ein Baustellenwechsel muss nach dem Einstempeln liegen.", "bad"); return; }
             if (aus && Date.parse(gi) >= Date.parse(aus)) { say("Ein Baustellenwechsel muss vor dem Feierabend liegen.", "bad"); return; }
-            sgs.push({ von: gi, nr: g.nr, obj: gob });
+            var sgo = { von: gi, nr: g.nr, obj: gob }; if (g.handy && g.vonIso && stHm(g.vonIso) === g.von) { sgo.von = g.vonIso; sgo.handy = true; } sgs.push(sgo);
           }
           sgs.sort(function (a, b) { return Date.parse(a.von) - Date.parse(b.von); });
         }
@@ -2683,7 +2694,7 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
           var dk = key(addDays(mon, i)), r = p.rows.filter(function (x) { return x.tag === dk; })[0]; if (!r) continue;
           var c = stCalc(r, cfg); if (c.work != null) tot += c.work;
           var tx = [["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][i] + " " + pad(fromKey(dk).getDate()) + "." + pad(fromKey(dk).getMonth() + 1) + ".", stHm(r.ein) + " – " + (r.aus ? stHm(r.aus) : "fehlt")].join("  ");
-          var det = "Pause " + c.pause + " Min." + (c.art === "gestempelt" ? " (" + stPz(r) + ")" : c.art === "auto" ? " (automatisch)" : " (von Hand)") + (c.offen ? " · Pause nicht beendet: bitte prüfen und die Pause von Hand eintragen (Ändern)" : "") + (stSegs(r).length > 1 ? " · " + stSegRows(r, cfg).map(function (g) { return (g.obj || g.nr) + " " + stHm(g.von) + "–" + (g.bis ? stHm(g.bis) : "…") + (g.work != null ? " (" + stStd(g.work) + ")" : ""); }).join(" · ") : (r.obj ? " · " + r.obj : "")) + ((r.nacht || (r.aus && zkey(r.aus) > zkey(r.ein))) ? " · Nachtschicht" : "") + (r.korr ? " · korrigiert: " + stKorr(r) : "");
+          var det = "Pause " + c.pause + " Min." + (c.art === "gestempelt" ? " (" + stPz(r) + ")" : c.art === "auto" ? " (automatisch)" : " (von Hand)") + (c.offen ? " · Pause nicht beendet: bitte prüfen und die Pause von Hand eintragen (Ändern)" : "") + (stSegs(r).length > 1 ? " · " + stSegRows(r, cfg).map(function (g) { return (g.obj || g.nr) + " " + stHm(g.von) + "–" + (g.bis ? stHm(g.bis) : "…") + (g.work != null ? " (" + stStd(g.work) + ")" : "") + (g.handy ? " (per Handy)" : ""); }).join(" · ") : (r.obj ? " · " + r.obj : "")) + ((r.nacht || (r.aus && zkey(r.aus) > zkey(r.ein))) ? " · Nachtschicht" : "") + (r.korr ? " · korrigiert: " + stKorr(r) : "");
           var t = el("div", { "class": "t" }); t.appendChild(el("b", { text: tx })); t.appendChild(el("small", { text: det, "class": (!r.aus || r.korr || c.offen) ? "bad" : "" }));
           var h = el("b", { text: stStd(c.work), style: "white-space:nowrap" }), eb = el("button", { type: "button", text: "Ändern" });
           (function (r, dk) { eb.addEventListener("click", function () { edit = { id: p.id, dk: dk }; drawWeek(); }); })(r, dk);
@@ -4861,6 +4872,36 @@ function openReport(pre) {
   function feierDay(dt, pct) { var w = dt.getDay(); if (w < 1 || w > 5) return 0; return feiertag(dt) ? Math.round(TAGSOLL * pct / 100) : halbtag(dt) ? Math.round(TAGSOLL * pct / 200) : 0; }
   function feiertag(dt) { var k = pad(dt.getMonth() + 1) + "-" + pad(dt.getDate()), l = feierList(dt.getFullYear()); for (var i = 0; i < l.length; i++) if (l[i][0] === k) return l[i][1]; return ""; }
   function jahrLoad(y) { try { return JSON.parse(lsGet(JY + y) || "null") || {}; } catch (e) { return {}; } }
+
+  /* ---------- Pensum (Anstellung in %): wird nur vom Büro / Admin festgelegt und liegt in der Cloud ---------- */
+  var pensRows = [], pensOk = false, pensImp = false;
+  function pensMail() { return String((user && user.email) || "").toLowerCase(); }
+  function pensOf(em) { return pensRows.filter(function (r) { return r.email === em; }).sort(function (a, b) { return a.ab < b.ab ? -1 : a.ab > b.ab ? 1 : 0; }); }
+  function pensAt(list, y, m) { if (!list.length) return 0; var k = y + "-" + pad(m + 1), v = list[0].pct; list.forEach(function (r) { if (r.ab <= k) v = r.pct; }); return v; }
+  function pensPct(em, y, m) { return pensAt(pensOf(em), y, m); } /* 0 = nicht festgelegt */
+  function pensSrv() { return pensOk && pensOf(pensMail()).length > 0; } /* eigenes Pensum liegt in der Cloud */
+  function localPens() { /* bisheriges Pensum von diesem Gerät als Liste «ab Monat» */
+    var out = [], cur = 0, now = new Date().getFullYear();
+    for (var y = 2024; y <= now + 1; y++) {
+      var o = jahrLoad(y), b = rate(o.pct), ch = o.pcts || {};
+      if (b > 0 && b <= 100 && b !== cur) { cur = b; out.push({ ab: y + "-01", pct: Math.round(b) }); }
+      for (var q = 0; q < 12; q++) { var v = rate(ch[q]); if (v > 0 && v <= 100 && v !== cur) { cur = v; var k = y + "-" + pad(q + 1), e = out.filter(function (x) { return x.ab === k; })[0]; if (e) e.pct = Math.round(v); else out.push({ ab: k, pct: Math.round(v) }); } }
+    }
+    return out;
+  }
+  async function pensLoad() {
+    if (!sb || !user || !navigator.onLine || !memberGet()) return;
+    try {
+      var r = await sb.rpc("pensum_list"); if (r.error) return;
+      var d = r.data || [], me = pensMail();
+      if (!pensImp && me && !d.some(function (x) { return String(x.email).toLowerCase() === me; })) { /* einmalig: bisheriges Pensum von diesem Gerät übernehmen */
+        pensImp = true; var ent = localPens();
+        if (ent.length) { var ir = await sb.rpc("pensum_import", { p_eintraege: ent }); if (!ir.error && ir.data) { var r2 = await sb.rpc("pensum_list"); if (!r2.error) d = r2.data || []; } }
+      }
+      pensRows = d.map(function (x) { return { email: String(x.email).toLowerCase(), ab: x.ab, pct: +x.pct, quelle: x.quelle, von: x.gesetzt_von }; }); pensOk = true;
+    } catch (e) { }
+  }
+  function pensTxt(l) { return l.map(function (r) { return "ab " + MNAME[+r.ab.slice(5) - 1] + " " + r.ab.slice(0, 4) + ": " + r.pct + " %"; }).join(" · "); }
   function monLoad(y, m) { try { return JSON.parse(lsGet("wr2:mon:" + y + "-" + pad(m + 1)) || "null") || {}; } catch (e) { return {}; } }
   function monSave(y, m, o) { lsSet("wr2:mon:" + y + "-" + pad(m + 1), JSON.stringify(o)); }
   function zsGet() { var o = null; try { o = JSON.parse(lsGet(ZS) || "null"); } catch (e) { } o = o || {}; return { h: o.h || "45.00", r1: o.r1 || "25", r2: o.r2 || "100", r3: o.r3 || "100" }; }
@@ -4889,8 +4930,8 @@ function openReport(pre) {
   }
   function jahrCalc(y) {
     var sv = jahrLoad(y), zs = zsGet(), D = [], W = [], i, d, pct = rate(sv.pct); if (pct <= 0 || pct > 100) pct = 100;
-    var pcts = []; (function () { var cur = pct, ch = sv.pcts || {}; for (var q = 0; q < 12; q++) { var v = rate(ch[q]); if (v > 0 && v <= 100) cur = v; pcts.push(cur); } })();
-    function pf(dt) { return dt.getFullYear() === y ? pcts[dt.getMonth()] : pct; }
+    var pcts = [], srv = pensSrv(), own = pensOf(pensMail()); (function () { var cur = pct, ch = sv.pcts || {}; for (var q = 0; q < 12; q++) { var v = rate(ch[q]); if (v > 0 && v <= 100) cur = v; pcts.push(srv ? (pensAt(own, y, q) || cur) : cur); } })();
+    function pf(dt) { return srv ? (pensAt(own, dt.getFullYear(), dt.getMonth()) || pct) : (dt.getFullYear() === y ? pcts[dt.getMonth()] : pct); }
     for (i = 0; i < 12; i++) { D.push({}); W.push({}); }
     function gd(m, dd) { return D[m][dd] || (D[m][dd] = blankDay()); }
     var fd = null; /* erster Tag mit Daten in der App: davor wird nichts gerechnet */
@@ -5180,13 +5221,19 @@ function openReport(pre) {
 
   /* ---------- Gleitzeit-Auswertung pro Mitarbeiter (nur Administratoren) ---------- */
   function gleitCalc(rows, y, mo) {
-    var zs = zsGet(), end = new Date(y, mo + 1, 0), P = {};
+    var zs = zsGet(), end = new Date(y, mo + 1, 0), P = {}, locP = null, meM = pensMail() || "ich";
+    function pctF(p, dt) { /* Pensum der Person; fehlt es, wird mit 100 % gerechnet und die Person als «fehlt» markiert */
+      var l = pensOf(p.em), v = pensAt(l, dt.getFullYear(), dt.getMonth());
+      if (v) return v;
+      if (p.em === meM && !pensSrv()) { locP = locP || localPens().map(function (x) { return x; }); v = pensAt(locP, dt.getFullYear(), dt.getMonth()); if (v) return v; return 100; } /* eigenes Gerät ohne Cloud-Pensum */
+      p.fehlt = true; return 100;
+    }
     rows.forEach(function (r) {
       var em = String(r.email || "").toLowerCase(), d = r.data || {}, p = P[em] || (P[em] = { em: em, name: "", D: {}, fd: null });
       if (String(d.name || "").trim()) p.name = String(d.name).trim();
       var mon = fromKey(r.week), days = deserialize(d.days), wt = 0;
       days.forEach(function (list, di) {
-        var dt = addDays(mon, di), c = dayCalc(list, absSoll(dt, 100), key(dt)); wt += c.net;
+        var dt = addDays(mon, di), c = dayCalc(list, absSoll(dt, pctF(p, dt)), key(dt)); wt += c.net;
         if (c.any && (!p.fd || dt < p.fd)) p.fd = dt;
         if (dt.getFullYear() === y && dt <= end) { c.z2 = Math.round(c.night * rate(zs.r2) / 100); p.D[key(dt)] = c; }
       });
@@ -5194,19 +5241,19 @@ function openReport(pre) {
       if (over > 0 && fri.getFullYear() === y && fri <= end) { var k = key(fri); (p.D[k] || (p.D[k] = blankDay())).z1 = Math.round(over * rate(zs.r1) / 100); }
     });
     return Object.keys(P).map(function (em) {
-      var p = P[em], o = { em: em, name: p.name, work: 0, abs: 0, zus: 0, soll: 0, kum: 0, fth: 0, fer: 0, frj: 0, has: !!p.fd, D: p.D };
+      var p = P[em], o = { em: em, name: p.name, fehlt: false, pct: 0, work: 0, abs: 0, zus: 0, soll: 0, kum: 0, fth: 0, fer: 0, frj: 0, has: !!p.fd, D: p.D };
       if (!p.fd) return o;
       var dd = new Date(Math.max(p.fd.getTime(), new Date(y, 0, 1).getTime())), ksoll = 0, kist = 0, now0 = new Date(), t0 = new Date(now0.getFullYear(), now0.getMonth(), now0.getDate()), tdy = addDays(t0, -(((t0.getDay() + 2) % 7) || 7)); /* Überstunden nur wochenweise: gezählt wird bis und mit dem letzten Freitag einer abgeschlossenen Woche (ab Samstag) */
       o.lim = tdy;
       while (dd <= end && dd <= tdy) {
-        var c = p.D[key(dd)], so = sollDay(dd, 100), ist = 0;
+        var c = p.D[key(dd)], pc = pctF(p, dd), so = sollDay(dd, pc), ist = 0;
         if (c) ist = c.net + c.ferien + c.krank + c.unfall + c.frei + c.z1 + c.z2;
-        ksoll += so; kist += ist + feierDay(dd, 100);
-        if (dd.getMonth() === mo) { o.soll += so; o.fth += feierDay(dd, 100); if (c) { o.work += c.net; o.abs += c.ferien + c.krank + c.unfall + c.frei; o.zus += c.z1 + c.z2; } }
+        ksoll += so; kist += ist + feierDay(dd, pc);
+        if (dd.getMonth() === mo) { o.soll += so; o.fth += feierDay(dd, pc); o.pct = pc; if (c) { o.work += c.net; o.abs += c.ferien + c.krank + c.unfall + c.frei; o.zus += c.z1 + c.z2; } }
         if (c) { o.fer += c.ferien; o.frj += c.frei; }
         dd.setDate(dd.getDate() + 1);
       }
-      o.ist = o.work + o.abs + o.zus + o.fth; o.saldo = o.ist - o.soll; o.kum = kist - ksoll;
+      o.fehlt = !!p.fehlt; o.ist = o.work + o.abs + o.zus + o.fth; o.saldo = o.ist - o.soll; o.kum = kist - ksoll;
       return o;
     }).sort(function (a, b) { return (a.name || a.em).localeCompare(b.name || b.em); });
   }
@@ -5219,6 +5266,7 @@ function openReport(pre) {
   async function abData(yy) {
     var r = await sb.rpc("firma_wochen", { p_von: key(mondayOf(new Date(yy, 0, 1))), p_bis: key(new Date(yy, 11, 31)) });
     if (r.error) throw new Error(sharedMsg(r.error));
+    await pensLoad();
     var D = { y: yy, rows: r.data || [], tmpMail: {}, members: [], kx: {}, P: [], emps: [], tmps: [] };
     try { var ml = await sb.rpc("members_list"); if (!ml.error && Array.isArray(ml.data)) { D.members = ml.data; ml.data.forEach(function (x) { if (x.rolle === "temporaer") D.tmpMail[String(x.email).toLowerCase()] = 1; }); } } catch (e) { }
     try { var kr = await sb.rpc("konten_list", { p_jahr: yy }); if (!kr.error && Array.isArray(kr.data)) kr.data.forEach(function (x) { D.kx[String(x.email).toLowerCase()] = x; }); } catch (e) { }
@@ -5428,6 +5476,52 @@ function openReport(pre) {
     cl.addEventListener("click", closeFeier); ov.addEventListener("click", function (e) { if (e.target === ov) closeFeier(); });
     document.body.appendChild(ov);
   }
+
+  function pensInfo(y, mo) { /* Mitarbeiter: Pensum nur ansehen */
+    var l = pensOf(pensMail()), v = pensAt(l, y, mo), sel = ""; l.forEach(function (r) { if (r.ab <= y + "-" + pad(mo + 1)) sel = r.ab; });
+    var t = el("div", { style: "padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);opacity:.85" }, [el("span", { "class": "lbl", text: "Anstellung in %" }), el("div", { style: "font-weight:700;font-size:1.1em", text: v + " %" }), el("small", { text: "Vom Büro festgelegt" + (sel ? " (seit " + MNAME[+sel.slice(5) - 1] + " " + sel.slice(0, 4) + ")" : "") + ". Nur das Büro kann es ändern." })]);
+    return t;
+  }
+  function closePensum() { var o = $("pensum"); if (o) o.remove(); }
+  async function openPensum(pre) { /* Büro / Admin: Pensum pro Mitarbeiter festlegen */
+    closePensum(); if (!isStaff()) return;
+    var msg = el("div", { "class": "status", role: "status" }), sel = el("select", { "aria-label": "Mitarbeiter" }), list = el("div", { "class": "slist", role: "list" }), cl = el("button", { type: "button", "class": "btn", text: "Schliessen" });
+    var mi = el("input", { type: "month", "aria-label": "Gilt ab Monat" }), pi = el("input", { type: "text", inputmode: "numeric", autocomplete: "off", placeholder: "z. B. 80", "aria-label": "Pensum in Prozent" }), sv = el("button", { type: "button", "class": "btn primary", text: "Speichern" });
+    var now = new Date(); mi.value = now.getFullYear() + "-" + pad(now.getMonth() + 1);
+    var sheet = el("div", { "class": "sheet" }, [el("h2", { text: "Pensum festlegen" }), el("p", { text: "Anstellung in % pro Mitarbeiter, mit «gilt ab Monat». Sie bleibt gültig, bis du sie änderst. Gilt für Sollstunden, bezahlte Feiertage und Absenzen. Der Mitarbeiter sieht sein Pensum nur." }), sel, list, el("div", { "class": "lbl", text: "Neu / ändern" }), el("label", {}, [el("span", { "class": "lbl", text: "Gilt ab Monat" }), mi]), el("label", {}, [el("span", { "class": "lbl", text: "Pensum in %" }), pi]), msg, el("div", { "class": "actions" }, [sv, cl])]);
+    var ov = el("div", { "class": "overlay sites", id: "pensum", role: "dialog", "aria-modal": "true", "aria-label": "Pensum festlegen" }, [sheet]); ov.style.zIndex = "60";
+    var say = function (t, c) { msg.textContent = t || ""; msg.className = "status" + (c ? " " + c : ""); };
+    cl.addEventListener("click", closePensum); ov.addEventListener("click", function (e) { if (e.target === ov) closePensum(); });
+    document.body.appendChild(ov); say("Einen Moment …");
+    var names = {};
+    try { var ml = await sb.rpc("members_list"); if (!ml.error && Array.isArray(ml.data)) ml.data.forEach(function (x) { if (x.rolle !== "temporaer") names[String(x.email).toLowerCase()] = x.name || ""; }); } catch (e) { }
+    await pensLoad(); pensRows.forEach(function (r) { if (!(r.email in names)) names[r.email] = ""; });
+    if (pre && !(pre in names)) names[pre] = "";
+    var ems = Object.keys(names).sort(); if (!ems.length) { say("Keine Mitarbeiter gefunden.", "bad"); return; }
+    ems.forEach(function (e) { sel.appendChild(el("option", { value: e, text: (names[e] ? names[e] + " · " : "") + e + (pensOf(e).length ? "" : "  (Pensum fehlt)") })); });
+    if (pre) sel.value = pre;
+    function draw() {
+      list.textContent = ""; var l = pensOf(sel.value);
+      if (!l.length) list.appendChild(el("div", { "class": "status bad", text: "Noch kein Pensum festgelegt. Ohne Pensum wird mit 100 % gerechnet und die Person als «fehlt» markiert." }));
+      l.forEach(function (r) {
+        var t = el("div", { "class": "t" }); t.appendChild(el("b", { text: "ab " + MNAME[+r.ab.slice(5) - 1] + " " + r.ab.slice(0, 4) + ":  " + r.pct + " %" })); t.appendChild(el("small", { text: r.quelle === "handy" ? "vom Handy übernommen" : "vom Büro" }));
+        var dl = el("button", { type: "button", "class": "btn", text: "Löschen", "aria-label": "Eintrag löschen" });
+        dl.addEventListener("click", async function () { if (!confirm("Eintrag «ab " + r.ab + "» löschen?")) return; var x = await sb.rpc("pensum_del", { p_email: r.email, p_ab: r.ab }); if (x.error) { say(sharedMsg(x.error), "bad"); return; } await pensLoad(); say(""); draw(); });
+        list.appendChild(el("div", { "class": "srow", role: "listitem" }, [t, dl]));
+      });
+      say("");
+    }
+    sel.addEventListener("change", draw);
+    sv.addEventListener("click", async function () {
+      if (isDemo()) { say(DEMO_MSG, "bad"); return; }
+      var v = +String(pi.value).trim().replace(",", "."); if (!/^\d{4}-\d{2}$/.test(mi.value)) { say("Bitte den Monat wählen.", "bad"); return; }
+      if (!isFinite(v) || v < 1 || v > 100 || Math.round(v) !== v) { say("Bitte ein Pensum zwischen 1 und 100 eingeben (ganze Zahl).", "bad"); return; }
+      sv.disabled = true;
+      try { var x = await sb.rpc("pensum_set", { p_email: sel.value, p_ab: mi.value, p_pct: v }); if (x.error) { say(/pensum_set|schema cache|does not exist|could not find/i.test(String(x.error.message || "")) ? "In Supabase fehlt noch «Pensum_SQL_1». Bitte zuerst ausführen." : sharedMsg(x.error), "bad"); return; } pi.value = ""; await pensLoad(); draw(); say("Gespeichert.", "ok"); }
+      catch (e) { say(sharedMsg(e), "bad"); } finally { sv.disabled = false; }
+    });
+    draw();
+  }
   function closeGleit() { var o = $("gleit"); if (o) o.remove(); }
   function editKonten(o, y, K, again) {
     var old = $("konten"); if (old) old.remove();
@@ -5636,7 +5730,7 @@ function openReport(pre) {
         }
         var kx = {};
         if (sb && user && navigator.onLine) { try { var kr = await sb.rpc("konten_list", { p_jahr: yy }); if (!kr.error && Array.isArray(kr.data)) kr.data.forEach(function (x) { kx[String(x.email).toLowerCase()] = x; }); } catch (e) { } }
-        var P = [], emps = {}, tmps = {};
+        await pensLoad(); var P = [], emps = {}, tmps = {};
         for (var mo = 0; mo < 12; mo++) {
           var all = gleitCalc(rowsAll, yy, mo); P.push(all);
           all.forEach(function (o) { var tgt = tmpMail[o.em] ? tmps : emps; if (!tgt[o.em]) tgt[o.em] = { em: o.em, name: o.name || "" }; if (o.name) tgt[o.em].name = o.name; });
@@ -5685,13 +5779,14 @@ function openReport(pre) {
         }
         var kx = {};
         if (sb && user && navigator.onLine) { try { var kr = await sb.rpc("konten_list", { p_jahr: y }); if (!kr.error && Array.isArray(kr.data)) kr.data.forEach(function (x) { kx[String(x.email).toLowerCase()] = x; }); } catch (e) { } }
-        msg.textContent = ""; list.textContent = "";
+        await pensLoad(); msg.textContent = ""; list.textContent = "";
         var allP = gleitCalc(rowsAll, y, mo), res = allP.filter(function (o) { return !tmpMail[o.em]; }), tmps = allP.filter(function (o) { return tmpMail[o.em]; });
         last = { y: y, mo: mo, res: res, tmps: tmps, kx: kx };
         (function () { var old = selE.value; selE.textContent = ""; selE.appendChild(el("option", { value: "", text: "Jahres-PDF: alle Mitarbeiter" })); res.forEach(function (o) { selE.appendChild(el("option", { value: o.em, text: "Jahres-PDF: nur " + (o.name || o.em) })); }); selE.value = old; if (selE.value !== old) selE.value = ""; selE.hidden = !(adm && res.length > 1); })();
         if (!res.length && !tmps.length) list.appendChild(el("div", { "class": "status", text: "Keine Daten." }));
         res.forEach(function (o) {
           var c = el("div", { "class": "srow stack", role: "listitem" }, [el("b", { text: o.name || o.em }), el("div", { "class": "status", text: o.name ? o.em : "" })]);
+          c.appendChild(el("div", { "class": o.fehlt ? "status bad" : "status", text: o.fehlt ? "Pensum fehlt (gerechnet mit 100 %). Bitte festlegen." : (o.pct ? "Pensum " + o.pct + " %" : "") }));
           if (o.has && o.lim) c.appendChild(el("div", { "class": "status", text: "Gerechnet bis und mit KW " + isoWeek(o.lim).w + " (nur ganze Wochen, die laufende Woche zählt ab Samstag)." }));
           if (!o.has) c.appendChild(el("div", { "class": "status", text: "Noch keine Daten." }));
           else [["Gearbeitet", hd(o.work)], ["Absenzen (Ferien/Krank/Unfall/Frei)", hd(o.abs)], ["Zuschläge", hd(o.zus)], ["Feiertage bezahlt", hd(o.fth)], ["Ist-Konto", hd(o.ist), 1], ["Soll-Konto", hd(o.soll), 1], ["Saldo Monat +/−", hdS(o.saldo), 1], ["Saldo Jahr kumuliert", hdS(o.kum), 1]].forEach(function (x) { c.appendChild(line(x[0], x[1], x[2])); });
@@ -5710,6 +5805,11 @@ function openReport(pre) {
             var kb = el("button", { type: "button", "class": "btn", style: "margin-top:10px", text: "Konten bearbeiten" });
             kb.addEventListener("click", function () { editKonten(o, y, K, load); });
             c.appendChild(kb);
+          }
+          if (isStaff()) {
+            var pb = el("button", { type: "button", "class": "btn", style: "margin-top:10px", text: "Pensum festlegen" });
+            pb.addEventListener("click", function () { openPensum(o.em); });
+            c.appendChild(pb);
           }
           list.appendChild(c);
         });
@@ -5751,7 +5851,7 @@ function openReport(pre) {
   }
   /* Liste der abgelegten Dateien einer Baustelle (nur Administratoren) in einen Container zeichnen */
   async function dateienLoad(nr, ordner, box) {
-    box.textContent = ""; if (!nr || !isAdmin() || !sb || !user || !navigator.onLine) return;
+    box.textContent = ""; if (!nr || !isStaff() || !sb || !user || !navigator.onLine) return;
     try {
       var r = await sb.rpc("dateien_list", { p_site: nr }); if (r.error || !r.data) return;
       var l = r.data.filter(function (d) { return d.ordner === ordner; }); if (!l.length) return;
@@ -5768,7 +5868,7 @@ function openReport(pre) {
   function openDateien() {
     closeDateien(); var busy = false;
     var sl = sitesList(), ss = el("select", { "aria-label": "Baustelle" }, sl.map(function (x) { return el("option", { value: x.nr, text: x.nr + " " + (x.n || "") }); }));
-    var adm = isAdmin(), os = el("select", { "aria-label": "Ordner" }, (adm ? [el("option", { value: "rapport", text: "Baustellenrapport" }), el("option", { value: "regie", text: "Regie" })] : []).concat([el("option", { value: "offerte", text: "Offerte (Preise werden abgedeckt)" })]));
+    var adm = isStaff(), os = el("select", { "aria-label": "Ordner" }, (adm ? [el("option", { value: "rapport", text: "Baustellenrapport" }), el("option", { value: "regie", text: "Regie" })] : []).concat([el("option", { value: "offerte", text: "Offerte (Preise werden abgedeckt)" })]));
     var fi = el("input", { type: "file", accept: "application/pdf,image/*", multiple: "multiple", "aria-label": "Datei wählen" });
     var go = el("button", { type: "button", "class": "btn primary", text: "Ablegen" }), cl = el("button", { type: "button", "class": "btn", text: "Schliessen" }), camB = el("button", { type: "button", "class": "btn", text: "Foto aufnehmen" }), fcD = el("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none" });
     var msg = el("div", { "class": "status", role: "status" }), list = el("div", { "class": "slist", role: "list" }); list.style.maxHeight = "40vh";
@@ -7017,7 +7117,7 @@ function openReport(pre) {
       wrap.appendChild(tb); manual.textContent = "";
       function fld(label, key) { var ip = el("input", { type: "text", inputmode: "text", autocomplete: "off", placeholder: "0.00", "aria-label": label }); ip.value = saved[key] || ""; ip.addEventListener("input", function () { saved[key] = ip.value.trim(); store(); refresh(); }); return el("label", {}, [el("span", { "class": "lbl", text: label }), ip]); }
       manual.appendChild(el("div", { "class": "lbl", text: "Von Hand (Std.Min)" }));
-      manual.appendChild(fld("Anstellung in % (z. B. 100 oder 80)", "pct")); manual.appendChild(fld("Saldo Vorjahr (auch minus möglich)", "sv")); manual.appendChild(fld("Ferienguthaben Vorjahr", "fv")); manual.appendChild(fld("Ferienguthaben nach GAV", "fg")); manual.appendChild(sumEl); refresh();
+      if (pensSrv()) manual.appendChild(pensInfo(yr, 0)); else manual.appendChild(fld("Anstellung in % (z. B. 100 oder 80)", "pct")); manual.appendChild(fld("Saldo Vorjahr (auch minus möglich)", "sv")); manual.appendChild(fld("Ferienguthaben Vorjahr", "fv")); manual.appendChild(fld("Ferienguthaben nach GAV", "fg")); manual.appendChild(sumEl); refresh();
     }
     prev.addEventListener("click", function () { yr--; yl.textContent = String(yr); build(); });
     next.addEventListener("click", function () { yr++; yl.textContent = String(yr); build(); });
@@ -7069,8 +7169,9 @@ function openReport(pre) {
       wrap.appendChild(tb); manual.textContent = "";
       function fld(label, get, set, ph, area) { var ip = el(area ? "textarea" : "input", area ? { rows: "2", maxlength: "500", "aria-label": label, style: "display:block;width:100%;box-sizing:border-box;font:inherit;padding:8px" } : { type: "text", inputmode: "text", autocomplete: "off", placeholder: ph || "0.00", "aria-label": label }); ip.value = get() || ""; ip.addEventListener("input", function () { set(ip.value.trim()); }); return el("label", { style: "display:flex;flex-direction:column;gap:4px" }, [el("span", { "class": "lbl", text: label }), ip]); }
       function mset(k) { return function (v) { saved[k] = v; store(); refresh(); }; }
+      if (pensSrv()) manual.appendChild(pensInfo(yr, mo)); else {
       manual.appendChild(el("div", { "class": "lbl", text: "Anstellung (gilt ab diesem Monat, bis du sie wieder änderst)" }));
-      manual.appendChild(fld("Anstellung in % ab " + MNAME[mo] + " (z. B. 100 oder 80)", function () { var o = jahrLoad(yr); return (o.pcts || {})[mo] || ""; }, function (v) { var o = jahrLoad(yr); o.pcts = o.pcts || {}; if (String(v).trim()) o.pcts[mo] = v; else delete o.pcts[mo]; try { localStorage.setItem(JY + yr, JSON.stringify(o)); } catch (e) { } refresh(); }, String(jahrCalc(yr).pcts[mo]).replace(".", ",")));
+      manual.appendChild(fld("Anstellung in % ab " + MNAME[mo] + " (z. B. 100 oder 80)", function () { var o = jahrLoad(yr); return (o.pcts || {})[mo] || ""; }, function (v) { var o = jahrLoad(yr); o.pcts = o.pcts || {}; if (String(v).trim()) o.pcts[mo] = v; else delete o.pcts[mo]; try { localStorage.setItem(JY + yr, JSON.stringify(o)); } catch (e) { } refresh(); }, String(jahrCalc(yr).pcts[mo]).replace(".", ","))); }
       manual.appendChild(el("div", { "class": "lbl", text: "Manuelle Korrekturen dieses Monats (Std.Min)" }));
       manual.appendChild(fld("Ausbezahlte Stunden Vorjahressaldo", function () { return saved.k1; }, mset("k1")));
       manual.appendChild(fld("Ausbezahlte Stunden laufendes Jahr (Überstunden)", function () { return saved.k2; }, mset("k2")));
@@ -7136,8 +7237,8 @@ function openReport(pre) {
   function openMenu() {
     if ($("menu")) { closeMenu(); return; }
     var items = [["Baustellen-Liste", function () { openSites("search"); }], ["Baustellenrapport", function () { openReport(); }], ["Regie-Rapport", function () { openRegie(); }], ["Abnahmeprotokoll", function () { openAbnahme(); }], ["Aufgaben", openMaengel], ["Baustellen-Info", function () { openColors(); }], ["Stundenübersicht", function () { openGleit(); }], ["Feiertage", function () { openFeiertage(); }], ["Farbverbrauch-Rechner", openFV]];
-    if (isAdmin()) { items.push(["Spesen", openSpesen]); items.push(["Kalkulator", null, [["Maler-Kalkulator", openKK], ["Novacolor", openNC], ["Naturofloor", openNF]]]); items.push(["Ausmass", openM2]); items.push(["Dateien ablegen", openDateien]); items.push(["Auswertung pro Baustelle", openBilanz]); items.push(["Rapport-Eingang", openEingang]); items.push(["Wochen-Status", openWstat], ["Speicherplatz", openSpeicher]); items.push(["Kunden", openKunden]); items.push(["Neue Registrierungen & Mitarbeiter", openMembers]); items.push(["Temporäre Personen", openTemp]); items.push(["Zeiterfassung", openStempel]); items.push(["Jahresabschluss", openAbschluss]); }
-    if (isBuero()) { items = [["Baustellen-Liste", function () { openSites("search"); }], ["Baustelle hinzufügen", function () { openSites("add"); }], ["Regie-Rapport", function () { openRegie(); }], ["Abnahmeprotokoll", function () { openAbnahme(); }], ["Aufgaben", openMaengel], ["Baustellen-Info", function () { openColors(); }], ["Dateien ablegen", openDateien], ["Auswertung pro Baustelle", openBilanz], ["Rapport-Eingang", openEingang], ["Wochen-Status", openWstat], ["Speicherplatz", openSpeicher], ["Kunden", openKunden], ["Mitarbeiter hinzufügen", openMembers], ["Temporäre Personen", openTemp], ["Zeiterfassung", openStempel]]; }
+    if (isAdmin()) { items.push(["Spesen", openSpesen]); items.push(["Kalkulator", null, [["Maler-Kalkulator", openKK], ["Novacolor", openNC], ["Naturofloor", openNF]]]); items.push(["Ausmass", openM2]); items.push(["Dateien ablegen", openDateien]); items.push(["Auswertung pro Baustelle", openBilanz]); items.push(["Rapport-Eingang", openEingang]); items.push(["Pensum", function () { openPensum(); }]); items.push(["Wochen-Status", openWstat], ["Speicherplatz", openSpeicher]); items.push(["Kunden", openKunden]); items.push(["Neue Registrierungen & Mitarbeiter", openMembers]); items.push(["Temporäre Personen", openTemp]); items.push(["Zeiterfassung", openStempel]); items.push(["Jahresabschluss", openAbschluss]); }
+    if (isBuero()) { items = [["Baustellen-Liste", function () { openSites("search"); }], ["Baustelle hinzufügen", function () { openSites("add"); }], ["Regie-Rapport", function () { openRegie(); }], ["Abnahmeprotokoll", function () { openAbnahme(); }], ["Aufgaben", openMaengel], ["Baustellen-Info", function () { openColors(); }], ["Dateien ablegen", openDateien], ["Auswertung pro Baustelle", openBilanz], ["Rapport-Eingang", openEingang], ["Pensum", function () { openPensum(); }], ["Wochen-Status", openWstat], ["Speicherplatz", openSpeicher], ["Kunden", openKunden], ["Mitarbeiter hinzufügen", openMembers], ["Temporäre Personen", openTemp], ["Zeiterfassung", openStempel]]; }
     if (isOwner()) { items.push(["Monats- / Jahresübersicht", openUebersicht]); items.push(["Inhaber: Abos", openAbos]); items.push(["Inhaber: Firma wechseln", openOwner]); }
     (function () { /* Stundenübersicht und Monats-/Jahresübersicht zusammen in einem aufklappbaren Eintrag */
       var iS = -1, iU = -1; items.forEach(function (it, i) { if (it[0] === "Stundenübersicht") iS = i; if (it[0] === "Monats- / Jahresübersicht") iU = i; });
@@ -7152,7 +7253,7 @@ function openReport(pre) {
     if (memberGet() && memberGet().rolle === "temporaer") items = items.filter(function (it) { return it[0] !== "Farbverbrauch-Rechner"; }); /* Temporäre brauchen den Farbverbrauch-Rechner nicht */
     items.push(["Nutzung & Datenschutz", openLegal]);
     if (isAdmin() || isBuero()) { /* Aufgeräumtes Menü: Alltag oben, Rest in vier Gruppen */
-      var G = { "Baustellen": ["Baustellen-Liste", "Baustelle hinzufügen", "Baustellen-Info", "Kunden", "Dateien ablegen"], "Auswertung": ["Stunden pro Mitarbeiter", "Stundenübersicht", "Monats- / Jahresübersicht", "Auswertung pro Baustelle", "Wochen-Status", "Rapport-Eingang", "Spesen"], "Rechner": ["Maler-Kalkulator", "Novacolor", "Naturofloor", "Ausmass", "Farbverbrauch-Rechner"] }, D = ["Baustellenrapport", "Regie-Rapport", "Abnahmeprotokoll", "Aufgaben"];
+      var G = { "Baustellen": ["Baustellen-Liste", "Baustelle hinzufügen", "Baustellen-Info", "Kunden", "Dateien ablegen"], "Auswertung": ["Stunden pro Mitarbeiter", "Stundenübersicht", "Monats- / Jahresübersicht", "Auswertung pro Baustelle", "Wochen-Status", "Rapport-Eingang", "Pensum", "Spesen"], "Rechner": ["Maler-Kalkulator", "Novacolor", "Naturofloor", "Ausmass", "Farbverbrauch-Rechner"] }, D = ["Baustellenrapport", "Regie-Rapport", "Abnahmeprotokoll", "Aufgaben"];
       var flat = []; items.forEach(function (it) { if (it[2]) it[2].forEach(function (c) { flat.push(c); }); else flat.push(it); });
       var top = [], grp = { "Baustellen": [], "Auswertung": [], "Rechner": [], "Verwaltung": [] };
       D.forEach(function (n) { flat.forEach(function (it) { if (it[0] === n) top.push(it); }); });
