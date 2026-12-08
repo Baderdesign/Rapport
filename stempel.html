@@ -179,6 +179,7 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
       var d = await call(aktion, nrX);
       if (d.status === "code") { info.codeok = false; draw(info); busy = false; return; }
       if (d.status === "zu_schnell") { draw(info); $("pNote").className = "status bad"; $("pNote").textContent = "Bitte einen Moment warten und dann nochmals drücken."; busy = false; return; }
+      if (d.status === "abgelaufen") { draw(info); $("pNote").className = "status bad"; $("pNote").textContent = "Dein Tag von gestern ist noch offen. Ein Wechsel ist nicht mehr möglich. Bitte melde dich beim Büro."; busy = false; return; }
       if (d.status === "pause_offen") { draw(info); $("pNote").className = "status bad"; $("pNote").textContent = "Bitte zuerst die Pause beenden, dann die Baustelle wechseln."; busy = false; return; }
       if (d.status === "keine_baustelle" && aktion === "wechsel") { draw(info); $("pNote").className = "status bad"; $("pNote").textContent = "Diese Baustelle ist nicht in der Liste."; busy = false; return; }
       if (d.status === "keine_baustelle") { draw(info); $("pNote").className = "status bad"; $("pNote").textContent = "An der Station ist keine Baustelle gewählt."; busy = false; return; }

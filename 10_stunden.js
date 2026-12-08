@@ -1,0 +1,992 @@
+"use strict";
+/* Wochenrapport / Bader Design: Teil 10_stunden (Ladereihenfolge siehe index.html) */
+  /* ---------- Jahres- und Monatsübersicht (Test, nur Inhaber, nur eigene Stunden) ---------- */
+  var JY = "wr2:jahr:", ZS = "wr2:zs", JMON = ["Jan", "Feb", "Mrz", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
+  var MNAME = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"], WDS = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
+  /* Gesetzliche Feiertage Kanton Zürich (bezahlt, Tagessoll = 0). Feste Liste für 2026/2027, für andere Jahre aus dem Ostersonntag berechnet. Quelle: zh.ch (Ruhetags- und Ladenöffnungsgesetz): 9 gesetzliche Feiertage. Nicht gesetzlich und darum nicht enthalten: Berchtoldstag, Sechseläuten, Knabenschiessen, Fasnachtsmontag. */
+  var KANTONE = {
+    ZH: { n: "Zürich", q: "zh.ch (Ruhetags- und Ladenöffnungsgesetz)", r: [["01-01","Neujahr"],["e-2","Karfreitag"],["e+1","Ostermontag"],["05-01","Tag der Arbeit"],["e+39","Auffahrt"],["e+50","Pfingstmontag"],["08-01","Bundesfeier"],["12-25","Weihnachten"],["12-26","Stephanstag"]], x: "Nicht gesetzlich und nicht enthalten: Berchtoldstag, Sechseläuten, Knabenschiessen." },
+    AG: { n: "Aargau", q: "ag.ch (Merkblatt Feiertage, Regierungsrat)", r: [["01-01","Neujahr"],["e-2","Karfreitag"],["e+39","Auffahrt"],["08-01","Bundesfeier"],["12-25","Weihnachten"]], x: "Im Aargau gelten diese 5 Tage überall. Berchtoldstag, Ostermontag, Pfingstmontag, Fronleichnam, Stephanstag, Allerheiligen, Mariä Himmelfahrt und Mariä Empfängnis hängen von Bezirk und Gemeinde ab und sind hier nicht enthalten. 1. Mai ist im Aargau kein gesetzlicher Feiertag." },
+    ZG: { n: "Zug", q: "zg.ch (Amt für Wirtschaft und Arbeit)", r: [["01-01","Neujahr"],["e-2","Karfreitag"],["e+39","Auffahrt"],["e+60","Fronleichnam"],["08-01","Bundesfeier"],["08-15","Mariä Himmelfahrt"],["11-01","Allerheiligen"],["12-08","Mariä Empfängnis"],["12-25","Weihnachten"]], x: "Berchtoldstag, Ostermontag, Pfingstmontag und Stephanstag sind in Zug feiertagsähnliche Tage. Ihre Bezahlung steht im Arbeitsvertrag und ist hier nicht enthalten." },
+    OW: { n: "Obwalden", q: "ow.ch (Ruhetagsgesetz, Staatskanzlei)", r: [["01-01","Neujahr"],["e-2","Karfreitag"],["e+39","Auffahrt"],["e+60","Fronleichnam"],["08-01","Bundesfeier"],["08-15","Mariä Himmelfahrt"],["09-25","Bruder-Klausen-Fest"],["11-01","Allerheiligen"],["12-08","Mariä Empfängnis"],["12-25","Weihnachten"]], x: "Berchtoldstag, Ostermontag, Pfingstmontag und Stephanstag sind in Obwalden nicht gesetzlich und nicht enthalten." }
+  };
+  function kanton() { var k = ""; try { if (user && memberGet()) k = localStorage.getItem("wr2:fkt") || ""; if (!KANTONE[k]) k = localStorage.getItem("wr2:kt") || ""; } catch (e) {} return KANTONE[k] ? k : "ZH"; }
+  function firmaKt() { return !!(user && memberGet()); }
+  function easterSunday(y) { /* Gauss/Meeus */
+    var a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), mo = Math.floor((h + l - 7 * m + 114) / 31), dy = ((h + l - 7 * m + 114) % 31) + 1;
+    return new Date(y, mo - 1, dy);
+  }
+  function feierList(y, kt) {
+    var K = KANTONE[kt || kanton()], e = easterSunday(y), md = function (dt) { return pad(dt.getMonth() + 1) + "-" + pad(dt.getDate()); };
+    return K.r.map(function (r) { var c = r[0]; if (c.charAt(0) === "e") c = md(addDays(e, parseInt(c.slice(1), 10))); return [c, r[1]]; }).sort(function (a, b) { return a[0] < b[0] ? -1 : 1; });
+  }
+  var TAGSOLL = 480; /* wie im Original-Formular: 8.00 Std. pro Arbeitstag */
+  var HALBTAGE = false; /* Sechseläuten / Knabenschiessen sind im Kanton Zürich nicht gesetzlich; nur auf true setzen, wenn der Betrieb sie bezahlt */
+  function halbtag(dt) {
+    if (!HALBTAGE) return ""; /* Sechseläuten: 3. Montag im April; Knabenschiessen: Montag nach dem 2. Sonntag im September */
+    if (dt.getDay() !== 1) return "";
+    var m = dt.getMonth(), d = dt.getDate();
+    if (m === 3 && d >= 15 && d <= 21) return "Sechseläuten";
+    if (m === 8 && d >= 9 && d <= 15) return "Knabenschiessen";
+    return "";
+  }
+  function sollDay(dt, pct) { var w = dt.getDay(); if (w < 1 || w > 5) return 0; return Math.round(TAGSOLL * pct / 100); }
+  function absSoll(dt, pct) { return sollDay(dt, pct) - feierDay(dt, pct); } /* Absenz-Anrechnung: Feiertag nicht doppelt */
+  function feierDay(dt, pct) { var w = dt.getDay(); if (w < 1 || w > 5) return 0; return feiertag(dt) ? Math.round(TAGSOLL * pct / 100) : halbtag(dt) ? Math.round(TAGSOLL * pct / 200) : 0; }
+  function feiertag(dt) { var k = pad(dt.getMonth() + 1) + "-" + pad(dt.getDate()), l = feierList(dt.getFullYear()); for (var i = 0; i < l.length; i++) if (l[i][0] === k) return l[i][1]; return ""; }
+  function jahrLoad(y) { try { return JSON.parse(lsGet(JY + y) || "null") || {}; } catch (e) { return {}; } }
+
+  /* ---------- Pensum (Anstellung in %): wird nur vom Büro / Admin festgelegt und liegt in der Cloud ---------- */
+  var pensRows = [], pensOk = false, pensImp = false;
+  function pensMail() { return String((user && user.email) || "").toLowerCase(); }
+  function pensOf(em) { return pensRows.filter(function (r) { return r.email === em; }).sort(function (a, b) { return a.ab < b.ab ? -1 : a.ab > b.ab ? 1 : 0; }); }
+  function pensAt(list, y, m) { if (!list.length) return 0; var k = y + "-" + pad(m + 1), v = list[0].pct; list.forEach(function (r) { if (r.ab <= k) v = r.pct; }); return v; }
+  function pensPct(em, y, m) { return pensAt(pensOf(em), y, m); } /* 0 = nicht festgelegt */
+  function pensSrv() { return pensOk && pensOf(pensMail()).length > 0; } /* eigenes Pensum liegt in der Cloud */
+  function localPens() { /* bisheriges Pensum von diesem Gerät als Liste «ab Monat» */
+    var out = [], cur = 0, now = new Date().getFullYear();
+    for (var y = 2024; y <= now + 1; y++) {
+      var o = jahrLoad(y), b = rate(o.pct), ch = o.pcts || {};
+      if (b > 0 && b <= 100 && b !== cur) { cur = b; out.push({ ab: y + "-01", pct: Math.round(b) }); }
+      for (var q = 0; q < 12; q++) { var v = rate(ch[q]); if (v > 0 && v <= 100 && v !== cur) { cur = v; var k = y + "-" + pad(q + 1), e = out.filter(function (x) { return x.ab === k; })[0]; if (e) e.pct = Math.round(v); else out.push({ ab: k, pct: Math.round(v) }); } }
+    }
+    return out;
+  }
+  async function pensLoad() {
+    if (!sb || !user || !navigator.onLine || !memberGet()) return;
+    try {
+      var r = await sb.rpc("pensum_list"); if (r.error) return;
+      var d = r.data || [], me = pensMail();
+      if (!pensImp && me && !d.some(function (x) { return String(x.email).toLowerCase() === me; })) { /* einmalig: bisheriges Pensum von diesem Gerät übernehmen */
+        pensImp = true; var ent = localPens();
+        if (ent.length) { var ir = await sb.rpc("pensum_import", { p_eintraege: ent }); if (!ir.error && ir.data) { var r2 = await sb.rpc("pensum_list"); if (!r2.error) d = r2.data || []; } }
+      }
+      pensRows = d.map(function (x) { return { email: String(x.email).toLowerCase(), ab: x.ab, pct: +x.pct, quelle: x.quelle, von: x.gesetzt_von }; }); pensOk = true;
+    } catch (e) { }
+  }
+  function pensTxt(l) { return l.map(function (r) { return "ab " + MNAME[+r.ab.slice(5) - 1] + " " + r.ab.slice(0, 4) + ": " + r.pct + " %"; }).join(" · "); }
+  function monLoad(y, m) { try { return JSON.parse(lsGet("wr2:mon:" + y + "-" + pad(m + 1)) || "null") || {}; } catch (e) { return {}; } }
+  function monSave(y, m, o) { lsSet("wr2:mon:" + y + "-" + pad(m + 1), JSON.stringify(o)); }
+  function zsGet() { var o = null; try { o = JSON.parse(lsGet(ZS) || "null"); } catch (e) { } o = o || {}; return { h: o.h || "45.00", r1: o.r1 || "25", r2: o.r2 || "100", r3: o.r3 || "100" }; }
+  function pmin(s) { /* Std.Min wie 72.00 oder -5.30 (auch über 24 Std.) */
+    s = String(s == null ? "" : s).trim().replace(/,/g, "."); var neg = /^-/.test(s), x = /^[-+]?\s*(\d{1,4})(?:[.:](\d{1,2}))?$/.exec(s); if (!x) return 0;
+    var mm = x[2] ? (x[2].length === 1 ? +x[2] * 10 : +x[2]) : 0; if (mm > 59) return 0; var v = +x[1] * 60 + mm; return neg ? -v : v; }
+  function rate(s) { var v = parseFloat(String(s == null ? "" : s).replace(",", ".")); return isFinite(v) && v >= 0 ? v : 0; }
+  function hmS(min) { min = Math.round(min); return (min < 0 ? "-" : "") + hm(Math.abs(min)); }
+  function hmB(min) { return min ? hmS(min) : ""; }
+  function ovl(a, b, c, d) { return Math.max(0, Math.min(b, d) - Math.max(a, c)); }
+  function blankDay() { return { n1: 0, n2: 0, tag: 0, night: 0, reise: 0, tara: 0, net: 0, ferien: 0, krank: 0, unfall: 0, frei: 0, ft: 0, ab: 0, z1: 0, z2: 0, z3: 0, any: false }; }
+  function dayCalc(list, sollMin, dk) {
+    var o = blankDay(), ds = dayStats(list, dk), typ = typOf(list), am = Math.round(ds.abs * 60);
+    if (absDay(list) && typeof sollMin === "number") am = sollMin; /* GAV: Krank / Unfall / Ferien = Tagessoll, keine Minusstunden */
+    if (absDay(list)) { if (am) { if (typ === "ferien") o.ferien = am; else if (typ === "unfall") o.unfall = am; else o.krank = am; o.any = true; } return o; }
+    if (am) { o.frei = am; o.any = true; }
+    var ef = effs(list), r1 = 0, r2 = 0;
+    list.forEach(function (e, ei) {
+      if (!calcRow(e, ef[ei]).hasTime) return;
+      var N = ef[ei].night, D = ef[ei].gross - N, p = num(e.pause), pD = Math.min(p, D), pN = Math.min(Math.max(0, p - pD), N);
+      o.tag += D - pD; o.night += N - pN; r1 += ef[ei].n1 || 0; r2 += ef[ei].n2 || 0;
+    });
+    if (o.night > 0 && r1 + r2 > 0) { o.n1 = Math.round(o.night * r1 / (r1 + r2)); o.n2 = o.night - o.n1; }
+    if (ds.work > 0) { o.any = true; o.reise = ds.reise; o.tara = ds.tara; o.net = ds.net; o.tag = Math.max(0, o.tag - ds.reise); }
+    return o;
+  }
+  function jahrCalc(y) {
+    var sv = jahrLoad(y), zs = zsGet(), D = [], W = [], i, d, pct = rate(sv.pct); if (pct <= 0 || pct > 100) pct = 100;
+    var pcts = [], srv = pensSrv(), own = pensOf(pensMail()); (function () { var cur = pct, ch = sv.pcts || {}; for (var q = 0; q < 12; q++) { var v = rate(ch[q]); if (v > 0 && v <= 100) cur = v; pcts.push(srv ? (pensAt(own, y, q) || cur) : cur); } })();
+    function pf(dt) { return srv ? (pensAt(own, dt.getFullYear(), dt.getMonth()) || pct) : (dt.getFullYear() === y ? pcts[dt.getMonth()] : pct); }
+    for (i = 0; i < 12; i++) { D.push({}); W.push({}); }
+    function gd(m, dd) { return D[m][dd] || (D[m][dd] = blankDay()); }
+    var fd = null; /* erster Tag mit Daten in der App: davor wird nichts gerechnet */
+    localKeys().forEach(function (wk) {
+      var o = localWeek(wk); if (!o) return;
+      var mon = fromKey(wk), days = deserialize(o.days), wt = 0;
+      if (days.some(function (l) { return dayCalc(l).any; }) && (!fd || mon < fd)) fd = mon;
+      days.forEach(function (list, di) { var dt = addDays(mon, di), c = dayCalc(list, absSoll(dt, pf(dt)), key(dt)); wt += c.net; if (dt.getFullYear() === y) { var t = gd(dt.getMonth(), dt.getDate()); Object.keys(c).forEach(function (k) { t[k] = c[k]; }); } });
+      var over = wt - pmin(zs.h), fri = addDays(mon, 4);
+      if (over > 0 && fri.getFullYear() === y) gd(fri.getMonth(), fri.getDate()).z1 = Math.round(over * rate(zs.r1) / 100);
+      var seen = {}; for (var k = 0; k < 7; k++) { var dt2 = addDays(mon, k); if (dt2.getFullYear() !== y) continue; var mi = dt2.getMonth(); if (seen[mi]) continue; seen[mi] = 1;
+        var sun = addDays(mon, 6), anchor = (sun.getMonth() === mi && sun.getFullYear() === y) ? sun.getDate() : new Date(y, mi + 1, 0).getDate(); if (wt > 0) W[mi][anchor] = wt; }
+    });
+    var M = [], kor = [];
+    for (i = 0; i < 12; i++) {
+      var mm = monLoad(y, i), soll = 0, fth = 0, dd = new Date(y, i, 1), last = new Date(y, i + 1, 0).getDate();
+      while (dd.getMonth() === i) { var wd = dd.getDay(); if (wd >= 1 && wd <= 5 && fd && dd >= fd) { fth += feierDay(dd, pcts[i]); soll += sollDay(dd, pcts[i]); } dd.setDate(dd.getDate() + 1); }
+      fth = Math.round(fth);
+      soll = Math.round(soll);
+      for (d = 1; d <= last; d++) {
+        var c = D[i][d], f = pmin((mm.ft || {})[d]), a2 = pmin((mm.ab || {})[d]), z3 = pmin((mm.z3 || {})[d]);
+        if (f || a2 || z3) { c = gd(i, d); c.ft = f; c.ab = a2; c.z3 = z3; c.any = true; }
+        if (c) c.z2 = Math.round(c.night * rate(zs.r2) / 100);
+      }
+      var m = { soll: soll, fth: fth, n1: 0, n2: 0, tag: 0, night: 0, reise: 0, tara: 0, net: 0, ferien: 0, krank: 0, unfall: 0, frei: 0, ft: 0, ab: 0, z1: 0, z2: 0, z3: 0, data: false };
+      Object.keys(D[i]).forEach(function (k) { var c2 = D[i][k]; Object.keys(m).forEach(function (f2) { if (typeof c2[f2] === "number" && f2 !== "soll" && f2 !== "fth") m[f2] += c2[f2]; }); if (c2.any || c2.z1) m.data = true; });
+      m.k1 = pmin(mm.k1); m.k2 = pmin(mm.k2); m.k3 = pmin(mm.k3);
+      M.push(m);
+    }
+    var first = -1, lastM = -1, kum = 0, yr = { soll: 0, tag: 0, night: 0, reise: 0, tara: 0, net: 0, ferien: 0, krank: 0, unfall: 0, frei: 0, ft: 0, ab: 0, z1: 0, z2: 0, z3: 0, tot: 0, k1: 0, k2: 0, k3: 0 };
+    M.forEach(function (m, k) { if (m.data) lastM = k; });
+    if (fd) first = fd.getFullYear() === y ? fd.getMonth() : (fd.getFullYear() < y ? 0 : -1);
+    var svj = pmin(sv.sv), fv = pmin(sv.fv), fg = pmin(sv.fg);
+    M.forEach(function (m, k) {
+      m.tot = m.net + m.ferien + m.krank + m.unfall + m.frei + m.ft + m.fth + m.ab + m.z1 + m.z2 + m.z3;
+      m.show = k >= first && k <= lastM;
+      if (m.show) { m.diff = m.tot - m.soll; kum += m.diff; m.kum = kum; }
+      m.saldo = m.show ? kum + svj - M.slice(0, k + 1).reduce(function (s, q) { return s + q.k1 + q.k2; }, 0) : 0;
+      Object.keys(yr).forEach(function (f) { yr[f] += m[f] || 0; });
+    });
+    return { y: y, pct: pct, pcts: pcts, fd: fd, M: M, D: D, W: W, yr: yr, first: first, last: lastM, kum: kum, sv: svj, saldo: kum + svj - yr.k1 - yr.k2, fv: fv, fg: fg, fuebertrag: fv + fg - yr.ferien + yr.k3, zs: zs, saved: sv };
+  }
+  function pctTxt(p) { return String(Math.round(p * 100) / 100).replace(".", ",") + "%"; }
+  function jahrRows(R) {
+    function mv(f) { return R.M.map(function (m) { return hmB(m[f]); }); }
+    return [
+      { l: "Anstellung %", v: R.pcts.map(pctTxt), j: R.pcts.every(function (x) { return x === R.pcts[0]; }) ? pctTxt(R.pcts[0]) : "Ø " + pctTxt(R.pcts.reduce(function (a, b) { return a + b; }, 0) / 12) },
+      { l: "Sollstunden gemäss GAV", v: R.M.map(function (m) { return m.soll ? hm(m.soll) : ""; }), j: R.yr.soll ? hm(R.yr.soll) : "" },
+      { l: "Tagarbeit 06.00–20.00", v: mv("tag"), j: hmB(R.yr.tag) },
+      { l: "Nachtarbeit 20.00–06.00", v: mv("night"), j: hmB(R.yr.night) },
+      { l: "Reisezeit (gesamt)", v: mv("reise"), j: hmB(R.yr.reise) },
+      { l: "Reisezeitabzug", v: mv("tara"), j: hmB(R.yr.tara) },
+      { l: "Total produktiv", v: R.M.map(function (m) { return m.net ? hmB(m.net) : ""; }), j: hmB(R.yr.net), b: 1 },
+      { l: "Zuschlag Höchstarbeitszeit", v: mv("z1"), j: hmB(R.yr.z1) },
+      { l: "Zuschlag Nacht/Sonn-/Feiertag", v: R.M.map(function (m) { return hmB(m.z2 + m.z3); }), j: hmB(R.yr.z2 + R.yr.z3) },
+      { l: "Feiertage Art. 12.2 GAV (ft)", v: R.M.map(function (m) { return m.soll || m.fth ? hmB(m.fth) : ""; }), j: R.yr.soll ? hmB(R.M.reduce(function (s2, q) { return s2 + (q.soll || q.fth ? q.fth : 0); }, 0)) : "" },
+      { l: "Gutschrift von Hand", v: mv("ft"), j: hmB(R.yr.ft) },
+      { l: "Ferien", v: mv("ferien"), j: hmB(R.yr.ferien) },
+      { l: "Krankheit", v: mv("krank"), j: hmB(R.yr.krank) },
+      { l: "Unfall", v: mv("unfall"), j: hmB(R.yr.unfall) },
+      { l: "Frei / Überstunden", v: mv("frei"), j: hmB(R.yr.frei) },
+      { l: "Weitere Absenzen", v: mv("ab"), j: hmB(R.yr.ab) },
+      { l: "Total inkl. Zuschläge", v: R.M.map(function (m) { return m.show ? hmS(m.tot) : ""; }), j: R.last >= 0 ? hmS(R.yr.tot) : "", b: 1 },
+      { l: "Stunden zu Soll", v: R.M.map(function (m) { return m.show ? hmS(m.diff) : ""; }), j: R.last >= 0 ? hmS(R.kum) : "", b: 1 },
+      { l: "Stunden zu Soll kumuliert", v: R.M.map(function (m) { return m.show ? hmS(m.kum) : ""; }), j: "", b: 1 }
+    ];
+  }
+  
+  function buildJahrPdf(R, name, firma) {
+    var J = window.jspdf && window.jspdf.jsPDF; if (!J) return null;
+    var doc = new J({ orientation: "landscape", unit: "mm", format: "a4" });
+    var BLUE = [221, 242, 255], GREY = [242, 242, 242], RED = [255, 0, 0], ORG = [237, 125, 49], BLK = [0, 0, 0];
+    var mx = 8, tw = 281, cg = 34, cl = 44, cc = 8, cj = 16, cm = (tw - cg - cl - cc - cj) / 12, x0 = mx + cg + cl + cc, rh = 3.8, y = 8, k;
+    var MM = R.M, YR = R.yr;
+    function ink(c) { doc.setTextColor(c[0], c[1], c[2]); }
+    function fill(c, x, yy, w, h) { doc.setFillColor(c[0], c[1], c[2]); doc.rect(x, yy, w, h, "F"); }
+    doc.setLineWidth(0.3); doc.rect(mx, y, tw, 15);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.text("Arbeitszeitkontrolle für", mx + 2, y + 5);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(10.5); doc.text(name || "", mx + 2, y + 11.5);
+    doc.setFontSize(14); doc.text("Jahresübersicht " + R.y, mx + 100, y + 9.5);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(10.5); doc.text(firma || "", mx + tw - 3, y + 9.5, { align: "right" });
+    y += 15;
+    /* Kopfzeile Monate */
+    fill(BLUE, x0, y, 12 * cm, 5); doc.setLineWidth(0.15); doc.rect(mx, y, tw, 5); doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.text("Zusammenstellung", mx + 1.5, y + 3.8);
+    for (k = 0; k < 12; k++) { doc.line(x0 + k * cm, y, x0 + k * cm, y + 5); doc.setFont("helvetica", "normal"); doc.text(JMON[k], x0 + k * cm + cm / 2, y + 3.8, { align: "center" }); }
+    doc.line(x0 + 12 * cm, y, x0 + 12 * cm, y + 5); doc.setFont("helvetica", "bold"); doc.text("Jahr", x0 + 12 * cm + cj / 2, y + 3.8, { align: "center" }); y += 5;
+    var yTop = y;
+    function mv(f, fn) { return MM.map(function (m, i) { return fn ? fn(m, i) : (m[f] ? hm(m[f]) : ""); }); }
+    function row(grp, lab, code, vals, jv, o) {
+      o = o || {}; var h = o.h || rh;
+      if (o.grey) { fill(GREY, x0, y, 12 * cm, h); }
+      doc.setLineWidth(0.1); doc.rect(mx, y, tw, h); doc.line(x0 - cc, y, x0 - cc, y + h); doc.line(x0, y, x0, y + h);
+      for (var q = 1; q <= 12; q++) doc.line(x0 + q * cm, y, x0 + q * cm, y + h);
+      doc.setFont("helvetica", "bold"); doc.setFontSize(6.6); if (grp) doc.text(grp, mx + 1, y + h - 1.1);
+      doc.setFont("helvetica", o.b ? "bold" : "normal"); doc.setFontSize(6.4); if (o.col) ink(o.col); doc.text((o.ind ? "  " : "") + lab, mx + cg + 1, y + h - 1.1); ink(BLK);
+      if (code) { doc.setFont("helvetica", "bold"); doc.text(code, x0 - 1, y + h - 1.1, { align: "right" }); }
+      doc.setFontSize(6.4);
+      vals.forEach(function (t, i) { if (t === "" || t == null) return; doc.setFont("helvetica", o.b ? "bold" : "normal"); if (o.neg && /^-/.test(t)) ink(RED); else if (o.col) ink(o.col); doc.text(t, x0 + (i + 1) * cm - 1.2, y + h - 1.1, { align: "right" }); ink(BLK); });
+      if (jv !== "" && jv != null) { doc.setFont("helvetica", "bold"); if (o.neg && /^-/.test(jv)) ink(RED); doc.text(jv, x0 + 12 * cm + cj - 1.2, y + h - 1.1, { align: "right" }); ink(BLK); }
+      y += h;
+    }
+    function gap(h, g) { if (g) fill(GREY, x0, y, 12 * cm + cj, h); doc.setLineWidth(0.1); doc.rect(mx, y, tw, h); y += h; }
+    var any = function (f) { return YR[f] ? hm(YR[f]) : ""; };
+    var avg = R.pcts.reduce(function (a, b) { return a + b; }, 0) / 12, same = R.pcts.every(function (x) { return x === R.pcts[0]; });
+    row("Anstellung %", "", "", R.pcts.map(pctTxt), same ? pctTxt(R.pcts[0]) : "Ø " + pctTxt(avg), { b: 1 });
+    row("Sollstunden gemäss GAV", "", "", MM.map(function (m) { return m.soll ? hm(m.soll) : ""; }), YR.soll ? hm(YR.soll) : "", { b: 1 });
+    row("Produktive Stunden", "Tagarbeit 06.00 - 20.00 Uhr", "", mv("tag"), any("tag"));
+    row("", "Nachtarbeit 20.00 - 06.00 Uhr", "", mv("night"), any("night"));
+    row("", "Reisezeit (gesamt)", "", mv("reise"), any("reise"), { grey: 1 });
+    row("", "Reisezeitabzug", "", mv("tara"), any("tara"), { grey: 1 });
+    row("", "Total", "", mv("net"), any("net"), { b: 1 });
+    row("Zeitzuschläge", "aus Überschreitung Höchstarbeitszeit", "", mv("z1"), any("z1"));
+    row("", "aus Nacht-, Sonn-, Feiertagsarbeiten", "", mv("", function (m) { return m.z2 + m.z3 ? hm(m.z2 + m.z3) : ""; }), YR.z2 + YR.z3 ? hm(YR.z2 + YR.z3) : "");
+    row("Unproduktive Stunden", "", "", [], "", { b: 1 });
+    var fthT = MM.reduce(function (a, m) { return a + (m.soll || m.fth ? m.fth + m.ft : 0); }, 0);
+    row("", "Feiertage Art. 12.2 GAV", "ft", MM.map(function (m) { return m.soll || m.fth || m.ft ? hmB(m.fth + m.ft) : ""; }), hmB(fthT), { ind: 1 });
+    row("", "Ferien Art. 12.1 GAV", "f", mv("ferien"), any("ferien"), { ind: 1 });
+    row("", "Ferien Guthabenkorrektur", "", mv("", function (m) { return hmB(m.k3); }), hmB(YR.k3), { ind: 2 });
+    row("", "Absenzen, Kurzabsenzen Art. 11 GAV", "a", mv("ab"), any("ab"), { ind: 1 });
+    row("", "Krankheit Art. 13 GAV", "k", mv("krank"), any("krank"), { ind: 1 });
+    row("", "davon Karenz", ".", [], "", { ind: 2, col: ORG });
+    row("", "Unfall Art. 14 GAV", "u", mv("unfall"), any("unfall"), { ind: 1 });
+    [["Schwangerschaftsabsenzen Art. 15 GAV", "s"], ["Mutterschafts-/Vaterschaftsurlaub Art. 15 GAV", "e"], ["Militär-, Zivil- und Schutzdienst Art. 16 GAV", "m"], ["Kurzarbeit und Schlechtwetterausfälle", "ka"], ["betrieblich festgelegte Ausfälle", "ba"], ["Berufsschule", "bs"], ["Kurse", "ku"]].forEach(function (q) { row("", q[0], q[1], [], "", { ind: 1 }); });
+    gap(rh);
+    row("Saldo Vorjahr", "Kompensation Vorjahr", "kv", [], ""); row("", "Auszahlung Vorjahr", "0", MM.map(function (m, i) { return hmB(m.k1); }), hmB(YR.k1)); row("", "nach Kompensation und Auszahlung", "", [], "", { grey: 1 });
+    gap(rh);
+    row("Saldokontrolle laufendes Jahr", "Kompensation laufend", "kj", mv("frei"), any("frei")); row("", "Auszahlung Überstunden", "", MM.map(function (m) { return hmB(m.k2); }), hmB(YR.k2));
+    row("Unbezahlte Absenzen", "Ferien unbezahlt", "fu", [], "", { b: 0 }); row("", "Fehlstunden (Kontrolle)", "fe", [], "");
+    row("Total inkl. Zeitzuschläge", "Stunden produktiv & unproduktiv", "", MM.map(function (m) { return m.show ? hm(m.tot) : ""; }), R.last >= 0 ? hm(YR.tot) : "", { b: 1, h: 4.6 });
+    row("Vergleich", "Stunden zu Soll-Stunden (inkl. Vorjahresstunden)", "", MM.map(function (m) { return m.show ? hmS(m.diff) : ""; }), R.last >= 0 ? hmS(R.kum) : "", { neg: 1, h: 5.2 });
+    row("", "Stunden zu Soll-Stunden (kumuliert)", "", MM.map(function (m) { return m.show ? hmS(m.kum) : ""; }), "", { neg: 1, h: 5.2 });
+    /* Ferienkontrolle */
+    doc.setLineWidth(0.1); doc.rect(mx, y, tw, 6.2);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(6.6); doc.text("Ferienkontrolle", mx + 1, y + 4.2); doc.text("Ferienguthaben Vorjahr", mx + cg + 1, y + 4.2);
+    var fx = [x0, x0 + 2 * cm, x0 + 5 * cm, x0 + 7 * cm, x0 + 10 * cm, x0 + 11.2 * cm]; doc.setFont("helvetica", "normal"); doc.text(hm(R.fv), x0 + cm - 1.2, y + 4.2, { align: "right" });
+    doc.setFont("helvetica", "bold"); doc.text("Ferienguthaben nach GAV", x0 + cm + 1, y + 4.2); doc.setFont("helvetica", "normal"); doc.text(hm(R.fg), x0 + 5 * cm - 1.2, y + 4.2, { align: "right" });
+    doc.setFont("helvetica", "bold"); doc.text("Ferienguthaben total", x0 + 5 * cm + 1, y + 4.2); doc.setFont("helvetica", "normal"); doc.text(hm(R.fv + R.fg), x0 + 7.6 * cm, y + 4.2, { align: "right" });
+    doc.setFont("helvetica", "bold"); doc.text("Ferien bezogen", x0 + 8 * cm, y + 4.2); doc.setFont("helvetica", "normal"); doc.text(hm(YR.ferien), x0 + 10.4 * cm, y + 4.2, { align: "right" });
+    doc.setFont("helvetica", "bold"); doc.text("Ferien (Korrekturen)", x0 + 10.6 * cm, y + 4.2); doc.setFont("helvetica", "normal"); doc.text(hm(YR.k3), x0 + 12 * cm + cj - 1.2, y + 4.2, { align: "right" });
+    y += 6.2;
+    doc.setLineWidth(0.5); doc.rect(mx, yTop - 5, tw, y - yTop + 5);
+    /* Übertrag */
+    y += 4;
+    doc.setLineWidth(0.3); doc.line(mx, y - 1, mx + tw, y - 1);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(9.5); doc.text("Übertrag für das Jahr " + (R.y + 1), mx + 115, y + 5.2);
+    fill(GREY, mx + 161, y, 38, 8); doc.rect(mx + 161, y, 38, 8); doc.text("Stundensaldo", mx + 163, y + 5.2); if (R.saldo < 0) ink(RED); doc.text(hmS(R.saldo), mx + 199 + 20, y + 5.2, { align: "right" }); ink(BLK); doc.rect(mx + 199, y, 22, 8);
+    fill(GREY, mx + 223, y, 34, 8); doc.rect(mx + 223, y, 34, 8); doc.text("Ferien Übertrag", mx + 225, y + 5.2); doc.rect(mx + 257, y, 24, 8); doc.text(hmS(R.fuebertrag), mx + 279, y + 5.2, { align: "right" });
+    y += 14; doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.text("Ich habe die Jahresabrechnung kontrolliert und auf ihre Richtigkeit geprüft", mx, y);
+    y += 8; doc.setFontSize(8.5);
+    doc.text("Visum Mitarbeiter:in", mx, y); doc.line(mx + 34, y, mx + 100, y); doc.text("Visum vorgesetzte Stelle", mx + 112, y); doc.line(mx + 148, y, mx + 214, y); doc.text("Datum", mx + 224, y); doc.line(mx + 236, y, mx + tw, y);
+    doc.setFontSize(6); doc.text("Std.Min. Reisezeitabzug höchstens 25 Min./Tag (ab 1.4.2027: 20, ab 1.4.2028: 15). Zuschläge: " + R.zs.r1 + " % über " + R.zs.h + " Std./Woche, " + R.zs.r2 + " % Nachtarbeit (20–06 Uhr), " + R.zs.r3 + " % Sonn-/Feiertagsarbeit. Nicht geführte Zeilen bleiben leer.", mx, y + 5);
+    return doc;
+  }
+  function monRows(R, m) {
+    var last = new Date(R.y, m + 1, 0).getDate(), D = R.D[m], W = R.W[m], days = [], d;
+    for (d = 1; d <= last; d++) days.push(d);
+    function dv(f) { return days.map(function (dd) { var c = D[dd]; return c && c[f] ? hmS(c[f]) : ""; }); }
+    return {
+      last: last, days: days,
+      rows: [
+        { l: "Sollstunden", v: days.map(function (dd) { var dt = new Date(R.y, m, dd), w = dt.getDay(); return w >= 1 && w <= 5 && R.fd && dt >= R.fd && sollDay(dt, R.pcts[m]) ? hm(sollDay(dt, R.pcts[m])) : ""; }) },
+        { l: "Feiertage ft (bezahlt)", v: days.map(function (dd) { var dt = new Date(R.y, m, dd), f = feierDay(dt, R.pcts[m]); return R.fd && dt >= R.fd && f ? hm(f) : ""; }), title: days.map(function (dd) { var q = new Date(R.y, m, dd); return feiertag(q) || halbtag(q); }) },
+        { l: "Gutschrift von Hand (Std.)", key: "ft", man: 1 },
+        { l: "Tagarbeit 06.00–20.00", v: dv("tag") },
+        { l: "Nachtarbeit 20.00–06.00", v: dv("night") },
+        { l: "Reisezeit (gesamt)", v: dv("reise") },
+        { l: "Reisezeitabzug max. " + taraTxt(R.y + "-" + pad(m + 1) + "-01", R.y + "-" + pad(m + 1) + "-" + pad(last)) + "'", v: dv("tara") },
+        { l: "Tagestotal inkl. Reisezeit", v: days.map(function (dd) { var c = D[dd]; return c && c.net ? hmS(c.net) : ""; }), b: 1 },
+        { l: "Wochentotal", v: days.map(function (dd) { return W[dd] ? hmS(W[dd]) : ""; }), b: 1 },
+        { l: "Zuschlag " + R.zs.r1 + "% Höchstarbeitszeit", v: dv("z1") },
+        { l: "Zuschlag " + R.zs.r2 + "% Nachtarbeit", v: dv("z2") },
+        { l: "Zuschlag " + R.zs.r3 + "% Sonn-/Feiertag", key: "z3", man: 1 },
+        { l: "Ferien", v: dv("ferien") },
+        { l: "Krankheit", v: dv("krank") },
+        { l: "Unfall", v: dv("unfall") },
+        { l: "Frei / Überstunden", v: dv("frei") },
+        { l: "Weitere Absenzen (Std.)", key: "ab", man: 1 }
+      ]
+    };
+  }
+  function buildMonatPdf(R, m, name, firma) {
+    var J = window.jspdf && window.jspdf.jsPDF; if (!J) return null;
+    var doc = new J({ orientation: "landscape", unit: "mm", format: "a4" });
+    var GREY = [242, 242, 242], DGREY = [217, 217, 217], YEL = [255, 255, 153], RED = [192, 0, 0], BLK = [0, 0, 0];
+    var mx = 8, tw = 281, cl = 42, cs = 9, nd = new Date(R.y, m + 1, 0).getDate(), cw = (tw - cl - cs) / 31, rh = 3.5, y = 7, k, mm = monLoad(R.y, m), M = R.M[m], D = R.D[m], W = R.W[m];
+    var xd = mx + cl, xs = xd + 31 * cw;
+    function dinfo(dd) { var dt = new Date(R.y, m, dd), w = dt.getDay(); return { dt: dt, we: w === 0 || w === 6, red: w === 0 || !!feiertag(dt), wd: w }; }
+    function fill(c, x, yy, w, h) { doc.setFillColor(c[0], c[1], c[2]); doc.rect(x, yy, w, h, "F"); }
+    function ink(c) { doc.setTextColor(c[0], c[1], c[2]); }
+    function thick(yy) { doc.setLineWidth(0.5); doc.line(mx, yy, mx + tw, yy); }
+    /* Kopf */
+    doc.setLineWidth(0.3); doc.rect(mx, y, tw, 8);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(14); doc.text("A r b e i t s z e i t k o n t r o l l e   " + R.y, mx + 2, y + 5.8);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.text(firma || "", mx + tw - 2, y + 5.6, { align: "right" });
+    y += 9.5;
+    var ib = [["Mitarbeiter:in", name || "", ""], ["Anstellung %", String(Math.round(R.pcts[m] * 100) / 100), "im " + MNAME[m]], ["Saldo für das Jahr", String(R.y), M.show ? hmS(M.saldo) : ""]];
+    doc.setLineWidth(0.2);
+    ib.forEach(function (r, q) { var yy = y + q * 4.6; doc.rect(mx, yy, 34, 4.6); doc.rect(mx + 34, yy, 56, 4.6); doc.setFont("helvetica", "bolditalic"); doc.setFontSize(7.5); doc.text(r[0], mx + 1.2, yy + 3.3); doc.setFontSize(8.5); doc.text(r[1], mx + 34 + (r[2] ? 14 : 28), yy + 3.3, { align: "center" }); if (r[2]) { doc.setFontSize(8); if (q === 2 && M.show && M.saldo < 0) ink(RED); doc.text(r[2], mx + 34 + (q === 1 ? 42 : 42), yy + 3.3, { align: "center" }); ink(BLK); } });
+    doc.setFont("helvetica", "bold"); doc.setFontSize(17); doc.text(MNAME[m], mx + 96, y + 6.5);
+    doc.setFont("helvetica", "bolditalic"); doc.setFontSize(7.5); doc.text("Saldo Monat + / -", mx + 96, y + 12); fill(YEL, mx + 135, y + 8.4, 15, 4.6); doc.rect(mx + 135, y + 8.4, 15, 4.6); doc.setFontSize(8); if (M.show && M.diff < 0) ink(RED); doc.text(M.show ? hmS(M.diff) : "", mx + 149, y + 11.8, { align: "right" }); ink(BLK);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.text("Gelb = Eingabefelder (die App füllt die Zeilen aus dem Wochenrapport)", mx + 155, y + 11.8);
+    try { if (spMode() === "pauschal") { var pv = spPausch(spEmail(), R.y, m); doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.text("Spesenpauschale " + MNAME[m] + ": CHF " + spChf(pv), mx + 155, y + 5.6); doc.setFont("helvetica", "normal"); doc.setFontSize(6.5); doc.text("Zusätzliche Spesen (Parkplatz usw.) siehe Wochenrapport", mx + 155, y + 8.6); } } catch (e) { }
+    y += 15;
+    /* Raster-Helfer */
+    function grid(h) { doc.setLineWidth(0.1); doc.rect(mx, y, tw, h); doc.line(xd, y, xd, y + h); for (var q = 1; q <= 31; q++) doc.line(xd + q * cw, y, xd + q * cw, y + h); doc.line(xs, y, xs, y + h); }
+    function line(label, fn, o) {
+      o = o || {}; var h = o.h || rh, i, tot = 0, has = false;
+      if (o.top) thick(y);
+      for (i = 1; i <= nd; i++) { var di = dinfo(i), bg = di.we ? (o.yel ? DGREY : GREY) : (o.yel ? YEL : null); if (bg) fill(bg, xd + (i - 1) * cw, y, cw, h); }
+      if (o.yel) fill(YEL, xs, y, cs, h);
+      if (o.lab) fill(o.lab, mx, y, cl, h);
+      grid(h); doc.setFont("helvetica", o.b ? "bold" : "normal"); doc.setFontSize(o.lfs || 6.4); doc.text(label, mx + 1.2, y + h - 1.0);
+      for (i = 1; i <= nd; i++) { var v = fn ? fn(i) : 0; if (v) { var di2 = dinfo(i); has = true; tot += v; doc.setFont("helvetica", o.b ? "bold" : "normal"); doc.setFontSize(o.fs || 5.6); if (o.red && di2.red) ink(RED); doc.text(hmS(v), xd + i * cw - 0.5, y + h - 1.0, { align: "right" }); ink(BLK); } }
+      if (has && !o.nosum) { doc.setFont("helvetica", "bold"); doc.setFontSize(5.8); doc.text(hmS(o.sum != null ? o.sum : tot), xs + cs - 0.6, y + h - 1.0, { align: "right" }); }
+      y += h;
+    }
+    function sec(label, note) { doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.text(label, mx + 0.5, y + 3.7); if (note) { doc.setFont("helvetica", "normal"); doc.setFontSize(5.8); doc.text(note, mx + 52, y + 3.7); } thick(y + 4.5); y += 4.8; }
+    /* KW / Tag / Wochentag */
+    var kw = [], i2 = 1; while (i2 <= nd) { var dt = new Date(R.y, m, i2), wd = (dt.getDay() + 6) % 7, span = Math.min(nd - i2 + 1, 7 - wd); kw.push([i2, span, isoWeek(dt).w]); i2 += span; }
+    grid(3.4); doc.setFont("helvetica", "normal"); doc.setFontSize(6); doc.text("Kalenderwoche", mx + 1.2, y + 2.6);
+    kw.forEach(function (q) { doc.text(String(q[2]), xd + (q[0] - 1) * cw + cw / 2, y + 2.6, { align: "center" }); }); y += 3.4;
+    (function () { var h = 5; for (var i = 1; i <= nd; i++) { var di = dinfo(i); if (di.we) fill(GREY, xd + (i - 1) * cw, y, cw, h); } grid(h); doc.setFont("helvetica", "bolditalic"); doc.setFontSize(8); doc.text("Tag", mx + 1.2, y + 3.8);
+      for (i = 1; i <= nd; i++) { di = dinfo(i); doc.setFont("helvetica", "bold"); doc.setFontSize(8); if (di.red) ink(RED); doc.text(pad(i), xd + (i - 0.5) * cw, y + 3.8, { align: "center" }); ink(BLK); } y += h; })();
+    (function () { var h = 3; for (var i = 1; i <= nd; i++) { var di = dinfo(i); if (di.we) fill(GREY, xd + (i - 1) * cw, y, cw, h); } grid(h); doc.setFontSize(5.5);
+      for (i = 1; i <= nd; i++) { di = dinfo(i); doc.setFont("helvetica", "normal"); if (di.red) ink(RED); doc.text(WDS[di.wd], xd + (i - 0.5) * cw, y + 2.3, { align: "center" }); ink(BLK); } y += h; })();
+    var fdOk = function (dt) { return R.fd && dt >= R.fd; };
+    line("Sollstunden", function (i) { var d2 = dinfo(i); return d2.wd >= 1 && d2.wd <= 5 && fdOk(d2.dt) ? sollDay(d2.dt, R.pcts[m]) : 0; }, { red: 1, sum: M.soll });
+    line("Feiertage", function (i) { var d2 = dinfo(i); return fdOk(d2.dt) ? feierDay(d2.dt, R.pcts[m]) : 0; }, { red: 1 });
+    thick(y);
+    sec("Produktivstunden");
+    function dv(f) { return function (i) { var c = D[i]; return c && c[f] ? c[f] : 0; }; }
+    line("00.00-06.00h", dv("n1"), { yel: 1, lab: [236, 236, 218] }); line("06.00-20.00h", dv("tag"), { yel: 1, lab: [236, 236, 218] }); line("20.00-24.00h", dv("n2"), { yel: 1, lab: [236, 236, 218] });
+    line("Tagestotal inkl. bezahlte Reisezeit", dv("net"), { b: 1, top: 1, sum: M.net, lfs: 6.2 });
+    line("Wochentotal", function (i) { return W[i] || 0; }, { b: 1, nosum: 1 });
+    sec("Gutschriften und Zuschläge", "1) " + R.zs.r1 + "% Zeitzuschlag für Überschreitung Höchstarbeitszeit        2) " + R.zs.r2 + "% Zeitzuschlag für Nachtarbeit        3) " + R.zs.r3 + "% Zeitzuschlag für Sonn- und Feiertagsarbeit");
+    line("Gutschrift \"ft\"", function (i) { var d2 = dinfo(i), c = D[i]; return (fdOk(d2.dt) ? feierDay(d2.dt, R.pcts[m]) : 0) + (c && c.ft ? c.ft : 0); }, { red: 1 });
+    line("Zuschlag 1)", dv("z1")); line("Zuschlag 2)", dv("z2")); line("Zuschlag 3)", dv("z3"), { yel: 1 });
+    sec("Unproduktive Stunden");
+    line("Ferien", dv("ferien"), { yel: 1 }); line("Kompensation Vorjahr", null, { yel: 1 }); line("Kompensation laufend", dv("frei"), { yel: 1 }); line("Absenzen, Kurzabsenzen", dv("ab"), { yel: 1 }); line("Krankheit", dv("krank"), { yel: 1 }); line("Unfall", dv("unfall"), { yel: 1 });
+    ["Schwangerschaftsabsenzen", "Mutterschafts-/ Vaterschaftsurlaub", "Militär-, Zivil- und Schutzdienst", "Berufsschule", "Kurse", "Kurzarbeit und Schlechtwetter", "betrieblich festgelegte Ausfälle", "Ferien unbezahlt", "Fehlstunden unbezahlt"].forEach(function (l2) { line(l2, null, { yel: 1 }); });
+    line("Unproduktive Std. Total", function (i) { var c = D[i]; return c ? (c.ferien || 0) + (c.frei || 0) + (c.ab || 0) + (c.krank || 0) + (c.unfall || 0) : 0; }, { b: 1, top: 1 });
+    sec("Steuerung & Korrekturen", "Korrektur-Tage mit einem x markieren =>");
+    line("Karenztag (Krankheit)", null, { yel: 1 }); line("Tag ausschliessen", null, { yel: 1 });
+    thick(y);
+    y += 2.5; doc.setFont("helvetica", "bold"); doc.setFontSize(6.8); doc.text("manuelle Korrekturen", mx + 0.5, y + 3.2);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(6.4);
+    [["Ausbezahlte Stunden Vorjahressaldo", mm.k1, 40, 90], ["Ausbezahlte Stunden laufendes Jahr (Überstunden)", mm.k2, 112, 188], ["Gutschrift / Abzug Ferien", mm.k3, 210, 250]].forEach(function (q, i) { var x1 = mx + q[2]; doc.text(q[0], x1, y + 3.2); var bx = mx + q[3]; fill(YEL, bx, y, 17, 4.4); doc.rect(bx, y, 17, 4.4); doc.setFont("helvetica", "bold"); doc.text(q[1] ? String(q[1]) : "", bx + 16, y + 3.2, { align: "right" }); doc.setFont("helvetica", "normal"); });
+    y += 7; fill(YEL, mx + 42, y, tw - 42, 11); doc.setLineWidth(0.2); doc.rect(mx, y, tw, 11); doc.line(mx + 42, y, mx + 42, y + 11); doc.setFontSize(6.4); doc.text("Bemerkungen", mx + 1, y + 3.2);
+    var bl = doc.splitTextToSize(String(mm.bem || ""), tw - 48); bl.slice(0, 3).forEach(function (t, i) { doc.text(t, mx + 44, y + 3.4 + i * 3.4); });
+    y += 14; doc.setFontSize(6.4); doc.text("Ich habe die Monatsabrechnung kontrolliert und auf ihre Richtigkeit geprüft", mx, y);
+    y += 6; doc.setFontSize(8);
+    doc.text("Visum Mitarbeiter:in", mx, y); doc.line(mx + 32, y, mx + 100, y); doc.text("Visum vorgesetzte Stelle", mx + 112, y); doc.line(mx + 148, y, mx + 214, y); doc.text("Datum", mx + 224, y); doc.line(mx + 236, y, mx + tw, y);
+    doc.setFontSize(5.8); doc.text("Std.Min. Zuschläge: " + R.zs.r1 + " % über " + R.zs.h + " Std./Woche, " + R.zs.r2 + " % Nachtarbeit (20–06 Uhr), " + R.zs.r3 + " % Sonn-/Feiertagsarbeit. Nicht geführte Zeilen (Unfall, Berufsschule, Kurse …) bleiben leer.", mx, y + 4);
+    return doc;
+  }
+  function closeJahr() { var o = $("jahr"); if (o) o.remove(); var q = $("monat"); if (q) q.remove(); }
+  async function sharePdf(doc, fn, label, msg) {
+    var blob = doc.output("blob"), file = null;
+    try { file = new File([blob], fn, { type: "application/pdf" }); } catch (e) { }
+    if (isMobile() && file && navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+      try { await navigator.share({ files: [file], title: fn.replace(/\.pdf$/, "") }); return true; }
+      catch (e) { if (e && e.name === "AbortError") return false; }
+    }
+    showFallback(blob, doc, fn, file, label); return false;
+  }
+  /* Regie-Rapporte und Abnahmeprotokolle samt Fotos werden 14 Tage nach der letzten Änderung gelöscht (höchstens 1x pro Tag und Gerät) */
+  async function aufraeumen() {
+    try {
+      if (isDemo() || !sb || !user || !navigator.onLine) return;
+      var t = dmy(new Date()), k = "wr2:aufr:" + (user.id || user.email || "");
+      if (localStorage.getItem(k) === t) return;
+      var r = await sb.rpc("aufraeumen_regie"); if (!r.error) { localStorage.setItem(k, t); spSweep(); }
+    } catch (e) { }
+  }
+  function tdStyle(b) { return "padding:3px 4px;border:1px solid var(--line);text-align:right;white-space:nowrap;font-weight:" + (b ? 700 : 400); }
+  function openUebersicht() {
+    closeJahr(); var ex = $("uebers"); if (ex) ex.remove();
+    var mb = el("button", { type: "button", "class": "btn primary", text: "Monat (Arbeitszeitkontrolle)" }), jb = el("button", { type: "button", "class": "btn primary", text: "Jahr (Jahresübersicht)" });
+    var cb = el("button", { type: "button", "class": "btn", text: "Abbrechen" });
+    var sheet = el("div", { "class": "sheet" }, [el("h2", { text: "Übersicht wählen" }), el("p", { text: "Welche Übersicht möchtest du sehen?" }), el("div", { "class": "actions", style: "flex-direction:column;align-items:stretch" }, [mb, jb, cb])]);
+    var ov = el("div", { "class": "overlay sites", id: "uebers", role: "dialog", "aria-modal": "true", "aria-label": "Übersicht wählen" }, [sheet]);
+    function shut() { ov.remove(); }
+    mb.addEventListener("click", function () { shut(); openMonat(); }); jb.addEventListener("click", function () { shut(); openJahr(); });
+    cb.addEventListener("click", shut); ov.addEventListener("click", function (e) { if (e.target === ov) shut(); });
+    document.body.appendChild(ov);
+  }
+
+  /* ---------- Gleitzeit-Auswertung pro Mitarbeiter (nur Administratoren) ---------- */
+  function gleitCalc(rows, y, mo) {
+    var zs = zsGet(), end = new Date(y, mo + 1, 0), P = {}, locP = null, meM = pensMail() || "ich";
+    function pctF(p, dt) { /* Pensum der Person; fehlt es, wird mit 100 % gerechnet und die Person als «fehlt» markiert */
+      var l = pensOf(p.em), v = pensAt(l, dt.getFullYear(), dt.getMonth());
+      if (v) return v;
+      if (p.em === meM && !pensSrv()) { locP = locP || localPens().map(function (x) { return x; }); v = pensAt(locP, dt.getFullYear(), dt.getMonth()); if (v) return v; return 100; } /* eigenes Gerät ohne Cloud-Pensum */
+      p.fehlt = true; return 100;
+    }
+    rows.forEach(function (r) {
+      var em = String(r.email || "").toLowerCase(), d = r.data || {}, p = P[em] || (P[em] = { em: em, name: "", D: {}, fd: null });
+      if (String(d.name || "").trim()) p.name = String(d.name).trim();
+      var mon = fromKey(r.week), days = deserialize(d.days), wt = 0;
+      days.forEach(function (list, di) {
+        var dt = addDays(mon, di), c = dayCalc(list, absSoll(dt, pctF(p, dt)), key(dt)); wt += c.net;
+        if (c.any && (!p.fd || dt < p.fd)) p.fd = dt;
+        if (dt.getFullYear() === y && dt <= end) { c.z2 = Math.round(c.night * rate(zs.r2) / 100); p.D[key(dt)] = c; }
+      });
+      var over = wt - pmin(zs.h), fri = addDays(mon, 4);
+      if (over > 0 && fri.getFullYear() === y && fri <= end) { var k = key(fri); (p.D[k] || (p.D[k] = blankDay())).z1 = Math.round(over * rate(zs.r1) / 100); }
+    });
+    return Object.keys(P).map(function (em) {
+      var p = P[em], o = { em: em, name: p.name, fehlt: false, pct: 0, work: 0, abs: 0, zus: 0, soll: 0, kum: 0, fth: 0, fer: 0, frj: 0, has: !!p.fd, D: p.D };
+      if (!p.fd) return o;
+      var dd = new Date(Math.max(p.fd.getTime(), new Date(y, 0, 1).getTime())), ksoll = 0, kist = 0, now0 = new Date(), t0 = new Date(now0.getFullYear(), now0.getMonth(), now0.getDate()), tdy = addDays(t0, -(((t0.getDay() + 2) % 7) || 7)); /* Überstunden nur wochenweise: gezählt wird bis und mit dem letzten Freitag einer abgeschlossenen Woche (ab Samstag) */
+      o.lim = tdy;
+      while (dd <= end && dd <= tdy) {
+        var c = p.D[key(dd)], pc = pctF(p, dd), so = sollDay(dd, pc), ist = 0;
+        if (c) ist = c.net + c.ferien + c.krank + c.unfall + c.frei + c.z1 + c.z2;
+        ksoll += so; kist += ist + feierDay(dd, pc);
+        if (dd.getMonth() === mo) { o.soll += so; o.fth += feierDay(dd, pc); o.pct = pc; if (c) { o.work += c.net; o.abs += c.ferien + c.krank + c.unfall + c.frei; o.zus += c.z1 + c.z2; } }
+        if (c) { o.fer += c.ferien; o.frj += c.frei; }
+        dd.setDate(dd.getDate() + 1);
+      }
+      o.fehlt = !!p.fehlt; o.ist = o.work + o.abs + o.zus + o.fth; o.saldo = o.ist - o.soll; o.kum = kist - ksoll;
+      return o;
+    }).sort(function (a, b) { return (a.name || a.em).localeCompare(b.name || b.em); });
+  }
+  function closeFeier() { var o = $("feier"); if (o) o.remove(); }
+  /* ---------- Jahresabschluss (nur Administrator): Archiv auf dem Gerät, Überträge ins neue Jahr, Aufräumen ---------- */
+  var AB_JSZIP = "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";
+  function abName(t) { return String(t == null ? "" : t).replace(/[\\\/:*?"<>|\r\n]+/g, "_").replace(/\s+/g, " ").trim().slice(0, 60) || "ohne_Name"; }
+  function abB64(d) { d = String(d || ""); var i = d.indexOf("base64,"); return i >= 0 ? d.slice(i + 7) : d; }
+  function abExt(mime, name) { var m = /\.([A-Za-z0-9]{2,5})$/.exec(String(name || "")); if (m) return ""; return { "application/pdf": ".pdf", "image/jpeg": ".jpg", "image/png": ".png" }[String(mime || "").toLowerCase()] || ""; }
+  async function abData(yy) {
+    var r = await sb.rpc("firma_wochen", { p_von: key(mondayOf(new Date(yy, 0, 1))), p_bis: key(new Date(yy, 11, 31)) });
+    if (r.error) throw new Error(sharedMsg(r.error));
+    await pensLoad();
+    var D = { y: yy, rows: r.data || [], tmpMail: {}, members: [], kx: {}, P: [], emps: [], tmps: [] };
+    try { var ml = await sb.rpc("members_list"); if (!ml.error && Array.isArray(ml.data)) { D.members = ml.data; ml.data.forEach(function (x) { if (x.rolle === "temporaer") D.tmpMail[String(x.email).toLowerCase()] = 1; }); } } catch (e) { }
+    try { var kr = await sb.rpc("konten_list", { p_jahr: yy }); if (!kr.error && Array.isArray(kr.data)) kr.data.forEach(function (x) { D.kx[String(x.email).toLowerCase()] = x; }); } catch (e) { }
+    var emps = {}, tmps = {};
+    for (var mo = 0; mo < 12; mo++) {
+      var all = gleitCalc(D.rows, yy, mo); D.P.push(all);
+      all.forEach(function (o) { var tgt = D.tmpMail[o.em] ? tmps : emps; if (!tgt[o.em]) tgt[o.em] = { em: o.em, name: o.name || "" }; if (o.name) tgt[o.em].name = o.name; });
+    }
+    function lst(m) { return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return String(a.name || a.em).localeCompare(String(b.name || b.em), "de"); }); }
+    D.emps = lst(emps); D.tmps = lst(tmps);
+    return D;
+  }
+  function abCarry(D) { /* Überstunden und Ferien am Jahresende pro Mitarbeiter (Temporäre haben keine Konten) */
+    var dec = D.P[11] || [], by = {}, ems = {}, out = [];
+    dec.forEach(function (o) { by[o.em] = o; if (!D.tmpMail[o.em]) ems[o.em] = 1; });
+    Object.keys(D.kx).forEach(function (e) { if (!D.tmpMail[e]) ems[e] = 1; });
+    Object.keys(ems).sort().forEach(function (em) {
+      var o = by[em] || {}, K = D.kx[em] || {}, ue0 = pmin(K.ue_vorjahr), us0 = pmin(K.ue_start), fa = Math.round(rate(K.f_anspruch) * 480), fv0 = Math.round(rate(K.f_vortrag) * 480);
+      var ue = Math.round(ue0 + us0 + (o.kum || 0) - (o.frj || 0)), rest = Math.max(0, fa + fv0 - (o.fer || 0));
+      var tage = String(Math.round(rest / 480 * 100) / 100);
+      out.push({ em: em, name: o.name || (D.emps.filter(function (x) { return x.em === em; })[0] || {}).name || "", ue: ue, tage: tage, fa: K.f_anspruch || "" });
+    });
+    return out;
+  }
+  async function abZip(D, say) {
+    await expLoad(AB_JSZIP, function () { return window.JSZip; });
+    var yy = D.y, z = new window.JSZip(), fehler = [], crit = 0, firma = (memberGet() || {}).firma || "";
+    var von = yy + "-01-01", bis = yy + "-12-31";
+    function bad(t, c) { fehler.push(t); if (c) crit++; }
+    function lerr(e) { return !!e && !/schema cache|could not find|does not exist/i.test(String(e.message || "")); }
+    var J = { app: "wochenrapport", archiv: yy, erstellt: new Date().toISOString(), firma: firma, mitarbeiter: D.members, wochen: D.rows, konten: D.kx };
+    say("Baustellen und Rapporte werden gelesen …");
+    var sites = []; try { var sr = await sb.from("sites").select("nr,name,name2,hin,zur,farben"); if (sr.error) sr = await sb.from("sites").select("nr,name,name2,hin,zur"); if (sr.error) throw sr.error; sites = sr.data || []; } catch (e) { bad("Baustellenliste nicht gelesen", 1); }
+    J.baustellen = sites;
+    try { var rr = await sb.rpc("firma_reports", { p_von: von, p_bis: bis }); if (rr.error) throw rr.error; J.baustellenrapporte = rr.data || []; } catch (e) { bad("Baustellenrapporte nicht gelesen", 1); }
+    try { var sp = await sb.rpc("firma_spesen"); if (!sp.error) J.spesen_einstellung = sp.data; } catch (e) { }
+    try { var kl = await sb.rpc("kalk_list"); if (!kl.error) J.kalkulator = kl.data; else if (lerr(kl.error)) bad("Kalkulationen nicht gelesen", 1); } catch (e) { bad("Kalkulationen nicht gelesen", 1); }
+    try { var al = await sb.rpc("ausmass_list"); if (!al.error) J.ausmass = al.data; else if (lerr(al.error)) bad("Ausmass nicht gelesen", 1); } catch (e) { bad("Ausmass nicht gelesen", 1); }
+    J.regie = []; J.stundenvorgaben = {}; var nrs = sites.map(function (x) { return String(x.nr); });
+    var fileN = 0;
+    for (var i = 0; i < nrs.length; i++) {
+      var nr = nrs[i], sn = abName(nr + " " + ((sites[i] && sites[i].name) || ""));
+      say("Baustelle " + (i + 1) + " von " + nrs.length + ": " + nr + " …");
+      try { var rg = await sb.rpc("regie_list", { p_site: nr }); if (rg.error) throw rg.error; (rg.data || []).forEach(function (x) { J.regie.push({ site_nr: nr, nr: x.nr, data: x.data, updated: x.updated, autor: x.autor }); }); } catch (e) { bad("Regie " + nr + " nicht gelesen", 1); }
+      try { var so = await sb.rpc("soll_get", { p_site: nr }); if (!so.error && so.data && so.data[0]) J.stundenvorgaben[nr] = so.data[0]; } catch (e) { }
+      try { var dl = await sb.rpc("dateien_list", { p_site: nr }); if (dl.error && lerr(dl.error)) bad("Dateiliste " + nr + " nicht gelesen", 1);
+        if (!dl.error && Array.isArray(dl.data)) for (var q = 0; q < dl.data.length; q++) { var f = dl.data[q];
+          try { var g = await dateiGet(f.id); var gd = Array.isArray(g.data) ? g.data[0] : g.data; if (g.error || !gd) throw 0; var nm = abName(gd.name || f.name || ("Datei" + f.id)); z.file("Dateien/" + sn + "/" + abName(f.ordner || "") + "/" + nm + abExt(gd.mime, nm), abB64(gd.data), { base64: true }); fileN++; } catch (e) { bad("Datei " + (f.name || f.id) + " (" + nr + ") nicht gelesen", 1); } } } catch (e) { bad("Dateien " + nr + " nicht gelesen"); }
+      try { var ofr = await offRpc("offerte_get", { p_site: nr }); var od = ofr && !ofr.er && (Array.isArray(ofr.data) ? ofr.data[0] : ofr.data);
+        if (od && Array.isArray(od.o_seiten)) od.o_seiten.forEach(function (pg, k) { z.file("Offerten/" + sn + "/Offerte_Seite" + (k + 1) + ".jpg", abB64(pg), { base64: true }); fileN++; }); } catch (e) { bad("Offerte " + nr + " nicht gelesen"); }
+      for (var kk = 0; kk < 2; kk++) { var kd = ["rapport", "regie"][kk];
+        try { var fl = await sb.rpc("foto_list_site", { p_kind: kd, p_site: nr }); if (fl.error && lerr(fl.error)) bad("Fotoliste " + nr + " nicht gelesen", 1);
+          if (!fl.error && Array.isArray(fl.data)) for (var u = 0; u < fl.data.length; u++) { var x = fl.data[u];
+            try { var gf = await fotoHole(x.id); var fd = Array.isArray(gf.data) ? gf.data[0] : gf.data; if (gf.error || !fd) throw 0; var pr = String(x.ref || "").split("|"); z.file("Fotos/" + sn + "/" + kd + "/" + abName((pr[2] || "") + "_" + x.id) + ".jpg", abB64(fd.data), { base64: true }); fileN++; } catch (e) { bad("Foto " + x.id + " (" + nr + ") nicht gelesen", 1); } } } catch (e) { bad("Fotoliste " + nr + " nicht gelesen", 1); } }
+    }
+    say("Excel wird erstellt …");
+    try { await expLoad(AB_JSZIP, function () { return window.JSZip; }); var X = await expCollect(D.rows, von, bis, "*", true, true); var xb = await expXlsx(X); z.file("Auswertung_" + yy + ".xlsx", xb); } catch (e) { bad("Excel nicht erstellt: " + ((e && e.message) || e), 1); }
+    say("Stundenübersicht (PDF) wird erstellt …");
+    try { var pd = buildGleitYearPdf({ y: yy, P: D.P, emps: D.emps, tmps: D.tmps, kx: D.kx }, firma, ""); if (!pd) throw new Error("PDF-Bibliothek nicht geladen"); if (pd.empty) bad("Stundenübersicht: keine Daten für das Jahr"); else z.file("Stundenuebersicht_" + yy + ".pdf", pd.output("arraybuffer")); } catch (e) { bad("Stundenübersicht nicht erstellt: " + ((e && e.message) || e), 1); }
+    z.file("Sicherung_" + yy + ".json", JSON.stringify(J));
+    var carry = abCarry(D);
+    z.file("LIESMICH.txt", "Archiv Wochenrapport " + yy + " (" + firma + ")\r\nErstellt am " + dmy(new Date()) + "\r\n\r\n" +
+      "Auswertung_" + yy + ".xlsx  Stunden pro Tag, Baustelle und Mitarbeiter, Spesen, Regie (zum Nachschauen in Excel)\r\n" +
+      "Stundenuebersicht_" + yy + ".pdf  Jahresübersicht pro Mitarbeiter mit Überstunden und Ferien\r\n" +
+      "Sicherung_" + yy + ".json  alle Rohdaten (Wochen, Baustellen, Rapporte, Regie, Konten); mit jedem Texteditor lesbar\r\n" +
+      "Dateien, Offerten, Fotos  abgelegte Dateien, Offerten ohne Preise und Fotos pro Baustelle\r\n\r\n" +
+      "Übertrag ins Jahr " + (yy + 1) + ":\r\n" + carry.map(function (c) { return " " + (c.name || c.em) + ": Überstunden " + hmS(c.ue) + " Std.Min, Ferien " + c.tage + " Tage"; }).join("\r\n") +
+      (fehler.length ? "\r\n\r\nHinweise:\r\n- " + fehler.join("\r\n- ") : "") + "\r\n");
+    say("ZIP-Datei wird gepackt …");
+    var blob = await z.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 3 } }, function (m) { say("ZIP-Datei wird gepackt … " + Math.round(m.percent) + " %"); });
+    return { blob: blob, fehler: fehler, crit: crit, files: fileN };
+  }
+  function abFallback(blob, fn, file) { /* ZIP zum Speichern anbieten (über dem Abschluss-Fenster) */
+    showFallback(blob, { output: function () { return ""; } }, fn, file, "Archiv");
+    var so = $("sheet"); if (!so) return; so.style.zIndex = "100";
+    var ln = so.querySelector("a.btn.primary"); if (ln) { ln.setAttribute("download", fn); ln.removeAttribute("target"); ln.textContent = "Archiv speichern"; }
+    var pp = so.querySelector("p"); if (pp) pp.textContent = "Tippe auf «Archiv speichern». Die ZIP-Datei landet im Ordner «Downloads» beziehungsweise unter «In Dateien sichern». Am PC entpacken und ablegen. " + fn;
+    Array.prototype.forEach.call(so.querySelectorAll("button"), function (bt) { if (/Vorschau/.test(bt.textContent)) bt.remove(); });
+  }
+  function openAbschluss() {
+    var old = $("abschl"); if (old) old.remove();
+    var now = new Date(), yy0 = now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1;
+    var yi = el("input", { type: "number", inputmode: "numeric", min: "2020", max: "2100", value: String(yy0), "aria-label": "Jahr, das abgeschlossen wird" });
+    var b1 = el("button", { type: "button", "class": "btn primary", text: "1. Archiv erstellen und sichern" }), b2 = el("button", { type: "button", "class": "btn", text: "2. Übertrag prüfen" });
+    var cf = el("input", { type: "text", autocomplete: "off", autocapitalize: "characters", placeholder: "ABSCHLIESSEN", "aria-label": "Zur Bestätigung ABSCHLIESSEN schreiben" }), b3 = el("button", { type: "button", "class": "btn primary", text: "3. Jahr abschliessen" }), cl = el("button", { type: "button", "class": "btn", text: "Schliessen" });
+    var msg = el("div", { "class": "status", role: "status" }), tab = el("div", {}), D = null, arch = false, archY = 0, archSig = "";
+    b3.disabled = true;
+    function abSig(d) { var t = JSON.stringify((d && d.rows) || []), h = 0, i; for (i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return t.length + ":" + h; }
+    function say(t, c) { msg.textContent = t; msg.className = "status" + (c ? " " + c : ""); }
+    function upd() { b3.disabled = !(arch && D && cf.value.trim().toUpperCase() === "ABSCHLIESSEN"); }
+    cf.addEventListener("input", upd); yi.addEventListener("input", function () { arch = false; upd(); });
+    function yr() { var v = parseInt(yi.value, 10); return v >= 2020 && v <= 2100 ? v : 0; }
+    function guard() { if (isDemo()) { say(DEMO_MSG, "bad"); return false; } if (!sb || !user || !navigator.onLine) { say("Dafür brauchst du Internet und die Anmeldung.", "bad"); return false; } if (!yr()) { say("Bitte ein gültiges Jahr eingeben.", "bad"); return false; } return true; }
+    async function load() { try { await flush(); } catch (e) { } D = await abData(yr()); return D; }
+    function showCarry() {
+      tab.textContent = ""; var C = abCarry(D);
+      tab.appendChild(el("div", { "class": "lbl", style: "margin-top:10px", text: "Übertrag ins Jahr " + (D.y + 1) }));
+      if (!C.length) tab.appendChild(el("div", { "class": "status", text: "Keine Mitarbeiter mit Daten gefunden." }));
+      C.forEach(function (c) { tab.appendChild(el("div", { "class": "srow stack", style: "font-variant-numeric:tabular-nums" }, [el("b", { text: c.name || c.em }), el("div", { "class": "status", text: "Überstunden " + hmS(c.ue) + " Std.Min · Ferien " + c.tage + " Tage" + (c.fa ? " · Anspruch bleibt " + c.fa + " Tage" : "") })])); });
+      tab.appendChild(el("div", { "class": "status", text: "Diese Werte werden als Konten " + (D.y + 1) + " gespeichert (bereits eingetragene Werte für dieses Jahr werden ersetzt). Den Ferienanspruch " + (D.y + 1) + " prüfst du danach unter «Stunden pro Mitarbeiter» → «Konten bearbeiten»." }));
+    }
+    b1.addEventListener("click", async function () {
+      if (!guard()) return; b1.disabled = true; arch = false; upd();
+      try {
+        say("Daten werden geladen …"); await load();
+        var R = await abZip(D, function (t) { say(t); });
+        var fn = "Archiv_" + D.y + "_Wochenrapport.zip", file = null; try { file = new File([R.blob], fn, { type: "application/zip" }); } catch (e) { }
+        var archOk = !R.crit, shared = true;
+        if (R.crit) { say("Das Archiv ist unvollständig (" + R.fehler.slice(0, 3).join("; ") + "). Bitte nochmals versuchen, bevor du abschliesst.", "bad"); }
+        if (isMobile() && file && navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) { try { await navigator.share({ files: [file], title: fn }); } catch (e) { if (e && e.name === "AbortError") shared = false; else abFallback(R.blob, fn, file); } }
+        else abFallback(R.blob, fn, file);
+        if (archOk && shared) {
+          arch = true; archY = D.y; archSig = abSig(D);
+          say("Archiv fertig (" + Math.round(R.blob.size / 1024 / 1024 * 10) / 10 + " MB, " + R.files + " Dateien)" + (R.fehler.length ? ". Hinweis: " + R.fehler.length + " Datei(en) konnten nicht gelesen werden, siehe LIESMICH.txt im Archiv." : ".") + " Bitte jetzt am PC ablegen und kontrollieren.", "ok");
+        } else if (archOk) { say("Das Teilen wurde abgebrochen, das Archiv ist nicht gesichert. Bitte nochmals «1. Archiv erstellen» tippen und die Datei speichern.", "bad"); }
+        showCarry();
+      } catch (e) { say("Das Archiv konnte nicht erstellt werden: " + ((e && e.message) || e), "bad"); } finally { b1.disabled = false; upd(); }
+    });
+    b2.addEventListener("click", async function () { if (!guard()) return; b2.disabled = true; try { say("Wird berechnet …"); await load(); showCarry(); if (arch && (D.y !== archY || abSig(D) !== archSig)) { arch = false; say("Seit dem Archiv haben sich Daten geändert. Bitte das Archiv nochmals erstellen.", "bad"); } else say(""); } catch (e) { say((e && e.message) || String(e), "bad"); } finally { b2.disabled = false; upd(); } });
+    b3.addEventListener("click", async function () {
+      if (!guard() || !D || !arch) return; if (cf.value.trim().toUpperCase() !== "ABSCHLIESSEN") return;
+      if (Date.now() < new Date(D.y + "-12-20T00:00:00").getTime()) { say("Zu früh: Der Jahresabschluss ist erst ab dem 20. Dezember " + D.y + " möglich. Das Archiv kannst du schon jetzt erstellen.", "bad"); return; }
+      b3.disabled = true; b1.disabled = true; b2.disabled = true;
+      try {
+        await load(); if (D.y !== archY || abSig(D) !== archSig) { arch = false; throw new Error("Seit dem Archiv haben sich Daten geändert. Bitte das Archiv nochmals erstellen. Es wurde nichts gelöscht."); }
+        var C = abCarry(D), ny = D.y + 1;
+        for (var i = 0; i < C.length; i++) {
+          say("Überträge werden gespeichert (" + (i + 1) + " von " + C.length + ") …");
+          var kr = await sb.rpc("konten_set", { p_email: C[i].em, p_jahr: ny, p_ue: hmS(C[i].ue), p_fa: C[i].fa, p_fv: C[i].tage, p_us: "" });
+          if (kr.error) throw new Error("Übertrag für " + (C[i].name || C[i].em) + " nicht gespeichert: " + sharedMsg(kr.error) + " Es wurde noch nichts gelöscht.");
+        }
+        say("Jahr wird abgeschlossen …");
+        var ar = await sb.rpc("jahresabschluss", { p_start: ny + "-01-01", p_confirm: "ABSCHLIESSEN" });
+        if (ar.error) throw new Error(/schema cache|could not find|does not exist/i.test(String(ar.error.message || "")) ? "In Supabase fehlt noch das SQL «Jahresabschluss». Die Überträge sind gespeichert, gelöscht wurde nichts." : sharedMsg(ar.error));
+        try { await spSweep(); } catch (e) { }
+        try { await pullAll(); } catch (e) { }
+        arch = false; tab.textContent = ""; cf.value = "";
+        say("Jahr " + D.y + " ist abgeschlossen. Die Überträge für " + ny + " sind gespeichert. Baustellen, Rapporte und Stunden sind entfernt; auf den Geräten verschwinden die alten Wochen beim nächsten Start der App.", "ok");
+        toast("Jahr abgeschlossen ✓");
+      } catch (e) { say((e && e.message) || String(e), "bad"); } finally { b1.disabled = false; b2.disabled = false; upd(); }
+    });
+    var sheet = el("div", { "class": "sheet", style: "max-height:90vh;overflow:auto" }, [el("h2", { text: "Jahresabschluss" }),
+      el("p", { text: "So beginnt das neue Jahr leer. Zuerst das Archiv des alten Jahres auf dem Gerät sichern, dann den Übertrag prüfen, zuletzt abschliessen. Es bleiben nur Mitarbeiter, Überstunden und Ferien (als Übertrag) sowie die Einstellungen. Alles andere (Baustellen, Stunden, Rapporte, Regie, Offerten, Dateien, Fotos) wird entfernt." }),
+      el("label", {}, [el("span", { "class": "lbl", text: "Jahr, das abgeschlossen wird" }), yi]),
+      el("div", { "class": "actions", style: "flex-direction:column;align-items:stretch;margin-top:8px" }, [b1, b2]), tab,
+      el("label", { style: "margin-top:12px" }, [el("span", { "class": "lbl", text: "Zur Bestätigung ABSCHLIESSEN schreiben (nicht rückgängig zu machen)" }), cf]),
+      el("div", { "class": "actions", style: "flex-direction:column;align-items:stretch;margin-top:8px" }, [b3, cl]), msg]);
+    var ov = el("div", { "class": "overlay sites", id: "abschl", role: "dialog", "aria-modal": "true", "aria-label": "Jahresabschluss" }, [sheet]); ov.style.zIndex = "60";
+    function shut() { ov.remove(); }
+    cl.addEventListener("click", shut); ov.addEventListener("click", function (e) { if (e.target === ov) shut(); });
+    document.body.appendChild(ov);
+  }
+  function openLegal() {
+    var old = $("legal"); if (old) old.remove();
+    var T = [
+      ["Privater Testbetrieb", "«Wochenrapport» von Bader Design (David Bader, Stüdlerstrasse 23, 8913 Ottenbach, Tel. 079 889 89 46, davidbader@gmx.ch) ist ein privater Test mit einem kleinen, persönlich eingeladenen Personenkreis. Es gibt keinen Anspruch auf Verfügbarkeit, Richtigkeit, Support oder Weiterbetrieb. Die Nutzung erfolgt auf eigenes Risiko. Die App kann jederzeit geändert, unterbrochen oder eingestellt werden."],
+      ["Berechnungen sind unverbindlich", "Stunden, Pausen, Reisezeiten, Überstunden, Saldi, Regie-Auswertungen und Kalkulationen sind Hilfsmittel und nicht rechtsverbindlich. Massgebend sind die offiziellen Unterlagen des Arbeitgebers. Bitte Eingaben prüfen, bevor ein Rapport oder PDF weitergegeben wird, und wichtige Daten zusätzlich über «Sicherung» speichern."],
+      ["Haftung", "Der Anbieter haftet, soweit gesetzlich zulässig, nicht für Schäden aus der Nutzung oder Nichtnutzung der App. Dazu zählen falsche oder fehlende Berechnungen, Datenverlust, Ausfälle, weitergegebene Rapporte und PDFs, Ausfälle von Drittdiensten sowie indirekte Schäden. Vorbehalten bleiben Absicht und grobe Fahrlässigkeit."],
+      ["Pflichten", "Zugangsdaten geheim halten, keine fremden Konten oder Daten nutzen, keine unnötigen Personendaten Dritter erfassen. Der Zugang kann jederzeit gesperrt oder gelöscht werden. Es gilt Schweizer Recht, Gerichtsstand Zürich."],
+      ["Datenschutz: welche Daten", "Konto (E-Mail, Name, Rolle, Passwort nur verschlüsselt), Arbeitszeiten, Absenzen, Baustellen, Wochen- und Regie-Rapporte, Fotos und Belege, Unterschriften, Kalkulationen, Offerten ohne Preise und Stundenvorgaben pro Baustelle sowie technische Angaben beim Aufruf (z. B. IP-Adresse). Keine Werbung, kein Tracking, keine Standortdaten."],
+      ["Offerten und Stundenvorgaben", "Offerten werden als Foto oder PDF abgelegt. Die Preise werden zuvor auf dem eigenen Gerät abgedeckt; das ist nicht rückgängig zu machen, die Preise gelangen nie auf den Server. Die Offerte darf nur von Admin und Büro abgelegt oder gelöscht werden, alle Mitarbeitenden der Firma dürfen sie ansehen. Die Stundenvorgabe (Summe, Anteil, Stundensatz, Stunden) ist nur für Admin und Büro sichtbar. Es erfolgt keine Auswertung durch künstliche Intelligenz und keine Weitergabe an Dritte."],
+      ["Temporäre Personen", "Temporäre Personen melden sich mit Code und PIN an, eine E-Mail-Adresse ist nicht nötig. Gespeichert werden Name, Code und die PIN nur verschlüsselt. Admin und Büro können den Zugang jederzeit sperren; bereits erfasste Rapporte bleiben bestehen."],
+      ["Jahreswechsel", "Zum Jahresende sichert der Administrator die Daten des alten Jahres (Stunden, Baustellen, Rapporte, Regie, Offerten, Dateien, Fotos) als Archiv auf seinem Gerät. Danach werden sie aus der App entfernt. Nur Überstunden- und Ferienkonten werden ins neue Jahr übertragen. Das Archiv liegt allein beim Administrator beziehungsweise Arbeitgeber; für Auskunft oder Herausgabe genügt eine Mail an davidbader@gmx.ch."],
+      ["Kamera", "Die Kamera wird nur geöffnet, wenn Sie selbst auf «Foto» tippen, nie im Hintergrund. Zum Lesen von PDF-Dateien lädt die App eine Hilfsbibliothek von cdnjs; dabei wird technisch bedingt Ihre IP-Adresse übertragen, jedoch keine Inhalte."],
+      ["Wer die Daten sieht", "Sie sehen Ihre eigenen Daten. Büro, Admin und Inhaber sehen je nach Rolle die Daten der Mitarbeitenden ihrer Firma. Der Anbieter hat als Entwickler und Betreiber technisch Zugriff auf alle Daten. Er nutzt ihn nur für Betrieb, Support und Fehlerbehebung und gibt die Daten nicht weiter. Rapporte und PDFs geben Sie selbst weiter."],
+      ["Dienstleister", "Supabase (Datenbank und Anmeldung, Standort Zürich), GitHub Pages (Bereitstellung der App), cdnjs und jsDelivr (Hilfsbibliotheken). Dabei können Daten ins Ausland gelangen. Die Datenbank wird nachts automatisch gesichert. Die Sicherungen liegen in einem privaten Speicher bei GitHub und werden nach 30 Tagen gelöscht, eine gelöschte Person kann deshalb noch bis zu 30 Tage darin enthalten sein. Auf Ihrem Gerät speichert die App Einträge und einen Zwischenspeicher, damit sie auch ohne Empfang startet."],
+      ["Ihre Rechte", "Auskunft, Berichtigung, Löschung und Herausgabe Ihrer Daten sowie Widerruf einer Einwilligung: Mail an davidbader@gmx.ch. Beschwerde ist beim Eidg. Datenschutz- und Öffentlichkeitsbeauftragten (EDÖB) möglich. Bei Ende des Tests oder auf Verlangen werden die Daten gelöscht, soweit keine Aufbewahrungspflicht des Arbeitgebers besteht."]
+    ];
+    var kids = [el("h2", { text: "Nutzung & Datenschutz" })];
+    T.forEach(function (t) { kids.push(el("h3", { text: t[0], style: "margin:14px 0 4px;font-size:15px" })); kids.push(el("p", { text: t[1], style: "margin:0;font-size:14px;line-height:1.5" })); });
+    kids.push(el("p", { text: "Stand: 2. November 2026", style: "margin:14px 0 0;font-size:12px;opacity:.7" }));
+    var cl = el("button", { type: "button", "class": "btn primary", text: "Schliessen" });
+    kids.push(el("div", { "class": "actions", style: "margin-top:14px" }, [cl]));
+    var ov = el("div", { "class": "overlay sites", id: "legal", role: "dialog", "aria-modal": "true", "aria-label": "Nutzung und Datenschutz" }, [el("div", { "class": "sheet", style: "max-height:88vh;overflow:auto" }, kids)]);
+    ov.style.zIndex = "100001";
+    function shut() { ov.remove(); }
+    cl.addEventListener("click", shut); ov.addEventListener("click", function (e) { if (e.target === ov) shut(); });
+    document.body.appendChild(ov);
+  }
+  window.__openLegal = openLegal;
+  function openFeiertage(y) {
+    closeFeier(); y = y || new Date().getFullYear();
+    var WD = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
+    var list = el("div", { "class": "slist", role: "list" }), foot = el("div", { "class": "status" }), h = el("h2", { text: "" });
+    var pv = el("button", { type: "button", "class": "btn", text: "‹ " + (y - 1) }), nx = el("button", { type: "button", "class": "btn", text: (y + 1) + " ›" }), cl = el("button", { type: "button", "class": "btn", text: "Schliessen" });
+    var ktSel = el("select", { "aria-label": "Kanton" }); Object.keys(KANTONE).forEach(function (k) { var o = el("option", { value: k, text: KANTONE[k].n }); if (k === kanton()) o.selected = true; ktSel.appendChild(o); });
+    if (firmaKt() && !isAdmin()) ktSel.disabled = true;
+    ktSel.addEventListener("change", async function () {
+      var v = ktSel.value;
+      if (firmaKt()) {
+        try { var r = await sb.rpc("firma_kanton_set", { p_kanton: v }); if (r.error) { ktInfo.textContent = /schema cache|does not exist|could not find/i.test(String(r.error.message)) ? "In Supabase fehlt noch das Zusatz-SQL «Kanton». Die Wahl gilt vorerst nur auf diesem Gerät." : sharedMsg(r.error); } else { lsSet("wr2:fkt", v); } } catch (e) { }
+      }
+      try { localStorage.setItem("wr2:kt", v); } catch (e) {} openFeiertage(y);
+    });
+    var ktInfo = el("small", { text: (firmaKt() ? (isAdmin() ? "Sitz der Firma. Die Wahl gilt für alle Mitarbeiter. " : "Sitz der Firma, vom Administrator eingestellt. ") : "") + "Quelle: " + KANTONE[kanton()].q + ". " + KANTONE[kanton()].x });
+    var sheet = el("div", { "class": "sheet bil" }, [h, el("p", { text: "Gesetzliche Feiertage. Sie sind bezahlt und werden im Soll nicht verlangt. Fällt ein Feiertag auf Samstag oder Sonntag, gibt es keinen Ausgleich." }), ktSel, ktInfo, list, foot, el("div", { "class": "actions" }, [pv, nx, cl])]);
+    var ov = el("div", { "class": "overlay sites", id: "feier", role: "dialog", "aria-modal": "true", "aria-label": "Feiertage" }, [sheet]);
+    var n = 0, KT = kanton(); h.textContent = "Feiertage Kanton " + KANTONE[KT].n + " " + y;
+    feierList(y).forEach(function (f) {
+      var p = f[0].split("-"), dt = new Date(y, +p[0] - 1, +p[1]), we = dt.getDay() === 0 || dt.getDay() === 6; if (!we) n++;
+      var t = el("div", { "class": "t" }); t.appendChild(el("b", { text: pad(dt.getDate()) + "." + pad(dt.getMonth() + 1) + "." + y + "  " + f[1] }));
+      t.appendChild(el("small", { text: WD[dt.getDay()] + (we ? " · fällt aufs Wochenende" : " · bezahlt, Soll 0") }));
+      list.appendChild(el("div", { "class": "srow", role: "listitem" }, [t, el("div", { "class": "h", text: we ? "–" : "8.00" })]));
+    });
+    foot.textContent = n + " Feiertage unter der Woche, " + feierList(y).length + " gesetzliche insgesamt.";
+    pv.addEventListener("click", function () { openFeiertage(y - 1); }); nx.addEventListener("click", function () { openFeiertage(y + 1); });
+    cl.addEventListener("click", closeFeier); ov.addEventListener("click", function (e) { if (e.target === ov) closeFeier(); });
+    document.body.appendChild(ov);
+  }
+
+  function pensInfo(y, mo) { /* Mitarbeiter: Pensum nur ansehen */
+    var l = pensOf(pensMail()), v = pensAt(l, y, mo), sel = ""; l.forEach(function (r) { if (r.ab <= y + "-" + pad(mo + 1)) sel = r.ab; });
+    var t = el("div", { style: "padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);opacity:.85" }, [el("span", { "class": "lbl", text: "Anstellung in %" }), el("div", { style: "font-weight:700;font-size:1.1em", text: v + " %" }), el("small", { text: "Vom Büro festgelegt" + (sel ? " (seit " + MNAME[+sel.slice(5) - 1] + " " + sel.slice(0, 4) + ")" : "") + ". Nur das Büro kann es ändern." })]);
+    return t;
+  }
+  function closePensum() { var o = $("pensum"); if (o) o.remove(); }
+  async function openPensum(pre) { /* Büro / Admin: Pensum pro Mitarbeiter festlegen */
+    closePensum(); if (!isStaff()) return;
+    var msg = el("div", { "class": "status", role: "status" }), sel = el("select", { "aria-label": "Mitarbeiter" }), list = el("div", { "class": "slist", role: "list" }), cl = el("button", { type: "button", "class": "btn", text: "Schliessen" });
+    var mi = el("input", { type: "month", "aria-label": "Gilt ab Monat" }), pi = el("input", { type: "text", inputmode: "numeric", autocomplete: "off", placeholder: "z. B. 80", "aria-label": "Pensum in Prozent" }), sv = el("button", { type: "button", "class": "btn primary", text: "Speichern" });
+    var now = new Date(); mi.value = now.getFullYear() + "-" + pad(now.getMonth() + 1);
+    var sheet = el("div", { "class": "sheet" }, [el("h2", { text: "Pensum festlegen" }), el("p", { text: "Anstellung in % pro Mitarbeiter, mit «gilt ab Monat». Sie bleibt gültig, bis du sie änderst. Gilt für Sollstunden, bezahlte Feiertage und Absenzen. Der Mitarbeiter sieht sein Pensum nur." }), sel, list, el("div", { "class": "lbl", text: "Neu / ändern" }), el("label", {}, [el("span", { "class": "lbl", text: "Gilt ab Monat" }), mi]), el("label", {}, [el("span", { "class": "lbl", text: "Pensum in %" }), pi]), msg, el("div", { "class": "actions" }, [sv, cl])]);
+    var ov = el("div", { "class": "overlay sites", id: "pensum", role: "dialog", "aria-modal": "true", "aria-label": "Pensum festlegen" }, [sheet]); ov.style.zIndex = "60";
+    var say = function (t, c) { msg.textContent = t || ""; msg.className = "status" + (c ? " " + c : ""); };
+    cl.addEventListener("click", closePensum); ov.addEventListener("click", function (e) { if (e.target === ov) closePensum(); });
+    document.body.appendChild(ov); say("Einen Moment …");
+    var names = {};
+    try { var ml = await sb.rpc("members_list"); if (!ml.error && Array.isArray(ml.data)) ml.data.forEach(function (x) { if (x.rolle !== "temporaer") names[String(x.email).toLowerCase()] = x.name || ""; }); } catch (e) { }
+    await pensLoad(); pensRows.forEach(function (r) { if (!(r.email in names)) names[r.email] = ""; });
+    if (pre && !(pre in names)) names[pre] = "";
+    var ems = Object.keys(names).sort(); if (!ems.length) { say("Keine Mitarbeiter gefunden.", "bad"); return; }
+    ems.forEach(function (e) { sel.appendChild(el("option", { value: e, text: (names[e] ? names[e] + " · " : "") + e + (pensOf(e).length ? "" : "  (Pensum fehlt)") })); });
+    if (pre) sel.value = pre;
+    function draw() {
+      list.textContent = ""; var l = pensOf(sel.value);
+      if (!l.length) list.appendChild(el("div", { "class": "status bad", text: "Noch kein Pensum festgelegt. Ohne Pensum wird mit 100 % gerechnet und die Person als «fehlt» markiert." }));
+      l.forEach(function (r) {
+        var t = el("div", { "class": "t" }); t.appendChild(el("b", { text: "ab " + MNAME[+r.ab.slice(5) - 1] + " " + r.ab.slice(0, 4) + ":  " + r.pct + " %" })); t.appendChild(el("small", { text: r.quelle === "handy" ? "vom Handy übernommen" : "vom Büro" }));
+        var dl = el("button", { type: "button", "class": "btn", text: "Löschen", "aria-label": "Eintrag löschen" });
+        dl.addEventListener("click", async function () { if (!confirm("Eintrag «ab " + r.ab + "» löschen?")) return; var x = await sb.rpc("pensum_del", { p_email: r.email, p_ab: r.ab }); if (x.error) { say(sharedMsg(x.error), "bad"); return; } await pensLoad(); say(""); draw(); });
+        list.appendChild(el("div", { "class": "srow", role: "listitem" }, [t, dl]));
+      });
+      say("");
+    }
+    sel.addEventListener("change", draw);
+    sv.addEventListener("click", async function () {
+      if (isDemo()) { say(DEMO_MSG, "bad"); return; }
+      var v = +String(pi.value).trim().replace(",", "."); if (!/^\d{4}-\d{2}$/.test(mi.value)) { say("Bitte den Monat wählen.", "bad"); return; }
+      if (!isFinite(v) || v < 1 || v > 100 || Math.round(v) !== v) { say("Bitte ein Pensum zwischen 1 und 100 eingeben (ganze Zahl).", "bad"); return; }
+      sv.disabled = true;
+      try { var x = await sb.rpc("pensum_set", { p_email: sel.value, p_ab: mi.value, p_pct: v }); if (x.error) { say(/pensum_set|schema cache|does not exist|could not find/i.test(String(x.error.message || "")) ? "In Supabase fehlt noch «Pensum_SQL_1». Bitte zuerst ausführen." : sharedMsg(x.error), "bad"); return; } pi.value = ""; await pensLoad(); draw(); say("Gespeichert.", "ok"); }
+      catch (e) { say(sharedMsg(e), "bad"); } finally { sv.disabled = false; }
+    });
+    draw();
+  }
+  function closeGleit() { var o = $("gleit"); if (o) o.remove(); }
+  function editKonten(o, y, K, again) {
+    var old = $("konten"); if (old) old.remove();
+    var iu = el("input", { type: "text", inputmode: "decimal", autocomplete: "off", placeholder: "z. B. 12.30 oder -5.00", "aria-label": "Überstunden letztes Jahr" }), ia = el("input", { type: "text", inputmode: "decimal", autocomplete: "off", placeholder: "z. B. 25", "aria-label": "Ferienanspruch in Tagen" }), iv = el("input", { type: "text", inputmode: "decimal", autocomplete: "off", placeholder: "z. B. 3", "aria-label": "Ferien-Übertrag in Tagen" }), is = el("input", { type: "text", inputmode: "decimal", autocomplete: "off", placeholder: "z. B. 45.30 oder -5.00", "aria-label": "Überstunden dieses Jahr vor dem Start der App" });
+    iu.value = K.ue_vorjahr || ""; is.value = K.ue_start || ""; ia.value = K.f_anspruch || ""; iv.value = K.f_vortrag || "";
+    var msg = el("div", { "class": "status", role: "status" }), sv = el("button", { type: "button", "class": "btn primary", text: "Speichern" }), cl = el("button", { type: "button", "class": "btn", text: "Abbrechen" });
+    function lb(t, i) { return el("label", {}, [el("span", { "class": "lbl", text: t }), i]); }
+    var sheet = el("div", { "class": "sheet" }, [el("h2", { text: "Konten " + y }), el("p", { text: (o.name || o.em) + ". Überstunden in Std.Min (Minus mit «-»), Ferien in Tagen (1 Tag = 8 Std.)." }), lb("Überstunden letztes Jahr", iu), lb("Überstunden dieses Jahr vor dem Start der App (Stand z. B. Ende September)", is), lb("Ferienanspruch " + y + " (Tage)", ia), lb("Ferien-Übertrag aus dem Vorjahr (Tage)", iv), el("div", { "class": "actions" }, [sv, cl]), msg]);
+    var ov = el("div", { "class": "overlay sites", id: "konten", role: "dialog", "aria-modal": "true", "aria-label": "Konten bearbeiten" }, [sheet]); ov.style.zIndex = "60";
+    function shut() { ov.remove(); }
+    cl.addEventListener("click", shut); ov.addEventListener("click", function (e) { if (e.target === ov) shut(); });
+    sv.addEventListener("click", async function () {
+      if (isDemo()) { msg.textContent = DEMO_MSG; msg.className = "status bad"; return; }
+      var u = iu.value.trim().replace(",", "."), a = ia.value.trim().replace(",", "."), v = iv.value.trim().replace(",", "."), us = is.value.trim().replace(",", ".");
+      if ((us && !/^[-+]?\d{1,4}([.:][0-5]?\d)?$/.test(us)) || (u && !/^[-+]?\d{1,4}([.:][0-5]?\d)?$/.test(u)) || (a && !/^\d{1,3}(\.\d{1,2})?$/.test(a)) || (v && !/^\d{1,3}(\.\d{1,2})?$/.test(v))) { msg.textContent = "Bitte nur Zahlen eingeben. Überstunden z. B. 12.30 (Minuten höchstens 59), Ferien in Tagen z. B. 25."; msg.className = "status bad"; return; }
+      try { var r = await sb.rpc("konten_set", { p_email: o.em, p_jahr: y, p_ue: u, p_fa: a, p_fv: v, p_us: us }); if (r.error && /schema cache|could not find|does not exist/i.test(String(r.error.message || ""))) { if (us) { msg.textContent = "In Supabase fehlt noch das Zusatz-SQL «konten_start». Bitte zuerst ausführen."; msg.className = "status bad"; return; } r = await sb.rpc("konten_set", { p_email: o.em, p_jahr: y, p_ue: u, p_fa: a, p_fv: v }); } if (r.error) { msg.textContent = sharedMsg(r.error); msg.className = "status bad"; return; } shut(); toast("Konten gespeichert ✓"); again(); }
+      catch (e) { msg.textContent = sharedMsg(e); msg.className = "status bad"; }
+    });
+    document.body.appendChild(ov); iu.focus();
+  }
+  /* Stundenübersicht als PDF (gleiche Zahlen wie auf dem Bildschirm) */
+  function buildGleitPdf(L, firma) {
+    var J = window.jspdf && window.jspdf.jsPDF; if (!J) return null;
+    var doc = new J({ orientation: "portrait", unit: "mm", format: "a4" });
+    var mx = 16, W = 178, top = 26, bottom = 280, LH = 5.2, y = top, y0 = L.y, mo = L.mo;
+    function head() {
+      doc.setFont("helvetica", "bold"); doc.setFontSize(16); doc.text("Stundenübersicht " + MNAME[mo] + " " + y0 + "  (Std. dezimal)", mx, 16);
+      doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.text((firma ? firma + "  ·  " : "") + "Stand " + dmy(new Date()), mx + W, 16, { align: "right" });
+      doc.setLineWidth(0.3); doc.line(mx, 19.5, mx + W, 19.5);
+    }
+    function row(l, v, b) { doc.setFont("helvetica", b ? "bold" : "normal"); doc.setFontSize(10); doc.text(String(l), mx + 3, y + 3.8); doc.text(String(v), mx + W - 3, y + 3.8, { align: "right" }); y += LH; }
+    function sec(t) { y += 1.5; doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.text(t.toUpperCase(), mx + 3, y + 3.5); y += LH; }
+    function tg(m) { return " (" + String(Math.round(m / 480 * 10) / 10).replace(".", ",") + " Tage)"; }
+    function sep() { y += 1.5; doc.setLineWidth(0.15); doc.line(mx, y, mx + W, y); y += 6; }
+    function title(o) { doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.text(o.name || o.em, mx, y + 4.5); y += 6.5; if (o.name && o.em) { doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.text(String(o.em), mx, y + 3); y += 4.5; } }
+    function room(h) { if (y + h > bottom) { doc.addPage(); head(); y = top; } }
+    head();
+    var any = false;
+    L.res.forEach(function (o) {
+      any = true;
+      var K = L.kx[o.em] || {}, ue0 = pmin(K.ue_vorjahr), us0 = pmin(K.ue_start), fa = Math.round(rate(K.f_anspruch) * 480), fv0 = Math.round(rate(K.f_vortrag) * 480), fer = o.fer || 0;
+      var kto = !!(o.has || ue0 || us0 || fa || fv0);
+      room(o.has ? (kto ? 100 : 56) : 22 + (kto ? 44 : 0));
+      title(o);
+      if (o.has && o.lim) { doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.text("Gerechnet bis und mit KW " + isoWeek(o.lim).w + " (nur ganze Wochen, die laufende Woche zählt ab Samstag).", mx + 3, y + 3.3); y += 5; }
+      if (!o.has) { doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.text("Noch keine Daten.", mx + 3, y + 3.8); y += LH; }
+      else [["Gearbeitet", hd(o.work)], ["Absenzen (Ferien/Krank/Unfall/Frei)", hd(o.abs)], ["Zuschläge", hd(o.zus)], ["Feiertage bezahlt", hd(o.fth)], ["Ist-Konto", hd(o.ist), 1], ["Soll-Konto", hd(o.soll), 1], ["Saldo Monat +/−", hdS(o.saldo), 1], ["Saldo Jahr kumuliert", hdS(o.kum), 1]].forEach(function (x) { row(x[0], x[1], x[2]); });
+      if (kto) {
+        var frj = o.frj || 0, vjAb = Math.min(frj, Math.max(ue0, 0));
+        sec("Überstunden-Konto"); row("Überstunden letztes Jahr", hdS(ue0 - vjAb), 1); row("Überstunden aktuelles Jahr", hdS(us0 + (o.kum || 0) - frj + vjAb), 1);
+        if (frj) row("Frei bezogen (zuerst vom letzten Jahr abgezogen)", hdS(frj));
+        sec("Ferien-Konto"); row("Anspruch " + y0, hdS(fa) + tg(fa)); row("Übertrag letztes Jahr", hdS(fv0) + tg(fv0)); row("Bezogen", hdS(fer) + tg(fer)); row("Rest Ferien", hdS(fa + fv0 - fer) + tg(fa + fv0 - fer), 1);
+      }
+      sep();
+    });
+    if (L.tmps.length) {
+      any = true; room(30); sec("Temporäre · nur Gesamtzeit im Monat"); y += 1;
+      L.tmps.forEach(function (o) { room(8); row(o.name || o.em, o.has ? hd(o.work) : "Noch keine Daten", 1); });
+    }
+    if (!any) return { empty: true };
+    var n = doc.getNumberOfPages();
+    for (var p = 1; p <= n; p++) { doc.setPage(p); doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.text("Bader Design  ·  Stundenübersicht  ·  unverbindliche Hilfsrechnung, es gelten die offiziellen Unterlagen des Arbeitgebers", mx, 289); doc.text("Seite " + p + " / " + n, mx + W, 289, { align: "right" }); }
+    return doc;
+  }
+  /* Stundenübersicht für das ganze Jahr als PDF: pro Mitarbeiter eine Seite mit allen Monaten (oder nur ein Mitarbeiter) */
+  function buildGleitYearPdf(Y, firma, only) {
+    var J = window.jspdf && window.jspdf.jsPDF; if (!J) return null;
+    var doc = new J({ orientation: "portrait", unit: "mm", format: "a4" });
+    var mx = 16, W = 178, top = 26, bottom = 280, LH = 5.4, y = top, yr = Y.y;
+    var COLS = [["Monat", 34], ["Gearbeitet", 18], ["Absenzen", 18], ["Zuschläge", 18], ["Feiertage", 18], ["Ist", 18], ["Soll", 18], ["Saldo", 18], ["Kumuliert", 18]];
+    function head() {
+      doc.setFont("helvetica", "bold"); doc.setFontSize(16); doc.text("Stundenübersicht " + yr + "  (Std. dezimal)", mx, 16);
+      doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.text((firma ? firma + "  ·  " : "") + "Stand " + dmy(new Date()), mx + W, 16, { align: "right" });
+      doc.setLineWidth(0.3); doc.line(mx, 19.5, mx + W, 19.5);
+    }
+    function newPage() { doc.addPage(); head(); y = top; }
+    function title(name, em) { doc.setFont("helvetica", "bold"); doc.setFontSize(13); doc.text(name || em, mx, y + 4.5); y += 7; if (name && em) { doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.text(String(em), mx, y + 2.5); y += 5; } y += 1; }
+    function trow(cells, bold, line) {
+      var x = mx; doc.setFont("helvetica", bold ? "bold" : "normal"); doc.setFontSize(9);
+      COLS.forEach(function (c, i) { var v = cells[i] == null ? "" : String(cells[i]); if (i === 0) doc.text(v, x + 1, y + 3.8); else doc.text(v, x + c[1] - 1, y + 3.8, { align: "right" }); x += c[1]; });
+      y += LH; if (line) { doc.setLineWidth(line); doc.line(mx, y - 0.6, mx + W, y - 0.6); }
+    }
+    function row(l, v, b) { doc.setFont("helvetica", b ? "bold" : "normal"); doc.setFontSize(10); doc.text(String(l), mx + 3, y + 3.8); doc.text(String(v), mx + W - 3, y + 3.8, { align: "right" }); y += LH; }
+    function sec(t) { y += 2; doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.text(t.toUpperCase(), mx + 3, y + 3.5); y += LH; }
+    function tg(m) { return " (" + String(Math.round(m / 480 * 10) / 10).replace(".", ",") + " Tage)"; }
+    function room(h) { if (y + h > bottom) newPage(); }
+    function find(mo, em) { var a = Y.P[mo] || []; for (var i = 0; i < a.length; i++) { if (a[i].em === em) return a[i]; } return null; }
+    head();
+    var first = true, any = false;
+    Y.emps.forEach(function (e) {
+      if (only && e.em !== only) return;
+      any = true; if (!first) newPage(); first = false;
+      title(e.name, e.em);
+      trow(["Monat", "Gearbeitet", "Absenzen", "Zuschläge", "Feiertage", "Ist", "Soll", "Saldo", "Kumuliert"], true, 0.3);
+      var sw = 0, sa = 0, sz = 0, sf = 0, si = 0, ss = 0, sm = 0, kum = 0, lastO = null;
+      for (var mo = 0; mo < 12; mo++) {
+        var o = find(mo, e.em);
+        if (!o || !o.has || !(o.work || o.abs || o.zus || o.fth || o.soll)) { trow([MNAME[mo], "–"], false, 0.1); continue; }
+        lastO = o; sw += o.work; sa += o.abs; sz += o.zus; sf += o.fth; si += o.ist; ss += o.soll; sm += o.saldo; kum = o.kum;
+        trow([MNAME[mo], hd(o.work), hd(o.abs), hd(o.zus), hd(o.fth), hd(o.ist), hd(o.soll), hdS(o.saldo), hdS(o.kum)], false, 0.1);
+      }
+      trow(["Total " + yr, hd(sw), hd(sa), hd(sz), hd(sf), hd(si), hd(ss), hdS(sm), hdS(kum)], true, 0.3);
+      var K = Y.kx[e.em] || {}, ue0 = pmin(K.ue_vorjahr), us0 = pmin(K.ue_start), fa = Math.round(rate(K.f_anspruch) * 480), fv0 = Math.round(rate(K.f_vortrag) * 480);
+      if (lastO || ue0 || us0 || fa || fv0) {
+        var o2 = lastO || {}, fer = o2.fer || 0, frj = o2.frj || 0;
+        var vjAb = Math.min(frj, Math.max(ue0, 0));
+        room(60); sec("Überstunden-Konto (Stand Ende des letzten Monats mit Daten)");
+        row("Überstunden letztes Jahr", hdS(ue0 - vjAb), 1); row("Überstunden aktuelles Jahr", hdS(us0 + (o2.kum || 0) - frj + vjAb), 1);
+        if (frj) row("Frei bezogen (zuerst vom letzten Jahr abgezogen)", hdS(frj));
+        sec("Ferien-Konto"); row("Anspruch " + yr, hdS(fa) + tg(fa)); row("Übertrag letztes Jahr", hdS(fv0) + tg(fv0)); row("Bezogen", hdS(fer) + tg(fer)); row("Rest Ferien", hdS(fa + fv0 - fer) + tg(fa + fv0 - fer), 1);
+      }
+    });
+    if (!only && Y.tmps.length) {
+      if (!first) newPage(); first = false; any = true;
+      doc.setFont("helvetica", "bold"); doc.setFontSize(13); doc.text("Temporäre · Gesamtzeit pro Monat", mx, y + 4.5); y += 9;
+      Y.tmps.forEach(function (e) {
+        room(12 * LH + 14);
+        doc.setFont("helvetica", "bold"); doc.setFontSize(11); doc.text(e.name || e.em, mx, y + 4); y += 6.5; var tot = 0;
+        for (var mo = 0; mo < 12; mo++) { var o = find(mo, e.em); if (o && o.has && o.work) { tot += o.work; row(MNAME[mo], hd(o.work)); } }
+        row("Total " + yr, hd(tot), 1); y += 3;
+      });
+    }
+    if (!any) return { empty: true };
+    var n = doc.getNumberOfPages();
+    for (var p = 1; p <= n; p++) { doc.setPage(p); doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.text("Bader Design  ·  Stundenübersicht " + yr + "  ·  unverbindliche Hilfsrechnung, es gelten die offiziellen Unterlagen des Arbeitgebers", mx, 289); doc.text("Seite " + p + " / " + n, mx + W, 289, { align: "right" }); }
+    return doc;
+  }
+  function xmlEsc(t) { return String(t == null ? "" : t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+  function xlsxSheet(rows, widths) {
+    var x = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols>';
+    widths.forEach(function (w, i) { x += '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; });
+    x += '</cols><sheetData>';
+    rows.forEach(function (r, ri) {
+      x += '<row r="' + (ri + 1) + '">';
+      r.cells.forEach(function (v, ci) {
+        var ref = String.fromCharCode(65 + ci) + (ri + 1);
+        if (v === "" || v == null) return;
+        if (typeof v === "number") x += '<c r="' + ref + '" s="' + (r.b ? 3 : 1) + '"><v>' + v + '</v></c>';
+        else x += '<c r="' + ref + '" t="inlineStr" s="' + (r.h || r.b ? 2 : 0) + '"><is><t xml:space="preserve">' + xmlEsc(v) + '</t></is></c>';
+      });
+      x += '</row>';
+    });
+    return x + '</sheetData></worksheet>';
+  }
+  async function buildLohnXlsx(L) {
+    var Z = new window.JSZip(), mo = L.mo, T = { h: 1 };
+    var H1 = ["Mitarbeiter", "Gearbeitet (inkl. Reisezeit)", "Reisezeit gesamt", "Reisezeitabzug", "Absenzen", "Zuschläge", "Feiertage", "Ist", "Soll", "Saldo Monat", "Saldo Jahr kumuliert"];
+    var r1 = [{ cells: H1, h: 1 }], tot = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], n = 0;
+    var r2 = [{ cells: ["Mitarbeiter", "Datum", "Arbeitszeit (inkl. Reisezeit)", "Reisezeit gesamt", "Reisezeitabzug", "Ferien", "Krank", "Unfall", "Frei / Üstd", "Zuschläge"], h: 1 }];
+    L.res.forEach(function (o) {
+      if (!o.has) return;
+      var rz = 0, tz = 0, D = o.D || {}, nm = o.name || o.em;
+      Object.keys(D).sort().forEach(function (k) {
+        if (+k.slice(5, 7) - 1 !== mo) return;
+        var c = D[k], zz = (c.z1 || 0) + (c.z2 || 0);
+        if (!(c.net || c.reise || c.ferien || c.krank || c.unfall || c.frei || zz)) return;
+        rz += c.reise || 0; tz += c.tara || 0;
+        r2.push({ cells: [nm, k.slice(8, 10) + "." + k.slice(5, 7) + "." + k.slice(0, 4), hdn(c.net || 0), hdn(c.reise || 0), hdn(c.tara || 0), hdn(c.ferien || 0), hdn(c.krank || 0), hdn(c.unfall || 0), hdn(c.frei || 0), hdn(zz)] });
+      });
+      var v = [o.work, rz, tz, o.abs, o.zus, o.fth, o.ist, o.soll, o.saldo, o.kum].map(hdn);
+      v.forEach(function (q, i) { tot[i] += q; });
+      r1.push({ cells: [nm].concat(v) }); n++;
+    });
+    if (n > 1) r1.push({ cells: ["Total"].concat(tot.map(function (q) { return Math.round(q * 100) / 100; })), b: 1 });
+    if (L.tmps.length) {
+      r1.push({ cells: [""] }); r1.push({ cells: ["Temporäre (nur Gesamtzeit im Monat)", "Gesamtzeit"], h: 1 });
+      L.tmps.forEach(function (o) { if (o.has) r1.push({ cells: [o.name || o.em, hdn(o.work)] }); });
+    }
+    r1.push({ cells: [""] }); r1.push({ cells: ["Stunden dezimal (8 Std. 15 Min. = 8.25). Monat: " + MNAME[mo] + " " + L.y + "."] });
+    Z.file("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>');
+    Z.file("_rels/.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+    Z.file("xl/workbook.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Übersicht" sheetId="1" r:id="rId1"/><sheet name="Tage" sheetId="2" r:id="rId2"/></sheets></workbook>');
+    Z.file("xl/_rels/workbook.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+    Z.file("xl/styles.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="2" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="2" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/></cellXfs></styleSheet>');
+    Z.file("xl/worksheets/sheet1.xml", xlsxSheet(r1, [34, 16, 14, 14, 12, 12, 12, 10, 10, 12, 16]));
+    Z.file("xl/worksheets/sheet2.xml", xlsxSheet(r2, [30, 12, 16, 14, 14, 10, 10, 10, 12, 12]));
+    return Z.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  }
+  async function shareXlsx(blob, fn) {
+    var file = null; try { file = new File([blob], fn, { type: blob.type }); } catch (e) { }
+    if (isMobile() && file && navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+      try { await navigator.share({ files: [file], title: fn.replace(/\.xlsx$/, "") }); return; } catch (e) { if (e && e.name === "AbortError") return; }
+    }
+    var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = fn; document.body.appendChild(a); a.click();
+    setTimeout(function () { a.remove(); URL.revokeObjectURL(a.href); }, 4000);
+  }
+  function openGleit() {
+    closeGleit(); var now = new Date(), busy = false, adm = isAdmin(), mine = memberGet(), meMail = String((user && user.email) || "").toLowerCase(), meTemp = !!(mine && mine.rolle === "temporaer");
+    var mi = el("input", { type: "month", "aria-label": "Monat" }); mi.value = now.getFullYear() + "-" + pad(now.getMonth() + 1);
+    var go = el("button", { type: "button", "class": "btn primary", text: "Anzeigen" }), cl = el("button", { type: "button", "class": "btn", text: "Schliessen" }), pdfB = el("button", { type: "button", "class": "btn", text: "Monat als PDF" }), yB = el("button", { type: "button", "class": "btn", text: "Ganzes Jahr als PDF" }), xB = el("button", { type: "button", "class": "btn", text: "Export Lohnbuchhaltung (Excel)" }), selE = el("select", { "aria-label": "Mitarbeiter für das Jahres-PDF" }), last = null; selE.hidden = true;
+    var msg = el("div", { "class": "status", role: "status" }), list = el("div", { "class": "slist", role: "list" }); list.style.maxHeight = "58vh";
+    yB.addEventListener("click", async function () {
+      if (!last) { msg.textContent = "Bitte zuerst «Anzeigen» tippen."; return; }
+      var yy = last.y; msg.textContent = "Das Jahr wird berechnet …"; yB.disabled = true;
+      try {
+        var rowsAll, tmpMail = {};
+        if (adm) {
+          if (!sb || !navigator.onLine) { msg.textContent = "Keine Verbindung."; return; }
+          var r = await sb.rpc("firma_wochen", { p_von: key(mondayOf(new Date(yy, 0, 1))), p_bis: key(new Date(yy, 11, 31)) });
+          if (r.error) { msg.textContent = sharedMsg(r.error); return; }
+          rowsAll = r.data || [];
+          try { var ml = await sb.rpc("members_list"); if (!ml.error && Array.isArray(ml.data)) ml.data.forEach(function (x) { if (x.rolle === "temporaer") tmpMail[String(x.email).toLowerCase()] = 1; }); } catch (e) { }
+        } else {
+          rowsAll = []; localKeys().forEach(function (wk) { var o = localWeek(wk); if (o) rowsAll.push({ email: meMail || "ich", week: wk, data: o }); });
+          if (meTemp) tmpMail[meMail || "ich"] = 1;
+        }
+        var kx = {};
+        if (sb && user && navigator.onLine) { try { var kr = await sb.rpc("konten_list", { p_jahr: yy }); if (!kr.error && Array.isArray(kr.data)) kr.data.forEach(function (x) { kx[String(x.email).toLowerCase()] = x; }); } catch (e) { } }
+        await pensLoad(); var P = [], emps = {}, tmps = {};
+        for (var mo = 0; mo < 12; mo++) {
+          var all = gleitCalc(rowsAll, yy, mo); P.push(all);
+          all.forEach(function (o) { var tgt = tmpMail[o.em] ? tmps : emps; if (!tgt[o.em]) tgt[o.em] = { em: o.em, name: o.name || "" }; if (o.name) tgt[o.em].name = o.name; });
+        }
+        function lst(m) { return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return String(a.name || a.em).localeCompare(String(b.name || b.em), "de"); }); }
+        var d = buildGleitYearPdf({ y: yy, P: P, emps: lst(emps), tmps: lst(tmps), kx: kx }, (memberGet() || {}).firma || "", selE.hidden ? "" : selE.value);
+        if (!d) { msg.textContent = "Die PDF-Bibliothek ist nicht geladen. Bitte Internet prüfen."; return; }
+        if (d.empty) { msg.textContent = "Für dieses Jahr gibt es keine Daten."; return; }
+        msg.textContent = ""; await sharePdf(d, "Stundenuebersicht_" + yy + (selE.hidden || !selE.value ? "" : "_" + selE.value.split("@")[0]) + ".pdf", "Stundenübersicht " + yy);
+      } catch (e) { msg.textContent = sharedMsg(e); } finally { yB.disabled = false; }
+    });
+    xB.addEventListener("click", async function () {
+      if (!last) { msg.textContent = "Bitte zuerst «Anzeigen» tippen."; return; }
+      try {
+        msg.textContent = "Excel wird erstellt …";
+        await expLoad(AB_JSZIP, function () { return window.JSZip; });
+        var xb = await buildLohnXlsx(last); msg.textContent = "";
+        await shareXlsx(xb, "Lohn_" + last.y + "-" + pad(last.mo + 1) + ".xlsx");
+      } catch (e) { msg.textContent = sharedMsg(e); }
+    });
+    pdfB.addEventListener("click", async function () {
+      if (!last) { msg.textContent = "Bitte zuerst «Anzeigen» tippen."; return; }
+      var d = buildGleitPdf(last, (memberGet() || {}).firma || "");
+      if (!d) { msg.textContent = "Die PDF-Bibliothek ist nicht geladen. Bitte Internet prüfen."; return; }
+      if (d.empty) { msg.textContent = "Keine Daten für dieses PDF."; return; }
+      msg.textContent = ""; await sharePdf(d, "Stundenuebersicht_" + last.y + "-" + pad(last.mo + 1) + ".pdf", "Stundenübersicht");
+    });
+    var sheet = el("div", { "class": "sheet" }, [el("h2", { text: "Stundenübersicht" }), el("p", { text: adm ? "Alle Mitarbeiter: Soll (8 Std./Tag) gegen Ist, Feiertage bezahlt, ab dem ersten Tag mit Daten. Bei Temporären nur die Gesamtzeit pro Monat. Alle Zahlen in Stunden (dezimal)." : (meTemp ? "Deine Gesamtzeit pro Monat (Stunden dezimal)." : "Deine Stunden: Soll (8 Std./Tag) gegen Ist, Feiertage bezahlt, ab dem ersten Tag mit Daten. Alle Zahlen in Stunden (dezimal).") }), mi, el("div", { "class": "actions" }, (adm ? [go, pdfB, yB, xB, cl] : [go, pdfB, yB, cl])), selE, msg, list]);
+    var ov = el("div", { "class": "overlay sites", id: "gleit", role: "dialog", "aria-modal": "true", "aria-label": "Stundenübersicht" }, [sheet]);
+    function line(l, v, b) { return el("div", { style: "display:flex;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums" + (b ? ";font-weight:700" : "") }, [el("span", { text: l }), el("span", { text: v })]); }
+    async function load() {
+      if (busy) return; var p = (mi.value || "").split("-"); if (p.length < 2) return; var y = +p[0], mo = +p[1] - 1;
+      if (adm && !sb) { msg.textContent = "Bitte zuerst anmelden."; return; }
+      if (adm && !navigator.onLine) { msg.textContent = "Keine Verbindung."; return; }
+      busy = true; msg.textContent = "Einen Moment …"; last = null;
+      try {
+        var rowsAll, tmpMail = {};
+        if (adm) { /* Administrator: alle Mitarbeiter der Firma */
+          var r = await sb.rpc("firma_wochen", { p_von: key(mondayOf(new Date(y, 0, 1))), p_bis: key(new Date(y, mo + 1, 0)) });
+          if (r.error) { msg.textContent = sharedMsg(r.error); return; }
+          rowsAll = r.data || [];
+          try { var ml = await sb.rpc("members_list"); if (!ml.error && Array.isArray(ml.data)) ml.data.forEach(function (x) { if (x.rolle === "temporaer") tmpMail[String(x.email).toLowerCase()] = 1; }); } catch (e) { }
+        } else { /* alle anderen: nur die eigenen Stunden */
+          rowsAll = []; localKeys().forEach(function (wk) { var o = localWeek(wk); if (o) rowsAll.push({ email: meMail || "ich", week: wk, data: o }); });
+          if (meTemp) tmpMail[meMail || "ich"] = 1;
+        }
+        var kx = {};
+        if (sb && user && navigator.onLine) { try { var kr = await sb.rpc("konten_list", { p_jahr: y }); if (!kr.error && Array.isArray(kr.data)) kr.data.forEach(function (x) { kx[String(x.email).toLowerCase()] = x; }); } catch (e) { } }
+        await pensLoad(); msg.textContent = ""; list.textContent = "";
+        var allP = gleitCalc(rowsAll, y, mo), res = allP.filter(function (o) { return !tmpMail[o.em]; }), tmps = allP.filter(function (o) { return tmpMail[o.em]; });
+        last = { y: y, mo: mo, res: res, tmps: tmps, kx: kx };
+        (function () { var old = selE.value; selE.textContent = ""; selE.appendChild(el("option", { value: "", text: "Jahres-PDF: alle Mitarbeiter" })); res.forEach(function (o) { selE.appendChild(el("option", { value: o.em, text: "Jahres-PDF: nur " + (o.name || o.em) })); }); selE.value = old; if (selE.value !== old) selE.value = ""; selE.hidden = !(adm && res.length > 1); })();
+        if (!res.length && !tmps.length) list.appendChild(el("div", { "class": "status", text: "Keine Daten." }));
+        res.forEach(function (o) {
+          var c = el("div", { "class": "srow stack", role: "listitem" }, [el("b", { text: o.name || o.em }), el("div", { "class": "status", text: o.name ? o.em : "" })]);
+          c.appendChild(el("div", { "class": o.fehlt ? "status bad" : "status", text: o.fehlt ? "Pensum fehlt (gerechnet mit 100 %). Bitte festlegen." : (o.pct ? "Pensum " + o.pct + " %" : "") }));
+          if (o.has && o.lim) c.appendChild(el("div", { "class": "status", text: "Gerechnet bis und mit KW " + isoWeek(o.lim).w + " (nur ganze Wochen, die laufende Woche zählt ab Samstag)." }));
+          if (!o.has) c.appendChild(el("div", { "class": "status", text: "Noch keine Daten." }));
+          else [["Gearbeitet", hd(o.work)], ["Absenzen (Ferien/Krank/Unfall/Frei)", hd(o.abs)], ["Zuschläge", hd(o.zus)], ["Feiertage bezahlt", hd(o.fth)], ["Ist-Konto", hd(o.ist), 1], ["Soll-Konto", hd(o.soll), 1], ["Saldo Monat +/−", hdS(o.saldo), 1], ["Saldo Jahr kumuliert", hdS(o.kum), 1]].forEach(function (x) { c.appendChild(line(x[0], x[1], x[2])); });
+          var K = kx[o.em] || {}, ue0 = pmin(K.ue_vorjahr), us0 = pmin(K.ue_start), fa = Math.round(rate(K.f_anspruch) * 480), fv0 = Math.round(rate(K.f_vortrag) * 480), fer = o.fer || 0;
+          function tg(m) { return " (" + String(Math.round(m / 480 * 10) / 10).replace(".", ",") + " Tage)"; }
+          if (o.has || ue0 || us0 || fa || fv0) {
+            c.appendChild(el("div", { "class": "lbl", style: "margin-top:10px", text: "Überstunden-Konto" }));
+            var frj = o.frj || 0, vjAb = Math.min(frj, Math.max(ue0, 0)); /* Frei / Üstd wird zuerst von den Überstunden des letzten Jahres abgezogen, der Rest von denen dieses Jahres */
+            c.appendChild(line("Überstunden letztes Jahr", hdS(ue0 - vjAb), 1)); c.appendChild(line("Überstunden aktuelles Jahr", hdS(us0 + (o.kum || 0) - frj + vjAb), 1));
+            if (frj) c.appendChild(line("Frei bezogen (zuerst vom letzten Jahr abgezogen)", hdS(frj)));
+            c.appendChild(el("div", { "class": "lbl", style: "margin-top:10px", text: "Ferien-Konto" }));
+            c.appendChild(line("Anspruch " + y, hdS(fa) + tg(fa))); c.appendChild(line("Übertrag letztes Jahr", hdS(fv0) + tg(fv0))); c.appendChild(line("Bezogen", hdS(fer) + tg(fer)));
+            c.appendChild(line("Rest Ferien", hdS(fa + fv0 - fer) + tg(fa + fv0 - fer), 1));
+          }
+          if (adm) {
+            var kb = el("button", { type: "button", "class": "btn", style: "margin-top:10px", text: "Konten bearbeiten" });
+            kb.addEventListener("click", function () { editKonten(o, y, K, load); });
+            c.appendChild(kb);
+          }
+          if (isStaff()) {
+            var pb = el("button", { type: "button", "class": "btn", style: "margin-top:10px", text: "Pensum festlegen" });
+            pb.addEventListener("click", function () { openPensum(o.em); });
+            c.appendChild(pb);
+          }
+          list.appendChild(c);
+        });
+        if (tmps.length) { /* Temporäre: nur die Gesamtzeit im Monat, ohne Soll, Saldo und Gleitzeit */
+          list.appendChild(el("div", { "class": "lbl", style: "margin-top:10px", text: "Temporäre · nur Gesamtzeit im Monat" }));
+          tmps.forEach(function (o) {
+            var c = el("div", { "class": "srow stack", role: "listitem" }, [el("b", { text: o.name || o.em }), el("div", { "class": "status", text: o.name ? o.em : "" })]);
+            if (!o.has) c.appendChild(el("div", { "class": "status", text: "Noch keine Daten." })); else c.appendChild(line("Gesamtzeit im Monat", hd(o.work), 1));
+            list.appendChild(c);
+          });
+        }
+      } catch (e) { msg.textContent = sharedMsg(e); } finally { busy = false; }
+    }
+    go.addEventListener("click", load); mi.addEventListener("change", load); cl.addEventListener("click", closeGleit); ov.addEventListener("click", function (e) { if (e.target === ov) closeGleit(); });
+    document.body.appendChild(ov); load();
+  }
+
