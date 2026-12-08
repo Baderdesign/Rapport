@@ -500,6 +500,26 @@
         if (okIds.length === el0.length) eIds = okIds;
       }
     } catch (e) { bad("Rapport-Eingang nicht gelesen", 1); }
+    try { /* Stempeldaten (Badge, QR, Handy) des Jahres als Tabelle; kein SQL nötig, die Abfrage gibt es schon */
+      say("Stempeldaten werden gelesen …");
+      var sd = await sb.rpc("st_admin_tage", { p_d1: von, p_d2: bis });
+      if (sd.error) { if (lerr(sd.error)) bad("Stempeldaten nicht gelesen: " + sharedMsg(sd.error), 1); }
+      else {
+        var sdr = sd.data || [], sk = null; J.stempel = sdr;
+        try { var skr = await sb.rpc("st_admin_korr", { p_d1: von, p_d2: bis }); if (!skr.error) { sk = skr.data || []; J.stempel_korrekturen = sk; } } catch (e) { }
+        var zf = new Intl.DateTimeFormat("de-CH", { timeZone: "Europe/Zurich", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+        var hm = function (t) { return t ? zf.format(new Date(t)) : ""; };
+        var cs = function (v) { v = String(v == null ? "" : v); return /[;"\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+        var ln = ["Datum;Name;E-Mail;Baustelle Nr;Baustelle;Ein;Aus;Pausen;Pause manuell (Min);Korrektur;Wechsel (Baustelle ab Uhrzeit)"];
+        sdr.forEach(function (t) {
+          var ps = (t.pausen || []).map(function (q) { return hm(q.von) + "-" + hm(q.bis); }).join(" | ");
+          var sg = (t.segs || []).map(function (q) { return hm(q.von) + " " + (q.nr || "") + (q.obj ? " " + q.obj : ""); }).join(" | ");
+          ln.push([t.tag, t.name, t.chip_email, t.nr, t.obj, hm(t.ein), hm(t.aus), ps, t.pause_man == null ? "" : t.pause_man, t.korr, sg].map(cs).join(";"));
+        });
+        z.file("Stempeldaten_" + yy + ".csv", "\ufeff" + ln.join("\r\n")); fileN++;
+        J.stempel_anzahl = sdr.length;
+      }
+    } catch (e) { bad("Stempeldaten nicht gelesen", 1); }
     say("Excel wird erstellt …");
     try { await expLoad(AB_JSZIP, function () { return window.JSZip; }); var X = await expCollect(D.rows, von, bis, "*", true, true); var xb = await expXlsx(X); z.file("Auswertung_" + yy + ".xlsx", xb); } catch (e) { bad("Excel nicht erstellt: " + ((e && e.message) || e), 1); }
     say("Stundenübersicht (PDF) wird erstellt …");
@@ -511,6 +531,7 @@
       "Stundenuebersicht_" + yy + ".pdf  Jahresübersicht pro Mitarbeiter mit Überstunden und Ferien\r\n" +
       "Sicherung_" + yy + ".json  alle Rohdaten (Wochen, Baustellen, Rapporte, Regie, Konten); mit jedem Texteditor lesbar\r\n" +
       "Dateien, Offerten, Fotos  abgelegte Dateien, Offerten ohne Preise und Fotos pro Baustelle\r\n" +
+      "Stempeldaten_" + yy + ".csv  alle Stempelzeiten (Badge, QR, Handy) mit Pausen und Baustellenwechsel, in Excel öffnen\r\n" +
       "Rapport-Eingang  die ans Büro gesendeten Wochenrapporte als PDF (alle Versionen), pro Mitarbeiter\r\n\r\n" +
       "Übertrag ins Jahr " + (yy + 1) + ":\r\n" + carry.map(function (c) { return " " + (c.name || c.em) + ": Überstunden " + hmS(c.ue) + " Std.Min, Ferien " + c.tage + " Tage"; }).join("\r\n") +
       (fehler.length ? "\r\n\r\nHinweise:\r\n- " + fehler.join("\r\n- ") : "") + "\r\n");
@@ -602,7 +623,7 @@
       } catch (e) { say((e && e.message) || String(e), "bad"); } finally { b1.disabled = false; b2.disabled = false; upd(); }
     });
     var sheet = el("div", { "class": "sheet", style: "max-height:90vh;overflow:auto" }, [el("h2", { text: "Jahresabschluss" }),
-      el("p", { text: "So beginnt das neue Jahr leer. Zuerst das Archiv des alten Jahres auf dem Gerät sichern, dann den Übertrag prüfen, zuletzt abschliessen. Es bleiben nur Mitarbeiter, Überstunden und Ferien (als Übertrag) sowie die Einstellungen. Alles andere (Baustellen, Stunden, Rapporte, Regie, Offerten, Dateien, Fotos, gesendete Rapporte im Rapport-Eingang) wird entfernt. Die Stempeldaten und das Pensum bleiben." }),
+      el("p", { text: "So beginnt das neue Jahr leer. Zuerst das Archiv des alten Jahres auf dem Gerät sichern, dann den Übertrag prüfen, zuletzt abschliessen. Es bleiben nur Mitarbeiter, Überstunden und Ferien (als Übertrag) sowie die Einstellungen. Alles andere (Baustellen, Stunden, Rapporte, Regie, Offerten, Dateien, Fotos, gesendete Rapporte im Rapport-Eingang) wird entfernt. Die Stempeldaten kommen als Tabelle ins Archiv, bleiben aber in der App stehen, ebenso das Pensum." }),
       el("label", {}, [el("span", { "class": "lbl", text: "Jahr, das abgeschlossen wird" }), yi]),
       el("div", { "class": "actions", style: "flex-direction:column;align-items:stretch;margin-top:8px" }, [b1, b2]), tab,
       el("label", { style: "margin-top:12px" }, [el("span", { "class": "lbl", text: "Zur Bestätigung ABSCHLIESSEN schreiben (nicht rückgängig zu machen)" }), cf]),
