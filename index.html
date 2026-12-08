@@ -2384,7 +2384,12 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
     if (sg.length === 1) sg[0].pause = c.pause;
     else if (c.art === "gestempelt") {
       stPausen(r).forEach(function (p) { if (!p.von || !p.bis) return; sg.forEach(function (g) { if (!g.bis) return; var a = Math.max(stMin(p.von), stMin(g.von)), b = Math.min(stMin(p.bis), stMin(g.bis)); if (b > a) g.pause += b - a; }); });
-    } else if (c.pause) { var best = 0; sg.forEach(function (g, i) { if (g.gross > sg[best].gross) best = i; }); sg[best].pause = c.pause; }
+    } else if (c.pause) { /* nicht gestempelte Pause: bei der Baustelle, die am meisten Zeit zwischen 12 und 13 Uhr hat; sonst beim längsten Abschnitt */
+      var n0 = stMin(stIso(zkey(r.ein), "12:00")), n1 = stMin(stIso(zkey(r.ein), "13:00")), best = -1, bo = 0;
+      sg.forEach(function (g, i) { if (!g.bis) return; var ov = Math.min(n1, stMin(g.bis)) - Math.max(n0, stMin(g.von)); if (ov > bo) { bo = ov; best = i; } });
+      if (best < 0) { best = 0; sg.forEach(function (g, i) { if (g.gross > sg[best].gross) best = i; }); }
+      sg[best].pause = c.pause;
+    }
     sg.forEach(function (g) { g.work = g.bis ? Math.max(0, g.gross - g.pause) : null; });
     return sg;
   }
