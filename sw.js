@@ -1,5 +1,5 @@
 /* Service Worker: macht die App installierbar und startet sie auch ohne Netz. Liegt im selben Ordner wie index.html. */
-var CACHE = "wochenrapport-v3-355";
+var CACHE = "wochenrapport-v3-357";
 var MUST = ["index.html", "station.html", "app.css", "qr.js", "01_grundlagen.js", "02_baustellen_konto.js", "03_darstellung_pdf.js", "04_rapport_eingang.js", "05_verwaltung.js", "06_zeiterfassung_offerte.js", "07_export_kunden.js", "08_rapporte_regie.js", "09_speicher_menue.js", "10_stunden.js", "11_dateien_speicher.js", "12_kalkulatoren.js", "13_regie_sicherung.js", "14_start.js"]; /* ohne diese Dateien wird nicht installiert: der alte, funktionierende Stand bleibt (index.html, app.css und alle Teile 01 bis 14 gehören zusammen) */
 var CORE = ["./", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"];
 var LIBS = [
