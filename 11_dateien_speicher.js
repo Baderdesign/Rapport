@@ -548,7 +548,7 @@
       hd.addEventListener("click", function () { SPOPEN[di] = !open; spBuild(); });
       host.appendChild(hd); if (!open) return;
       if (mode === "pauschal") host.appendChild(el("div", { "class": "spn", text: "Die Monatspauschale (CHF " + spChf(cfg.mo) + ") ist fix und wird im Monat verrechnet. Hier nur Zusätzliches mit Beleg eintragen." }));
-      else host.appendChild(el("div", { "class": "spn", text: "Mit Beleg: Kassenzettel fotografieren. Mittagessen laut Firma CHF " + spChf(cfg.t) + " pro Tag." }));
+      else host.appendChild(el("div", { "class": "spn", text: "Mit Beleg: Kassenzettel fotografieren und den Betrag vom Zettel eintragen. Mittagessen laut Firma CHF " + spChf(cfg.t) + " pro Tag." }));
       var list = spDay(state.sp, di);
       list.forEach(function (it, k) {
         var sel = el("select", { "aria-label": "Art der Spesen" }); spArten().forEach(function (a) { var o = el("option", { value: a, text: a }); if (a === it.a) o.selected = true; sel.appendChild(o); });
@@ -557,7 +557,7 @@
         var ni = el("input", { type: "text", autocomplete: "off", placeholder: "Notiz (z. B. Restaurant, Ort)", maxlength: "120", "aria-label": "Notiz" }); ni.value = it.n || "";
         var fc = fotoGet("spesen", spRef(di, it), spOpt(di, it)); fc.load();
         var rm = el("button", { type: "button", "class": "x", text: "Spesen entfernen" });
-        sel.addEventListener("change", function () { it.a = sel.value; if (mode === "beleg" && it.a === "Mittagessen" && !spNum(it.b)) { it.b = spChf(cfg.t); bi.value = it.b; } persist(); upd(); });
+        sel.addEventListener("change", function () { it.a = sel.value; persist(); upd(); });
         bi.addEventListener("input", function () { it.b = bi.value; persist(); upd(); }); ni.addEventListener("input", function () { it.n = ni.value; persist(); });
         rm.addEventListener("click", function () { if (!confirm("Diese Spesen mit Belegfoto löschen?")) return; fotoPurge("spesen", spRef(di, it)); list.splice(k, 1); persist(); spBuild(); });
         host.appendChild(el("div", { "class": "spi" }, [sel, bi, ni, fc.node, rm]));
@@ -566,7 +566,7 @@
       add.addEventListener("click", function () {
         if (!state.sp) state.sp = {}; if (!Array.isArray(state.sp[di])) state.sp[di] = [];
         if (state.sp[di].length >= 10) { toast("Maximal 10 Einträge pro Tag."); return; }
-        var a = spArten()[0]; state.sp[di].push({ i: fotoRid(), a: a, b: (mode === "beleg" && a === "Mittagessen") ? spChf(cfg.t) : "", n: "" }); persist(); spBuild();
+        var a = spArten()[0]; state.sp[di].push({ i: fotoRid(), a: a, b: "", n: "" }); persist(); spBuild();
       });
       host.appendChild(add);
     });
