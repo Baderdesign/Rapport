@@ -639,8 +639,8 @@
   function openFV() {
     closeFV(); closeMenu();
     var KEY = "wr2:fv", UG = FV_UG, GB = [1, 2.5, 5, 10, 12.5, 15, 20];
-    var st = { fl: "", ug: 0, an: 2, er: "7", rs: "10", gb: [5, 10, 15] };
-    try { var sv = JSON.parse(lsGet(KEY) || "null"); if (sv && typeof sv === "object") { st.fl = String(sv.fl || ""); st.ug = sv.ug >= 0 && sv.ug < UG.length ? sv.ug : 0; st.an = sv.an >= 1 && sv.an <= 4 ? sv.an : 2; st.er = String(sv.er || "7"); st.rs = String(sv.rs == null ? "10" : sv.rs); if (Array.isArray(sv.gb) && sv.gb.length) st.gb = sv.gb.filter(function (g) { return GB.indexOf(g) >= 0; }); } } catch (e) {}
+    var GK = [5, 10, 22], st = { fl: "", ug: 0, an: 2, er: "7", rs: "10", gb: [5, 10, 15], vf: 0, gm: "95", gk: [10, 22] };
+    try { var sv = JSON.parse(lsGet(KEY) || "null"); if (sv && typeof sv === "object") { st.fl = String(sv.fl || ""); st.ug = sv.ug >= 0 && sv.ug < UG.length ? sv.ug : 0; st.an = sv.an >= 1 && sv.an <= 4 ? sv.an : 2; st.er = String(sv.er || "7"); st.rs = String(sv.rs == null ? "10" : sv.rs); st.vf = sv.vf === 1 ? 1 : 0; st.gm = String(sv.gm || "95"); if (Array.isArray(sv.gk) && sv.gk.length) st.gk = sv.gk.filter(function (g) { return GK.indexOf(g) >= 0; }); if (!st.gk.length) st.gk = [10, 22]; if (Array.isArray(sv.gb) && sv.gb.length) st.gb = sv.gb.filter(function (g) { return GB.indexOf(g) >= 0; }); } } catch (e) {}
     function pn(v) { var x = parseFloat(String(v == null ? "" : v).replace(",", ".")); return isFinite(x) && x > 0 ? x : 0; }
     function nf(x, d) { return (Math.round(x * Math.pow(10, d)) / Math.pow(10, d)).toFixed(d).replace(".", ",").replace(/,0+$/, "").replace(/(,\d)0$/, "$1"); }
     if (!document.getElementById("fvcss")) { var cs = document.createElement("style"); cs.id = "fvcss";
@@ -650,8 +650,8 @@
         "#fv .res{border:1.5px solid #cdae6a;box-shadow:0 6px 16px rgba(0,0,0,.18)}#fv .big{font-size:2.2rem;font-weight:800;line-height:1.1}#fv .kv{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid var(--line);font-size:.95rem}#fv .kv:first-of-type{border-top:0}#fv .hint{font-size:.78rem;color:var(--muted);margin-top:4px}"; document.head.appendChild(cs); }
     var out = el("div", { "class": "fc res" });
     function save() { try { lsSet(KEY, JSON.stringify(st)); } catch (e) {} }
-    function best(need) { /* kleinste Menge, die reicht; bei Gleichstand weniger Gebinde */
-      var g = st.gb.slice().sort(function (a, b) { return b - a; }); if (!g.length || !need) return null;
+    function best(need, arr) { /* kleinste Menge, die reicht; bei Gleichstand weniger Gebinde */
+      var g = (arr || st.gb).slice().sort(function (a, b) { return b - a; }); if (!g.length || !need) return null;
       var big = g[0], cap = Math.ceil(need / big) + 1, res = null;
       (function rec(i, left, cur, tot, cnt) {
         if (i === g.length) { if (tot >= need - 1e-9) { if (!res || tot < res.tot - 1e-9 || (Math.abs(tot - res.tot) < 1e-9 && cnt < res.cnt)) res = { tot: tot, cnt: cnt, c: cur.slice() }; } return; }
@@ -661,26 +661,33 @@
       return res ? res.c.map(function (n, i) { return [n, g[i]]; }).filter(function (x) { return x[0] > 0; }) : null;
     }
     function draw() {
-      var fl = pn(st.fl), er = pn(st.er), rs = Math.max(0, parseFloat(String(st.rs).replace(",", ".")) || 0), f = UG[st.ug][1];
+      var fl = pn(st.fl), er = pn(st.er), gm = pn(st.gm), sp = st.vf === 1, rs = Math.max(0, parseFloat(String(st.rs).replace(",", ".")) || 0), f = UG[st.ug][1], u = sp ? "kg" : "Liter", ul = sp ? "kg" : "l";
       out.innerHTML = "";
-      if (!fl || !er) { out.appendChild(el("div", { "class": "hint", text: "Fläche und Ergiebigkeit eintragen, dann erscheint das Ergebnis." })); return; }
-      var pro = fl * f / er, tot = pro * st.an, mit = tot * (1 + rs / 100), bst = best(mit);
-      out.appendChild(el("div", { "class": "fl", text: "Benötigte Farbe (inkl. Reserve)" })); out.appendChild(el("div", { "class": "big", text: nf(mit, 1) + " Liter" }));
-      [["Fläche", nf(fl, 1) + " m²"], ["Untergrund-Faktor", "× " + nf(f, 1)], ["Pro Anstrich", nf(pro, 1) + " Liter"], ["Gesamt (" + st.an + " Anstrich" + (st.an > 1 ? "e" : "") + ")", nf(tot, 1) + " Liter"], ["Reserve " + nf(rs, 0) + " %", "+ " + nf(mit - tot, 1) + " Liter"]].forEach(function (r) { out.appendChild(el("div", { "class": "kv" }, [el("span", { text: r[0] }), el("b", { text: r[1] })])); });
+      if (!fl || (sp ? !gm : !er)) { out.appendChild(el("div", { "class": "hint", text: sp ? "Fläche und Verbrauch (g/m²) eintragen, dann erscheint das Ergebnis." : "Fläche und Ergiebigkeit eintragen, dann erscheint das Ergebnis." })); return; }
+      var pro = sp ? fl * f * gm / 1000 : fl * f / er, tot = pro * st.an, mit = tot * (1 + rs / 100), bst = best(mit, sp ? st.gk : st.gb);
+      out.appendChild(el("div", { "class": "fl", text: "Benötigte Farbe (inkl. Reserve)" })); out.appendChild(el("div", { "class": "big", text: nf(mit, 1) + " " + u }));
+      [["Fläche", nf(fl, 1) + " m²"], ["Untergrund-Faktor", "× " + nf(f, 1)], ["Pro Anstrich", nf(pro, 1) + " " + u], ["Gesamt (" + st.an + " Anstrich" + (st.an > 1 ? "e" : "") + ")", nf(tot, 1) + " " + u], ["Reserve " + nf(rs, 0) + " %", "+ " + nf(mit - tot, 1) + " " + u]].forEach(function (r) { out.appendChild(el("div", { "class": "kv" }, [el("span", { text: r[0] }), el("b", { text: r[1] })])); });
       out.appendChild(el("div", { "class": "fl", text: "Gebinde-Empfehlung" }));
       if (!bst) out.appendChild(el("div", { "class": "hint", text: "Bitte mindestens eine Gebindegrösse wählen." }));
-      else { var sum = 0; bst.forEach(function (x) { sum += x[0] * x[1]; out.appendChild(el("div", { "class": "kv" }, [el("span", { text: x[0] + " × " + nf(x[1], 1) + " l" }), el("b", { text: nf(x[0] * x[1], 1) + " l" })])); }); out.appendChild(el("div", { "class": "hint", text: "Zusammen " + nf(sum, 1) + " Liter" + (sum - mit >= 0.05 ? " (" + nf(sum - mit, 1) + " l mehr als berechnet)" : "") + "." })); }
-      out.appendChild(el("div", { "class": "hint", text: "Richtwerte. Massgebend sind die Angaben des Herstellers auf dem Gebinde." }));
+      else { var sum = 0; bst.forEach(function (x) { sum += x[0] * x[1]; out.appendChild(el("div", { "class": "kv" }, [el("span", { text: x[0] + " × " + nf(x[1], 1) + " " + ul }), el("b", { text: nf(x[0] * x[1], 1) + " " + ul })])); }); out.appendChild(el("div", { "class": "hint", text: "Zusammen " + nf(sum, 1) + " " + u + (sum - mit >= 0.05 ? " (" + nf(sum - mit, 1) + " " + ul + " mehr als berechnet)" : "") + "." })); }
+      out.appendChild(el("div", { "class": "hint", text: sp ? "Richtwerte, Wasser nicht eingerechnet. Massgebend sind die Angaben des Herstellers auf dem Gebinde." : "Richtwerte. Massgebend sind die Angaben des Herstellers auf dem Gebinde." }));
     }
     function inp(key, mode, ph, label) { var i = el("input", { type: "text", inputmode: mode, autocomplete: "off", placeholder: ph, "aria-label": label }); i.value = st[key]; i.addEventListener("input", function () { st[key] = i.value; save(); draw(); }); return i; }
     var sel = el("select", { "aria-label": "Untergrund" }); UG.forEach(function (u, i) { sel.appendChild(el("option", { value: String(i), text: u[0] })); }); sel.value = String(st.ug); sel.addEventListener("change", function () { st.ug = +sel.value; save(); draw(); });
     var anR = el("div", { "class": "row" }), gbR = el("div", { "class": "row" });
+    var vfR = el("div", { "class": "row" }), dyn = el("div", {}), gbL = el("div", { "class": "fl", text: "Verfügbare Gebindegrössen" });
     function chips() {
       anR.innerHTML = ""; [1, 2, 3].forEach(function (n) { var b = el("button", { type: "button", "class": "chip" + (st.an === n ? " on" : ""), text: n + "×" }); b.addEventListener("click", function () { st.an = n; save(); chips(); draw(); }); anR.appendChild(b); });
-      gbR.innerHTML = ""; GB.forEach(function (g) { var on = st.gb.indexOf(g) >= 0, b = el("button", { type: "button", "class": "chip" + (on ? " on" : ""), "aria-pressed": String(on), text: nf(g, 1) + " l" }); b.addEventListener("click", function () { var k = st.gb.indexOf(g); if (k >= 0) st.gb.splice(k, 1); else st.gb.push(g); save(); chips(); draw(); }); gbR.appendChild(b); });
+      vfR.innerHTML = ""; [["Streichen / Rollen", 0], ["Spritzen", 1]].forEach(function (v) { var b = el("button", { type: "button", "class": "chip" + (st.vf === v[1] ? " on" : ""), "aria-pressed": String(st.vf === v[1]), text: v[0] }); b.addEventListener("click", function () { st.vf = v[1]; save(); chips(); draw(); }); vfR.appendChild(b); });
+      dyn.innerHTML = "";
+      if (st.vf === 1) { dyn.appendChild(el("div", { "class": "fl", text: "Verbrauch je Anstrich, unverdünnt (g/m²)" })); dyn.appendChild(inp("gm", "decimal", "z. B. 95", "Verbrauch in Gramm pro m²")); dyn.appendChild(el("div", { "class": "hint", text: "Spritzen, Dispersion. Das Wasser kommt zusätzlich dazu und ist nicht eingerechnet." })); }
+      else { dyn.appendChild(el("div", { "class": "fl", text: "Ergiebigkeit pro Liter (m²/l), steht auf dem Gebinde" })); dyn.appendChild(inp("er", "decimal", "z. B. 7", "Ergiebigkeit in m² pro Liter")); }
+      gbL.textContent = st.vf === 1 ? "Verfügbare Gebindegrössen (kg)" : "Verfügbare Gebindegrössen";
+      var gl = st.vf === 1 ? GK : GB, gs = st.vf === 1 ? st.gk : st.gb;
+      gbR.innerHTML = ""; gl.forEach(function (g) { var on = gs.indexOf(g) >= 0, b = el("button", { type: "button", "class": "chip" + (on ? " on" : ""), "aria-pressed": String(on), text: nf(g, 1) + (st.vf === 1 ? " kg" : " l") }); b.addEventListener("click", function () { var k = gs.indexOf(g); if (k >= 0) gs.splice(k, 1); else gs.push(g); save(); chips(); draw(); }); gbR.appendChild(b); });
     }
-    var form = el("div", { "class": "fc" }, [el("div", { "class": "fl", text: "Zu streichende Fläche (m²)" }), inp("fl", "decimal", "z. B. 85", "Fläche in m²"), el("div", { "class": "fl", text: "Untergrund" }), sel, el("div", { "class": "fl", text: "Anzahl Anstriche" }), anR,
-      el("div", { "class": "fl", text: "Ergiebigkeit pro Liter (m²/l), steht auf dem Gebinde" }), inp("er", "decimal", "z. B. 7", "Ergiebigkeit in m² pro Liter"), el("div", { "class": "fl", text: "Reserve für Ausbesserungen (%)" }), inp("rs", "decimal", "10", "Reserve in Prozent"), el("div", { "class": "fl", text: "Verfügbare Gebindegrössen" }), gbR]);
+    var form = el("div", { "class": "fc" }, [el("div", { "class": "fl", text: "Verfahren" }), vfR, el("div", { "class": "fl", text: "Zu streichende Fläche (m²)" }), inp("fl", "decimal", "z. B. 85", "Fläche in m²"), el("div", { "class": "fl", text: "Untergrund" }), sel, el("div", { "class": "fl", text: "Anzahl Anstriche" }), anR,
+      dyn, el("div", { "class": "fl", text: "Reserve für Ausbesserungen (%)" }), inp("rs", "decimal", "10", "Reserve in Prozent"), gbL, gbR]);
     chips(); draw();
     var cl = el("button", { type: "button", "class": "btn", text: "Schliessen" }); cl.addEventListener("click", closeFV);
     var sheet = el("div", { "class": "sheet bil" }, [el("h2", { text: "Farbverbrauch-Rechner" }), form, out, el("div", { "class": "actions" }, [cl])]);
