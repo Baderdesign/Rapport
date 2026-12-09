@@ -138,10 +138,14 @@
       body.appendChild(lab(chk(inc.pdf, function (v) { inc.pdf = v; }, "Wochenrapporte als PDF"), "Wochenrapporte (PDF, " + n + " ausgewählt)"));
       body.appendChild(lab(chk(inc.st, function (v) { inc.st = v; }, "Stempeldaten als CSV"), "Stempeldaten (CSV)" + (stOk ? "" : " – nicht verfügbar")));
       body.appendChild(lab(chk(inc.ko, function (v) { inc.ko = v; }, "Korrektur-Protokoll als CSV"), "Korrektur-Protokoll der Stempelzeiten (CSV)"));
-      var ad = el("input", { type: "email", autocomplete: "off", placeholder: "E-Mail der Buchhaltung (nur auf diesem Gerät gespeichert)", "aria-label": "E-Mail der Buchhaltung" }); ad.value = lsGet("wr2:buch") || ""; ad.addEventListener("change", function () { lsSet("wr2:buch", ad.value.trim()); });
+      var ad = el("input", { type: "email", id: "buchmail", autocomplete: "off", placeholder: "buchhaltung@firma.ch", "aria-label": "E-Mail der Buchhaltung" }); ad.style.cssText = "width:100%;box-sizing:border-box;min-height:48px;padding:0 14px;border:2px solid #2b2350;border-radius:10px;background:#fff;color:#1c1b2e;font-size:17px"; ad.value = lsGet("wr2:buch") || ""; ad.addEventListener("change", function () { lsSet("wr2:buch", ad.value.trim()); });
       var zb = el("button", { type: "button", "class": "btn primary", text: "ZIP herunterladen" }), mb = el("button", { type: "button", "class": "btn", text: "An Buchhaltung mailen" });
       zb.addEventListener("click", function () { doExport(false, ad.value.trim()); }); mb.addEventListener("click", function () { doExport(true, ad.value.trim()); });
-      body.appendChild(ad); body.appendChild(el("div", { "class": "actions" }, [zb, mb]));
+      body.appendChild(el("div", { "class": "actions" }, [zb, mb]));
+      var bl = el("label", { "for": "buchmail", text: "E-Mail der Buchhaltung" }); bl.style.cssText = "display:block;font-weight:700;font-size:15px;color:#2b2350;margin-bottom:6px";
+      var bh = el("div", { text: "Wird nur auf diesem Gerät gespeichert und beim Mailen verwendet." }); bh.style.cssText = "font-size:14px;color:#4a4560;margin-top:6px";
+      var bx = el("div", {}, [bl, ad, bh]); bx.style.cssText = "background:#fff7dc;border:2px solid #c9a227;border-radius:12px;padding:14px;margin:12px 0";
+      body.appendChild(bx);
       body.appendChild(el("small", { text: "Der Export enthält nur Rapporte, die gesendet wurden, und ändert nichts. Bewahre die Dateien ausserhalb der App auf (5 Jahre)." }));
     }
     function pdfName(r) { var nm = String(r.name || r.email || "").replace(/[^\wäöüÄÖÜéèàÉ\- ]+/g, "").trim().replace(/\s+/g, "_"), iso = isoWeek(fromKey(r.week)); return "Wochenrapport_" + iso.y + "-KW" + pad(iso.w) + (nm ? "_" + nm : "") + "_v" + r.version + ".pdf"; }
