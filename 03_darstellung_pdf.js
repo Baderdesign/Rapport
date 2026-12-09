@@ -70,9 +70,11 @@
   }
   /* Zeiterfassung: eigene Stempelzeiten anzeigen und mit einem Tipp in den Tag übernehmen (nur wenn dem Konto ein Badge zugeordnet ist) */
   var stMy = {}, stMyT = {};
+  var stMyTry = 0;
   async function stMine() {
     try {
-      var wk = state.week; if (!sb || !user || !navigator.onLine || Date.now() - (stMyT[wk] || 0) < 20000) return; stMyT[wk] = Date.now();
+      var wk = state.week; if ((!sb || !user) && stMyTry < 12) { stMyTry++; setTimeout(stMine, 1000); return; } /* Login noch nicht fertig: nochmals versuchen */
+      if (!sb || !user || !navigator.onLine || Date.now() - (stMyT[wk] || 0) < 20000) return; stMyT[wk] = Date.now(); stMyTry = 0;
       var r = await sb.rpc("st_mein_woche", { p_d1: wk, p_d2: key(addDays(fromKey(wk), 6)) }); if (r.error || !Array.isArray(r.data)) return;
       var m = {}; r.data.forEach(function (x) { m[String(x.tag).slice(0, 10)] = x; });
       var alt = JSON.stringify(stMy[wk] || {}); stMy[wk] = m; if (JSON.stringify(m) !== alt && wk === state.week) stBoxes();
