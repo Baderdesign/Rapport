@@ -383,7 +383,7 @@
     var url2 = ""; if (extra) { try { url2 = URL.createObjectURL(extra.blob); } catch (e) { } if (url2) actions.appendChild(el("a", { "class": "btn primary", href: url2, target: "_blank", rel: "noopener", text: "Spesenbelege öffnen" })); }
     if (file && navigator.share) {
       var sh = el("button", { type: "button", "class": "btn", text: "Nochmals teilen" });
-      sh.addEventListener("click", function () { var fl = extra && extra.file ? [file, extra.file] : [file]; navigator.share({ files: fl, title: fn }).catch(function () { }); });
+      sh.addEventListener("click", function () { var fl = extra && extra.file ? [file, extra.file] : [file]; navigator.share(extra && extra.file ? { files: fl } : { files: fl, title: fn }).catch(function () { }); });
       actions.appendChild(sh);
     }
     var prev = el("button", { type: "button", "class": "btn", text: "Vorschau anzeigen" });
@@ -423,7 +423,7 @@
     var viaSheet = !!window.__pdfSheet; window.__pdfSheet = false;
     if (!viaSheet && mobile && file && navigator.share && (!navigator.canShare || navigator.canShare({ files: shFiles }))) {
       try {
-        await navigator.share({ files: shFiles, title: fn.replace(/\.pdf$/, "") }); /* ohne Text: Mail-Apps machen daraus sonst einen zweiten Anhang */
+        await navigator.share(extra ? { files: shFiles } : { files: shFiles, title: fn.replace(/\.pdf$/, "") }); /* bei zwei PDFs ohne Titel: GMX macht den Titel sonst zu einem dritten Anhang */ /* ohne Text: Mail-Apps machen daraus sonst einen zweiten Anhang */
         markSent(wkSent); await saved; setStatus("Woche gespeichert. " + (extra ? "Zwei PDFs geteilt: " + fn + " und " + extra.fn : "PDF geteilt: " + fn), "ok"); return;
       } catch (e) {
         if (e && e.name === "AbortError") { await saved; setStatus("Teilen abgebrochen. Die Woche ist gespeichert. Tippe nochmals auf den Knopf, um das PDF zu teilen.", ""); askSent(wkSent); return; }
