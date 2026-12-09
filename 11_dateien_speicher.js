@@ -595,6 +595,15 @@
     }
     if (out.length) fotoPdf(doc, out, "Belege Spesen · " + (st.name || "") + " · " + dmy(mon) + " – " + dmy(addDays(mon, 4)), "Total Spesen der Woche: CHF " + spChf(tot));
   }
+  /* Eigenes PDF nur mit den Belegen der Woche (für den Versand ans Büro); null, wenn keine Belegfotos da sind */
+  function spBelegeDoc(st) {
+    var J = window.jspdf && window.jspdf.jsPDF; if (!J) return null;
+    var doc = new J({ orientation: "portrait", unit: "mm", format: "a4" });
+    spBelegePdf(doc, st);
+    var n = doc.internal && doc.internal.getNumberOfPages ? doc.internal.getNumberOfPages() : 1;
+    if (n < 2) return null;
+    doc.deletePage(1); return doc;
+  }
   /* Einstellung für die Firma (nur Administrator) */
   function closeSpesen() { var o = $("spesen"); if (o) o.remove(); }
   function openSpesen() {

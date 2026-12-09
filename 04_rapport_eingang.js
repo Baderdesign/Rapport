@@ -29,14 +29,30 @@
       var wk = state.week;
       try { await persist(true); } catch (e) { }
       if (!spReady()) { setStatus("Die Belegfotos werden noch geladen. Bitte kurz warten und nochmals tippen.", "warn"); spPrefetch(); return; }
-      var doc = null; try { doc = buildPdf(); if (doc) spBelegePdf(doc, state); } catch (e) { doc = null; }
+      var doc = null, bdoc = null, sep = false;
+      try {
+        bdoc = spBelegeDoc(state); /* eigenes PDF nur mit den Belegen, null ohne Belegfotos */
+        if (bdoc) { var pr = null; try { pr = await sb.rpc("rapport_belege_liste", { p_von: wk, p_bis: wk }); } catch (e) { pr = { error: e }; } sep = !(pr && pr.error && spMissing(pr.error)); } /* Zusatz-SQL vorhanden? sonst alles in einem PDF wie bisher */
+        window.__belegSep = !!(bdoc && sep);
+        try { doc = buildPdf(); } finally { window.__belegSep = false; }
+        if (doc && bdoc && !sep) spBelegePdf(doc, state);
+      } catch (e) { doc = null; }
       if (!doc) { setStatus("Das PDF konnte nicht erstellt werden. Die Woche ist gespeichert. Bitte nochmals versuchen.", "bad"); return; }
       var std = hm(totals(state.days, wk).tot), nm = (state.name || "").trim();
       var u = await spUpload(doc.output("blob"), "pdf", "application/pdf");
       if (!u || u.legacy || u.error || !u.path) { setStatus("Senden nicht möglich: " + ((u && u.legacy) ? "Der Speicher ist noch nicht eingerichtet." : sharedMsg(u && u.error)) + " Die Woche ist gespeichert.", "bad"); return; }
+      var u2 = null;
+      if (bdoc && sep) {
+        u2 = await spUpload(bdoc.output("blob"), "pdf", "application/pdf");
+        if (!u2 || u2.legacy || u2.error || !u2.path) { await spRemove(u.path); setStatus("Senden nicht möglich: Die Spesenbelege konnten nicht hochgeladen werden. Die Woche ist gespeichert.", "bad"); return; }
+      }
       var r = await sb.rpc("rapport_senden", { p_week: wk, p_path: u.path, p_std: std, p_name: nm });
-      if (r.error) { await spRemove(u.path); setStatus(spMissing(r.error) ? "Der Versand ans Büro ist noch nicht eingerichtet (SQL fehlt)." : "Senden fehlgeschlagen: " + sharedMsg(r.error), "bad"); return; }
-      markSent(wk); setStatus("Rapport ans Büro gesendet.", "ok");
+      if (r.error) { await spRemove(u.path); if (u2) await spRemove(u2.path); setStatus(spMissing(r.error) ? "Der Versand ans Büro ist noch nicht eingerichtet (SQL fehlt)." : "Senden fehlgeschlagen: " + sharedMsg(r.error), "bad"); return; }
+      if (u2) {
+        var b2 = await sb.rpc("rapport_beleg_setzen", { p_id: r.data, p_path: u2.path });
+        if (b2.error) { await spRemove(u2.path); setStatus("Der Rapport ist gesendet, aber die Spesenbelege konnten nicht dazu gelegt werden: " + sharedMsg(b2.error) + " Bitte nochmals senden.", "bad"); await officeRefresh(); return; }
+      }
+      markSent(wk); setStatus(u2 ? "Rapport und Spesenbelege ans Büro gesendet." : "Rapport ans Büro gesendet.", "ok");
       await officeRefresh();
     } catch (e) { setStatus("Senden fehlgeschlagen. Die Woche ist gespeichert. Bitte nochmals versuchen.", "bad"); }
     finally { btn.disabled = false; }
@@ -49,7 +65,7 @@
   function openEingang() {
     closeEingang();
     var MON = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
-    var mode = "w", cur = mondayOf(new Date()), rows = [], tage = [], korrs = [], members = [], sel = {}, busy = false, defP = 60, stOk = false, retId = 0, retTxt = "";
+    var mode = "w", cur = mondayOf(new Date()), rows = [], tage = [], korrs = [], members = [], sel = {}, bel = {}, busy = false, defP = 60, stOk = false, retId = 0, retTxt = "";
     var inc = { pdf: true, st: true, ko: false };
     var msg = el("div", { "class": "status", role: "status" }), body = el("div", {}), close = el("button", { type: "button", "class": "btn", text: "Schliessen" });
     var sheet = el("div", { "class": "sheet" }, [el("h2", { text: "Rapport-Eingang" }),
@@ -78,6 +94,7 @@
       try { r = await sb.rpc("rapport_eingang_liste", { p_von: R.a, p_bis: R.b }); } catch (e) { r = { error: e }; }
       if (r.error) { say(spMissing(r.error) ? "Der Rapport-Versand ist in Supabase noch nicht eingerichtet (SQL fehlt)." : sharedMsg(r.error), "bad"); rows = []; draw(); return; }
       rows = r.data || []; sel = {}; rows.forEach(function (x) { if (x.status === "gesendet") sel[x.id] = true; });
+      bel = {}; try { var bl = await sb.rpc("rapport_belege_liste", { p_von: R.a, p_bis: R.b }); if (!bl.error && Array.isArray(bl.data)) bl.data.forEach(function (x) { if (x.path2) bel[x.id] = x.path2; }); } catch (e) { } /* Spesenbelege-PDFs (Zusatz-SQL); ohne SQL einfach keine */
       members = []; try { var ml = await sb.rpc("members_list"); if (!ml.error && Array.isArray(ml.data)) members = ml.data; } catch (e) { }
       tage = []; korrs = []; stOk = false;
       try {
@@ -111,7 +128,17 @@
           finally { busy = false; }
         });
         rt.addEventListener("click", function () { retId = r.id; retTxt = ""; draw(); });
-        var acts = el("div", { "class": "actions" }, [vw]); if (r.status === "gesendet") acts.appendChild(rt);
+        var acts = el("div", { "class": "actions" }, [vw]);
+        if (bel[r.id]) {
+          var vb = el("button", { type: "button", "class": "btn", text: "Spesenbelege ansehen (PDF)" });
+          vb.addEventListener("click", async function () {
+            if (busy) return; busy = true; say("PDF wird geladen …");
+            try { var d2 = await spDownload(bel[r.id]); if (d2.error) { say("PDF nicht lesbar: " + sharedMsg(d2.error), "bad"); return; } var fn2 = pdfName(r).replace(/^Wochenrapport_/, "Spesenbelege_"), f2 = null; try { f2 = new File([d2.blob], fn2, { type: "application/pdf" }); } catch (e) { } say(""); showFallback(d2.blob, { output: function () { return ""; } }, fn2, f2, "PDF"); }
+            finally { busy = false; }
+          });
+          acts.appendChild(vb);
+        }
+        if (r.status === "gesendet") acts.appendChild(rt);
         var box = el("div", { "class": "srow stack" }, [top, info, acts]);
         if (r.status === "zurueck" && r.hinweis) box.appendChild(el("div", { "class": "status", text: "Hinweis: " + r.hinweis }));
         if (retId === r.id) {
@@ -164,6 +191,7 @@
           say("PDF " + (i + 1) + " von " + chosen.length + " wird geladen …");
           var d = await spDownload(chosen[i].path); if (d.error) { fehler.push(pdfName(chosen[i]) + " nicht lesbar"); continue; }
           z.file("Rapporte/" + pdfName(chosen[i]), d.blob);
+          if (bel[chosen[i].id]) { var d3 = await spDownload(bel[chosen[i].id]); if (d3.error) fehler.push("Spesenbelege " + (chosen[i].name || chosen[i].email) + " nicht lesbar"); else z.file("Spesenbelege/" + pdfName(chosen[i]).replace(/^Wochenrapport_/, "Spesenbelege_"), d3.blob); }
         }
         if (inc.st) {
           if (!stOk) fehler.push("Stempeldaten nicht verfügbar");

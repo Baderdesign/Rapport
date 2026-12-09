@@ -351,7 +351,7 @@
     if (spW > 0) {
       var pt = []; DAYS.forEach(function (dn, i) { var q = spSumOf(st.sp, i); if (q > 0) pt.push(dn.slice(0, 2) + " " + spChf(q)); });
       doc.setFont("helvetica", "normal"); doc.setFontSize(8.5);
-      doc.text((spMode() === "pauschal" ? "Zusätzliche Spesen: " : "Spesen: ") + pt.join(" · ") + "  –  Total CHF " + spChf(spW) + "  (Belege siehe letzte Seite)", mx, y + th + 6);
+      doc.text((spMode() === "pauschal" ? "Zusätzliche Spesen: " : "Spesen: ") + pt.join(" · ") + "  –  Total CHF " + spChf(spW) + (window.__belegSep ? "  (Belege im separaten PDF Spesenbelege)" : "  (Belege siehe letzte Seite)"), mx, y + th + 6);
       vy += 4;
     }
     doc.setFont("helvetica", "normal"); doc.setFontSize(9);
@@ -370,9 +370,9 @@
     var ua = navigator.userAgent || "";
     return /iPhone|iPad|iPod|Android/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   }
-  function closeSheet() { var o = $("sheet"); if (o) { if (o.dataset.url) { try { URL.revokeObjectURL(o.dataset.url); } catch (e) { } } o.remove(); } }
+  function closeSheet() { var o = $("sheet"); if (o) { if (o.dataset.url) { try { URL.revokeObjectURL(o.dataset.url); } catch (e) { } } if (o.dataset.url2) { try { URL.revokeObjectURL(o.dataset.url2); } catch (e) { } } o.remove(); } }
   function el(tag, props, kids) { var n = document.createElement(tag); Object.keys(props || {}).forEach(function (k) { if (k === "text") n.textContent = props[k]; else n.setAttribute(k, props[k]); }); (kids || []).forEach(function (c) { n.appendChild(c); }); return n; }
-  function showFallback(blob, doc, fn, file, label) {
+  function showFallback(blob, doc, fn, file, label, extra) { /* extra = zweites PDF {blob, fn, file} (Spesenbelege) */
     label = label || "PDF";
     closeSheet();
     var url = ""; try { url = URL.createObjectURL(blob); } catch (e) { }
@@ -380,9 +380,10 @@
     var actions = el("div", { "class": "actions" });
     if (url) actions.appendChild(el("a", { "class": "btn primary", href: url, target: "_blank", rel: "noopener", text: label + " öffnen" }));
     if (b64) actions.appendChild(el("a", { "class": "btn", href: b64, target: "_blank", rel: "noopener", text: label + " als Base64-Link öffnen" }));
+    var url2 = ""; if (extra) { try { url2 = URL.createObjectURL(extra.blob); } catch (e) { } if (url2) actions.appendChild(el("a", { "class": "btn primary", href: url2, target: "_blank", rel: "noopener", text: "Spesenbelege öffnen" })); }
     if (file && navigator.share) {
       var sh = el("button", { type: "button", "class": "btn", text: "Nochmals teilen" });
-      sh.addEventListener("click", function () { navigator.share({ files: [file], title: fn }).catch(function () { }); });
+      sh.addEventListener("click", function () { var fl = extra && extra.file ? [file, extra.file] : [file]; navigator.share({ files: fl, title: fn }).catch(function () { }); });
       actions.appendChild(sh);
     }
     var prev = el("button", { type: "button", "class": "btn", text: "Vorschau anzeigen" });
@@ -393,10 +394,10 @@
     close.addEventListener("click", closeSheet); actions.appendChild(close);
     var sheet = el("div", { "class": "sheet" }, [
       el("h2", { text: label + " ist fertig" }),
-      el("p", { text: "Tippe auf «" + label + " öffnen», dann unten auf das Teilen-Symbol. Dort wählst du Gmail oder Mail (das PDF hängt dann an der E-Mail) oder «In Dateien sichern». " + fn }),
+      el("p", { text: (extra ? "Zum Mailen tippe auf «Nochmals teilen»: Gmail oder Mail hängt dann beide PDFs an. Oder öffne jedes PDF einzeln. " : "") + "Tippe auf «" + label + " öffnen», dann unten auf das Teilen-Symbol. Dort wählst du Gmail oder Mail (das PDF hängt dann an der E-Mail) oder «In Dateien sichern». " + fn + (extra ? " und " + extra.fn : "") }),
       actions, holder]);
     var ov = el("div", { "class": "overlay", id: "sheet", role: "dialog", "aria-modal": "true", "aria-label": label + " sichern" }, [sheet]);
-    if (url) ov.dataset.url = url;
+    if (url) ov.dataset.url = url; if (url2) ov.dataset.url2 = url2;
     document.body.appendChild(ov);
     var first = ov.querySelector("a,button"); if (first) first.focus();
   }
@@ -414,22 +415,23 @@
     ov.addEventListener("click", function (ev) { if (ev.target === ov) close(); });
     document.body.appendChild(ov); yes.focus();
   }
-  async function deliver(blob, doc, fn, saved, wkSent) {
+  async function deliver(blob, doc, fn, saved, wkSent, extra) {
     var mobile = isMobile(), file = null;
     try { file = new File([blob], fn, { type: "application/pdf" }); } catch (e) { }
+    var shFiles = file ? (extra && extra.file ? [file, extra.file] : [file]) : [];
     /* 1. Handy: Teilen-Menü (direkt nach dem Tippen, ohne vorheriges Warten) */
     var viaSheet = !!window.__pdfSheet; window.__pdfSheet = false;
-    if (!viaSheet && mobile && file && navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+    if (!viaSheet && mobile && file && navigator.share && (!navigator.canShare || navigator.canShare({ files: shFiles }))) {
       try {
-        await navigator.share({ files: [file], title: fn.replace(/\.pdf$/, "") }); /* ohne Text: Mail-Apps machen daraus sonst einen zweiten Anhang */
-        markSent(wkSent); await saved; setStatus("Woche gespeichert. PDF geteilt: " + fn, "ok"); return;
+        await navigator.share({ files: shFiles, title: fn.replace(/\.pdf$/, "") }); /* ohne Text: Mail-Apps machen daraus sonst einen zweiten Anhang */
+        markSent(wkSent); await saved; setStatus("Woche gespeichert. " + (extra ? "Zwei PDFs geteilt: " + fn + " und " + extra.fn : "PDF geteilt: " + fn), "ok"); return;
       } catch (e) {
         if (e && e.name === "AbortError") { await saved; setStatus("Teilen abgebrochen. Die Woche ist gespeichert. Tippe nochmals auf den Knopf, um das PDF zu teilen.", ""); askSent(wkSent); return; }
       }
     }
     /* 2. Vorschau mit Links zum manuellen Sichern */
-    showFallback(blob, doc, fn, file); markSent(wkSent);
-    await saved; setStatus("Woche gespeichert. Das PDF liegt in der Vorschau bereit.", "ok");
+    showFallback(blob, doc, fn, file, "PDF", extra); markSent(wkSent);
+    await saved; setStatus("Woche gespeichert. " + (extra ? "Die beiden PDFs liegen" : "Das PDF liegt") + " in der Vorschau bereit.", "ok");
   }
 
   $("pdf2").addEventListener("click", function () { window.__pdfSheet = true; $("pdf").click(); });
@@ -472,14 +474,17 @@
     var btn = $("pdf"); btn.disabled = true;
     var saved; try { saved = persist(true).catch(function () { }); } catch (e) { saved = Promise.resolve(); } /* nicht abwarten: Teilen muss direkt auf das Tippen folgen */
     if (!spReady()) { setStatus("Die Belegfotos werden noch geladen. Bitte kurz warten und nochmals tippen.", "warn"); btn.disabled = false; spPrefetch(); return; }
-    var doc = null, belegErr = false; try { doc = buildPdf(); } catch (e) { }
-    if (doc) { try { spBelegePdf(doc, state); } catch (e) { belegErr = true; } }
+    var doc = null, bdoc = null, belegErr = false;
+    try { bdoc = spBelegeDoc(state); } catch (e) { belegErr = true; } /* Spesenbelege als eigenes PDF; null ohne Belegfotos */
+    window.__belegSep = !!bdoc; try { doc = buildPdf(); } catch (e) { } finally { window.__belegSep = false; }
     if (belegErr) { saved.then(function () { setStatus("Die Belegfotos konnten nicht ins PDF eingefügt werden, das PDF wurde deshalb nicht erstellt. Bitte nochmals tippen. Die Woche ist gespeichert.", "bad"); btn.disabled = false; }); return; }
     if (!doc) { saved.then(function () { setStatus("Das PDF konnte nicht erstellt werden. Seite neu laden und nochmals versuchen. Die Woche ist gespeichert.", "bad"); btn.disabled = false; }); return; }
     var iso = isoWeek(fromKey(state.week)), nm = (state.name || "").trim().replace(/[^\wäöüÄÖÜéèàÉ\- ]+/g, "").replace(/\s+/g, "_");
     var nw = new Date(), fn = "Wochenrapport_" + iso.y + "-KW" + pad(iso.w) + (nm ? "_" + nm : "") + "_" + key(nw) + "_" + pad(nw.getHours()) + pad(nw.getMinutes()) + ".pdf"; /* eigener Name pro Erstellung: Mail-Apps hängen sonst eine ältere Datei mit gleichem Namen an */
     var blob0 = null; try { blob0 = doc.output("blob"); } catch (e) { saved.then(function () { setStatus("Das PDF konnte nicht erstellt werden. Die Woche ist gespeichert.", "bad"); btn.disabled = false; }); return; }
-    deliver(blob0, doc, fn, saved, state.week).catch(function (e) {
+    var extra = null;
+    if (bdoc) { try { var fn2 = fn.replace(/^Wochenrapport_/, "Spesenbelege_"), bl2 = bdoc.output("blob"), f2 = null; try { f2 = new File([bl2], fn2, { type: "application/pdf" }); } catch (e) { } extra = { blob: bl2, fn: fn2, file: f2 }; } catch (e) { saved.then(function () { setStatus("Die Spesenbelege konnten nicht als PDF erstellt werden. Die Woche ist gespeichert.", "bad"); btn.disabled = false; }); return; } }
+    deliver(blob0, doc, fn, saved, state.week, extra).catch(function (e) {
       setStatus("Das PDF konnte nicht abgelegt werden. Die Woche ist trotzdem gespeichert.", "bad");
     }).then(function () { btn.disabled = false; });
   }

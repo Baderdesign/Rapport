@@ -492,11 +492,19 @@
       if (er.error) { if (lerr(er.error)) bad("Rapport-Eingang nicht gelesen: " + sharedMsg(er.error), 1); }
       else {
         var el0 = er.data || [], okIds = []; J.rapport_eingang = el0;
+        var bm = {}, bOk = true; /* Spesenbelege-PDFs (Zusatz-SQL «Spesen_SQL_1»); fehlt sie, gibt es keine zweiten PDFs */
+        try { var br = await sb.rpc("rapport_belege_alt", { p_start: (yy + 1) + "-01-01" }); if (br.error) { if (lerr(br.error)) { bOk = false; bad("Spesenbelege-PDFs nicht gelesen: " + sharedMsg(br.error), 1); } } else (br.data || []).forEach(function (x) { if (x.path2) bm[x.id] = x.path2; }); } catch (e) { bOk = false; bad("Spesenbelege-PDFs nicht gelesen", 1); }
         for (var ei = 0; ei < el0.length; ei++) {
           var ex = el0[ei]; say("Rapport-Eingang " + (ei + 1) + " von " + el0.length + " …");
-          try { var dd = await spDownload(ex.path); if (dd.error) throw 0; z.file("Rapport-Eingang/" + abName(ex.name || ex.email) + "/" + String(ex.week) + "_v" + ex.version + "_" + abName(ex.status) + ".pdf", dd.blob); fileN++; okIds.push(ex.id); }
+          try {
+            var dd = await spDownload(ex.path); if (dd.error) throw 0;
+            var base = "Rapport-Eingang/" + abName(ex.name || ex.email) + "/" + String(ex.week) + "_v" + ex.version + "_" + abName(ex.status);
+            var d2 = null; if (bm[ex.id]) { d2 = await spDownload(bm[ex.id]); if (d2.error) throw 0; }
+            z.file(base + ".pdf", dd.blob); fileN++; if (d2) { z.file(base + "_Spesenbelege.pdf", d2.blob); fileN++; } okIds.push(ex.id);
+          }
           catch (e) { bad("Rapport-PDF " + (ex.name || ex.email) + " " + ex.week + " nicht gelesen", 1); }
         }
+        if (!bOk) okIds = []; /* ohne gelesene Belege-Liste nichts löschen */
         if (okIds.length === el0.length) eIds = okIds;
       }
     } catch (e) { bad("Rapport-Eingang nicht gelesen", 1); }
