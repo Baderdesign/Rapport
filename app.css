@@ -400,3 +400,20 @@ body.badge .foot:has(#bkPdf) { display: none !important; }
 .badgebar.bad { border-left-color: #b3261e; color: #b3261e; }
 .badgebar span { color: var(--muted); }
 .qrbox { text-align: center; } .qrbox img { width: min(300px, 80vw); height: auto; image-rendering: pixelated; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+/* Badge-Link: Tage ohne Stempel selbst eintragen */
+.selbbox { margin: 8px 0; padding: 12px; border: 2px solid var(--accent); border-radius: 12px; background: var(--surface); display: flex; flex-direction: column; gap: 8px; font-size: .95rem; color: var(--ink); }
+.selbbox.gest { border: 1px solid var(--line); background: var(--surface-2); padding: 8px 12px; }
+.selbbox label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; font-weight: 700; color: var(--muted); }
+.selbbox select, .selbbox input { width: 100%; box-sizing: border-box; min-height: 46px; font-size: 16px; }
+.selbgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.selbact { display: flex; gap: 8px; flex-wrap: wrap; }
+.selbact .btn { flex: 1 1 140px; min-height: 46px; }
+.selbtag { align-self: flex-start; font-size: .8rem; font-weight: 700; border-radius: 999px; padding: 3px 10px; }
+.selbtag.g { background: #4a4560; color: #fff; }
+.selbtag.s { background: #e6effb; color: #1d4f91; border: 1px solid #9dbbe6; }
+.selbtag.o { background: #fff7dc; color: #6b4e00; border: 1px solid #c9a227; }
+.selbmsg { font-size: .85rem; color: var(--muted); }
+.selbmsg.bad { color: #b3261e; font-weight: 700; }
+body.badge .day .selbbox button.selbbtn { display: block !important; }
+body.badge .days .selbbox input, body.badge .days .selbbox select { pointer-events: auto; }
+body.badge.selbst #days .weadd:not([hidden]) { display: flex !important; }

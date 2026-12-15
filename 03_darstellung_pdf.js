@@ -66,7 +66,7 @@
     $("days").innerHTML = html;
     recalc(); fillPicker(); try { spBuild(); } catch (e) { }
     try { stBoxes(); stMine(); } catch (e) { }
-    if (BADGE) badgeLock();
+    if (BADGE) { badgeLock(); try { selbBoxes(); } catch (e) { } }
   }
   /* Zeiterfassung: eigene Stempelzeiten anzeigen und mit einem Tipp in den Tag übernehmen (nur wenn dem Konto ein Badge zugeordnet ist) */
   var stMy = {}, stMyT = {};
@@ -103,17 +103,78 @@
     if (r.error) { badgeMsg("Keine Verbindung. Bitte später nochmals öffnen.", "bad"); return; }
     if (!r.data) { badgeMsg("Dieser Link ist nicht mehr gültig. Bitte beim Büro melden.", "bad"); return; }
     badgeInfo = r.data; state.name = r.data.name || "";
-    var n = 0, warn = [];
+    SELB.wk = wk; SELB.rows = {}; SELB.ab = r.data.selbst_ab ? String(r.data.selbst_ab).slice(0, 10) : null; SELB.heute = r.data.heute ? String(r.data.heute).slice(0, 10) : null; SELB.pdef = r.data.pause_def;
+    (r.data.rows || []).forEach(function (x) { SELB.rows[String(x.tag).slice(0, 10)] = x; });
+    document.body.classList.toggle("selbst", !!SELB.ab);
+    if (SELB.ab && !SELB.sites) { try { var sr = await sb.rpc("st_selbst_sites", { p_token: BADGE }); if (!sr.error && Array.isArray(sr.data)) SELB.sites = sr.data; } catch (e) { } if (wk !== state.week) return; }
+    var n = 0, ns = 0, warn = [];
     (r.data.rows || []).forEach(function (x) {
       var di = Math.round((fromKey(String(x.tag).slice(0, 10)) - fromKey(wk)) / 864e5); if (di < 0 || di > 6 || !x.ein) return;
       var c = stCalc(x, r.data.pause_def), er = stEntries(x, r.data.pause_def);
-      state.days[di] = er.slice(0, MAXROWS); n++;
+      state.days[di] = er.slice(0, MAXROWS); if (x.selbst) ns++; else n++;
+      if (di >= 5) (WE[wk] || (WE[wk] = {}))[di] = 1;
       var tk = String(x.tag).slice(0, 10), td = fromKey(tk), tn = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"][td.getDay()] + " " + pad(td.getDate()) + "." + pad(td.getMonth() + 1) + ".";
       if (c.offen) warn.push(tn + ": Eine Pause wurde nicht beendet.");
       if (!x.aus && tk < zkey(new Date().toISOString())) warn.push(tn + ": Der Feierabend fehlt.");
     });
     renderAll(); badgeWarn(warn);
-    badgeMsg(n ? "Nur Ansicht: Die Zeiten kommen von der Zeiterfassung. Stimmt etwas nicht, bitte im Büro melden." : "In dieser Woche wurde noch nicht gestempelt.");
+    if (SELB.ab) badgeMsg("Gestempelte Tage sind gesperrt. Tage ohne Stempel kannst du selbst eintragen (diese und letzte Woche). Stimmt ein gestempelter Tag nicht, bitte im Büro melden.");
+    else badgeMsg(n ? "Nur Ansicht: Die Zeiten kommen von der Zeiterfassung. Stimmt etwas nicht, bitte im Büro melden." : "In dieser Woche wurde noch nicht gestempelt.");
+  }
+  /* Badge-Link: Tage ohne Stempel selbst eintragen (diese und letzte Woche); gestempelte Tage bleiben gesperrt */
+  var SELB = { wk: null, rows: {}, ab: null, heute: null, pdef: 60, sites: null, open: {} };
+  function selbBoxes() {
+    document.querySelectorAll(".selbbox").forEach(function (b) { b.remove(); });
+    if (!SELB.ab || SELB.wk !== state.week) return;
+    for (var di = 0; di < 7; di++) (function (di) {
+      var dk = key(addDays(fromKey(state.week), di)), x = SELB.rows[dk], sec = document.querySelector('.day[data-day="' + di + '"]'); if (!sec || sec.hidden) return;
+      var head = sec.querySelector(".dayhead"); if (!head) return;
+      var box = document.createElement("div"); box.className = "selbbox";
+      function tag(t, c) { var sp = document.createElement("span"); sp.className = "selbtag " + c; sp.textContent = t; box.appendChild(sp); }
+      function line(t, cls) { var d = document.createElement("div"); if (cls) d.className = cls; d.textContent = t; box.appendChild(d); return d; }
+      function btn(t, prim, fn) { var b = document.createElement("button"); b.type = "button"; b.className = "btn selbbtn" + (prim ? " primary" : ""); b.textContent = t; b.addEventListener("click", fn); return b; }
+      if (x && !x.selbst) { box.classList.add("gest"); tag("gestempelt · gesperrt", "g"); head.insertAdjacentElement("afterend", box); return; }
+      if (dk < SELB.ab || dk > SELB.heute) return;
+      if (x && x.selbst && !SELB.open[dk]) {
+        tag("selbst eingetragen", "s");
+        line((x.nr ? x.nr + " " : "") + (x.obj || "") + " · " + (x.von || "") + " – " + (x.bis || "") + " · Pause " + (x.pause_man || 0) + " Min.");
+        var ac = document.createElement("div"); ac.className = "selbact";
+        ac.appendChild(btn("Ändern", false, function () { SELB.open[dk] = 1; renderAll(); }));
+        ac.appendChild(btn("Löschen", false, async function () {
+          if (!confirm("Den selbst eingetragenen Tag löschen?")) return;
+          var r; try { r = await sb.rpc("st_selbst_loeschen", { p_token: BADGE, p_tag: dk }); } catch (e) { r = { error: e }; }
+          if (r.error) { alert(String((r.error && r.error.message) || "Löschen nicht möglich.")); return; }
+          delete SELB.open[dk]; badgeLoad(state.week);
+        }));
+        box.appendChild(ac); head.insertAdjacentElement("afterend", box); return;
+      }
+      tag(x && x.selbst ? "selbst eingetragen · ändern" : "nicht gestempelt", x && x.selbst ? "s" : "o");
+      function fld(lbl, el2) { var l = document.createElement("label"); l.textContent = lbl; l.appendChild(el2); return l; }
+      var sel = document.createElement("select"); sel.setAttribute("aria-label", "Baustelle");
+      var o0 = document.createElement("option"); o0.value = ""; o0.textContent = (SELB.sites && SELB.sites.length) ? "Baustelle wählen" : "Keine Baustellen gefunden"; sel.appendChild(o0);
+      (SELB.sites || []).forEach(function (st) { var o = document.createElement("option"); o.value = String(st.nr); o.textContent = st.nr + " · " + st.name; sel.appendChild(o); });
+      function tin(ph, v, lbl) { var i = document.createElement("input"); i.type = "text"; i.inputMode = "decimal"; i.autocomplete = "off"; i.placeholder = ph; i.value = v || ""; i.setAttribute("aria-label", lbl); return i; }
+      var iv = tin("7.00", x && x.selbst ? x.von : "", "von"), ib = tin("16.30", x && x.selbst ? x.bis : "", "bis"), ip = tin(String(SELB.pdef || 60), x && x.selbst ? String(x.pause_man || 0) : String(SELB.pdef || 60), "Pause in Minuten");
+      ip.inputMode = "numeric";
+      if (x && x.selbst) sel.value = String(x.nr || "");
+      box.appendChild(fld("Baustelle", sel));
+      var gr = document.createElement("div"); gr.className = "selbgrid"; gr.appendChild(fld("von", iv)); gr.appendChild(fld("bis", ib)); gr.appendChild(fld("Pause (Min.)", ip)); box.appendChild(gr);
+      var msg = line("Stempelst du an diesem Tag doch noch, gilt der Stempel.", "selbmsg");
+      var ac2 = document.createElement("div"); ac2.className = "selbact";
+      var sv = btn(x && x.selbst ? "Änderung speichern" : "Tag eintragen", true, async function () {
+        var pz = String(ip.value).trim(); if (!/^\d{1,3}$/.test(pz)) { msg.textContent = "Bitte die Pause in Minuten eintragen (z. B. 30)."; msg.className = "selbmsg bad"; return; }
+        if (!sel.value) { msg.textContent = "Bitte eine Baustelle wählen."; msg.className = "selbmsg bad"; return; }
+        sv.disabled = true; msg.textContent = "Wird gespeichert …"; msg.className = "selbmsg";
+        var r; try { r = await sb.rpc("st_selbst_setzen", { p_token: BADGE, p_tag: dk, p_nr: sel.value, p_von: iv.value, p_bis: ib.value, p_pause: parseInt(pz, 10) }); } catch (e) { r = { error: e }; }
+        sv.disabled = false;
+        if (r.error) { msg.textContent = String((r.error && r.error.message) || "Speichern nicht möglich. Bitte nochmals versuchen."); msg.className = "selbmsg bad"; return; }
+        delete SELB.open[dk]; badgeLoad(state.week);
+      });
+      ac2.appendChild(sv);
+      if (x && x.selbst) ac2.appendChild(btn("Abbrechen", false, function () { delete SELB.open[dk]; renderAll(); }));
+      box.appendChild(ac2);
+      head.insertAdjacentElement("afterend", box);
+    })(di);
   }
   function badgeStart() {
     document.body.classList.add("badge");

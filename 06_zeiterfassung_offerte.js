@@ -352,6 +352,7 @@
           var c = stCalc(r, cfg); if (c.work != null) tot += c.work;
           var tx = [["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][i] + " " + pad(fromKey(dk).getDate()) + "." + pad(fromKey(dk).getMonth() + 1) + ".", stHm(r.ein) + " – " + (r.aus ? stHm(r.aus) : "fehlt")].join("  ");
           var det = "Pause " + c.pause + " Min." + (c.art === "gestempelt" ? " (" + stPz(r) + ")" : c.art === "auto" ? " (automatisch)" : " (von Hand)") + (c.offen ? " · Pause nicht beendet: bitte prüfen und die Pause von Hand eintragen (Ändern)" : "") + (stSegs(r).length > 1 ? " · " + stSegRows(r, cfg).map(function (g) { return (g.obj || g.nr) + " " + stHm(g.von) + "–" + (g.bis ? stHm(g.bis) : "…") + (g.work != null ? " (" + stStd(g.work) + ")" : "") + (g.handy ? " (per Handy)" : ""); }).join(" · ") : (r.obj ? " · " + r.obj : "")) + ((r.nacht || (r.aus && zkey(r.aus) > zkey(r.ein))) ? " · Nachtschicht" : "") + (r.korr ? " · korrigiert: " + stKorr(r) : "");
+          if (/^Selbst/.test(r.korr || "")) det = "Selbst eingetragen, nicht gestempelt · Pause " + c.pause + " Min."; /* Badge-Link: Tag ohne Stempel selbst eingetragen */
           var t = el("div", { "class": "t" }); t.appendChild(el("b", { text: tx })); t.appendChild(el("small", { text: det, "class": (!r.aus || r.korr || c.offen) ? "bad" : "" }));
           var h = el("b", { text: stStd(c.work), style: "white-space:nowrap" }), eb = el("button", { type: "button", text: "Ändern" });
           (function (r, dk) { eb.addEventListener("click", function () { edit = { id: p.id, dk: dk }; drawWeek(); }); })(r, dk);
