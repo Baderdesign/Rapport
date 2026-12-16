@@ -96,7 +96,7 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     return r.data;
   }
   function draw(d, flash) {
-    if (!d || d.status === "unbekannt") { msg("Link nicht erkannt", "Bitte den persönlichen Link nochmals öffnen (Badge scannen oder QR-Code nach dem Stempeln an der Station)."); try { localStorage.removeItem(TK); } catch (e) { } return; }
+    if (!d || d.status === "unbekannt") { msg("Link nicht erkannt", "Bitte den persönlichen Link nochmals öffnen (Badge scannen oder QR-Code nach dem Stempeln an der Station)."); try { localStorage.removeItem(TK); } catch (e) { /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */ } return; }
     if (d.status === "gesperrt") { msg("Gesperrt", "Bitte beim Büro melden."); return; }
     if (Array.isArray(d.sites)) sitesL = d.sites; else if (sitesL && info) d.sites = sitesL;
     info = d; $("vMsg").hidden = true; $("vMain").hidden = false;
@@ -145,7 +145,7 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     var h = document.createElement("div"); h.className = "ask"; var t1 = document.createElement("div"); t1.className = "askt"; t1.style.color = "#1d1a4d"; t1.textContent = "Neue Baustelle wählen"; h.appendChild(t1); b.appendChild(h);
     var inp = document.createElement("input"); inp.type = "search"; inp.placeholder = "Nummer oder Name suchen"; inp.autocomplete = "off"; b.appendChild(inp);
     var list = document.createElement("div"); list.className = "list"; b.appendChild(list);
-    function fold(v) { v = String(v == null ? "" : v).toLowerCase(); try { v = v.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); } catch (e) { } return v; }
+    function fold(v) { v = String(v == null ? "" : v).toLowerCase(); try { v = v.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); } catch (e) { if (window.console) console.warn("[stempel fold]", e); } return v; }
     function fill() {
       list.textContent = ""; var q = fold(inp.value).split(/\s+/).filter(Boolean), n = 0;
       (sitesL || []).forEach(function (s) {
@@ -195,7 +195,7 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
     try { draw(await call("status")); } catch (e) { msg("Keine Verbindung", "Bitte Internet einschalten und die Seite neu laden."); }
   }
-  document.addEventListener("visibilitychange", function () { if (!document.hidden && sb && tok && !busy) call("status").then(function (d) { draw(d); }).catch(function () { }); });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden && sb && tok && !busy) call("status").then(function (d) { draw(d); }).catch(function (e) { if (window.console) console.warn("[stempel document visibilitychange]", e); }); });
   start();
 })();
 </script>

@@ -126,10 +126,10 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
   var KHK = "st:hk", KC = "st:chips", KS = "st:states", KQ = "st:queue", KSI = "st:sites", KP = "st:pause", KPIN = "st:pin";
 
   function lsGet(k, d) { try { var v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
-  function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
+  function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */ } }
   function pad(n) { return (n < 10 ? "0" : "") + n; }
   function dkey(d) { /* Tag immer nach Schweizer Zeit, auch wenn die Zeitzone am Gerät falsch eingestellt ist */
-    try { var z = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Zurich", year: "numeric", month: "2-digit", day: "2-digit" }).format(d); if (/^\d{4}-\d{2}-\d{2}$/.test(z)) return z; } catch (e) { }
+    try { var z = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Zurich", year: "numeric", month: "2-digit", day: "2-digit" }).format(d); if (/^\d{4}-\d{2}-\d{2}$/.test(z)) return z; } catch (e) { if (window.console) console.warn("[station dkey]", e); }
     return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
   function hhmm(iso) { if (!iso) return "–"; var d = new Date(iso); return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
   function normUid(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]/g, ""); }
@@ -142,7 +142,7 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     ["vLogin", "vScan", "vNew", "vPerson", "vSites", "vDone"].forEach(function (v) { $(v).hidden = v !== id; });
     clearTimeout(idleT); clearTimeout(doneT);
     if (id === "vPerson" || id === "vNew" || id === "vSites") idleT = setTimeout(function () { toScan(); }, 45000);
-    if (id === "vScan") { setTimeout(function () { try { $("manUid").blur(); } catch (e) { } }, 0); }
+    if (id === "vScan") { setTimeout(function () { try { $("manUid").blur(); } catch (e) { if (window.console) console.warn("[station show]", e); } }, 0); }
   }
   function toScan() { curUid = null; show("vScan"); hDraw(true); }
   function pendUi() { var p = $("pend"); p.hidden = !queue.length; p.textContent = queue.length + " warten"; failUi(); }
@@ -158,8 +158,8 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
 
   /* ---------- Signal ---------- */
   function beep(ok) {
-    try { var C = window.AudioContext || window.webkitAudioContext; if (!C) return; var c = new C(), o = c.createOscillator(), g = c.createGain(); o.frequency.value = ok ? 880 : 300; g.gain.value = 0.15; o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + (ok ? 0.15 : 0.4)); } catch (e) { }
-    try { if (navigator.vibrate) navigator.vibrate(ok ? 80 : [120, 60, 120]); } catch (e) { }
+    try { var C = window.AudioContext || window.webkitAudioContext; if (!C) return; var c = new C(), o = c.createOscillator(), g = c.createGain(); o.frequency.value = ok ? 880 : 300; g.gain.value = 0.15; o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + (ok ? 0.15 : 0.4)); } catch (e) { if (window.console) console.warn("[station beep]", e); }
+    try { if (navigator.vibrate) navigator.vibrate(ok ? 80 : [120, 60, 120]); } catch (e) { if (window.console) console.warn("[station beep]", e); }
   }
 
   /* ---------- Zustand einer Person (heute) ---------- */
@@ -202,7 +202,7 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     try {
       var r = await rpcT("st_station_sync");
       if (r.error) { if (/nicht_station/.test(r.error.message || "")) { $("scanMsg").className = "status bad"; $("scanMsg").textContent = "Dieses Konto ist keine Station. Im Wochenrapport unter «Zeiterfassung» einrichten."; } return false; }
-      if (!hkey) { try { var hk = await rpcT("st_station_handykey"); if (hk && typeof hk.data === "string" && hk.data.length >= 32) { hkey = hk.data; lsSet(KHK, hkey); hDraw(true); } } catch (e) { } }
+      if (!hkey) { try { var hk = await rpcT("st_station_handykey"); if (hk && typeof hk.data === "string" && hk.data.length >= 32) { hkey = hk.data; lsSet(KHK, hkey); hDraw(true); } } catch (e) { if (window.console) console.warn("[station sync]", e); } }
       var d = r.data || {}, pend = {}; queue.forEach(function (q) { pend[q.uid] = 1; });
       var nc = {}; (d.chips || []).forEach(function (c) { nc[c.uid] = { name: c.name, gesperrt: !!c.gesperrt }; });
       Object.keys(chips).forEach(function (u) { if (pend[u] && !nc[u]) nc[u] = chips[u]; });
@@ -307,7 +307,7 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
   function pinGate() {
     var det = $("setDet"), need = !!(pinInfo && pinInfo.h) && Date.now() > pinUntil;
     $("pinBox").hidden = !(det.open && need); $("setBox").hidden = det.open && need; $("pinMsg").textContent = ""; $("pinIn").value = "";
-    if (det.open && need) { try { $("pinIn").focus(); } catch (e) { } }
+    if (det.open && need) { try { $("pinIn").focus(); } catch (e) { if (window.console) console.warn("[station pinGate]", e); } }
     if (!det.open) pinUntil = 0;
   }
   async function pinCheck() {
@@ -331,7 +331,7 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
   
   async function linkFor(uid) { /* zuerst frisch vom Server (Büro kann den Link erneuern), ohne Netz die letzte bekannte Nummer */
     var k = "st:link:" + uid, tok = null;
-    try { var r = await rpcT("st_station_link", { p_uid: uid }); if (r && r.data && /^[0-9a-f]{32}$/.test(r.data)) { tok = r.data; lsSet(k, tok); } } catch (e) { }
+    try { var r = await rpcT("st_station_link", { p_uid: uid }); if (r && r.data && /^[0-9a-f]{32}$/.test(r.data)) { tok = r.data; lsSet(k, tok); } } catch (e) { if (window.console) console.warn("[station linkFor]", e); }
     return tok || lsGet(k, null);
   }
   function showQr(tok) {
@@ -391,7 +391,7 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
 
   /* ---------- Baustelle ---------- */
   var afterSite = null;
-  function openSites(cb, mode) { afterSite = cb || null; siteMode = mode || null; var hh = document.querySelector("#vSites h2"), hp = document.querySelector("#vSites p.sub"); if (hh) hh.textContent = mode ? "Neue Baustelle wählen" : "Baustelle von heute"; if (hp) hp.textContent = mode ? "Ab jetzt auf dieser Baustelle (nur für diese Person)." : "Wird für alle gewählt, die sich heute einstempeln."; $("siteQ").value = ""; drawSites(); show("vSites"); setTimeout(function () { try { $("siteQ").focus(); } catch (e) { } }, 50); }
+  function openSites(cb, mode) { afterSite = cb || null; siteMode = mode || null; var hh = document.querySelector("#vSites h2"), hp = document.querySelector("#vSites p.sub"); if (hh) hh.textContent = mode ? "Neue Baustelle wählen" : "Baustelle von heute"; if (hp) hp.textContent = mode ? "Ab jetzt auf dieser Baustelle (nur für diese Person)." : "Wird für alle gewählt, die sich heute einstempeln."; $("siteQ").value = ""; drawSites(); show("vSites"); setTimeout(function () { try { $("siteQ").focus(); } catch (e) { if (window.console) console.warn("[station openSites]", e); } }, 50); }
   function drawSites() {
     var q = $("siteQ").value.trim().toLowerCase(), l = $("siteList"); l.textContent = "";
     var n = 0;
@@ -415,7 +415,7 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
       $("nfcBtn").hidden = true; $("scanSub").textContent = "Scanner aktiv"; wakeOn();
     } catch (e) { m.className = "status bad"; m.textContent = "NFC konnte nicht gestartet werden: " + (e && e.message ? e.message : e); }
   }
-  async function wakeOn() { try { if (navigator.wakeLock) wake = await navigator.wakeLock.request("screen"); } catch (e) { } }
+  async function wakeOn() { try { if (navigator.wakeLock) wake = await navigator.wakeLock.request("screen"); } catch (e) { if (window.console) console.warn("[station wakeOn]", e); } }
   var kbuf = "", kt = null;
   document.addEventListener("keydown", function (ev) {
     var t = ev.target && ev.target.tagName; if (t === "INPUT" || t === "TEXTAREA") return;
@@ -463,13 +463,13 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
     $("setDet").addEventListener("toggle", pinGate); $("pinIn").addEventListener("input", pinCheck);
     $("manGo").addEventListener("click", function () { var v = $("manUid").value; $("manUid").value = ""; onChip(v); });
     $("dOk").addEventListener("click", toScan); $("failOk").addEventListener("click", function () { if (confirm("Meldung ausblenden? Das Büro trägt die Zeiten dann von Hand nach.")) { failed = []; lsSet("st:failed", failed); failUi(); } }); $("syncBtn").addEventListener("click", async function () { var ok = await sync(); await flush(); $("scanMsg").className = "status " + (ok ? "ok" : "bad"); $("scanMsg").textContent = ok ? "Synchronisiert." : "Keine Verbindung."; });
-    $("outBtn").addEventListener("click", async function () { if (queue.length && !confirm("Es warten noch " + queue.length + " Stempel. Trotzdem abmelden?")) return; try { await sb.auth.signOut(); } catch (e) { } show("vLogin"); });
+    $("outBtn").addEventListener("click", async function () { if (queue.length && !confirm("Es warten noch " + queue.length + " Stempel. Trotzdem abmelden?")) return; try { await sb.auth.signOut(); } catch (e) { if (window.console) console.warn("[station init]", e); } show("vLogin"); });
     window.addEventListener("online", function () { flush(); sync(); });
     document.addEventListener("visibilitychange", function () { if (!document.hidden) { wakeOn(); loadSite(); flush(); hDraw(true); } });
     setInterval(hTick, 1000);
     setInterval(function () { if (queue.length) flush(); }, 30000);
     start();
-    if ("serviceWorker" in navigator) { try { navigator.serviceWorker.register("sw.js").catch(function () { }); } catch (e) { } }
+    if ("serviceWorker" in navigator) { try { navigator.serviceWorker.register("sw.js").catch(function (e) { if (window.console) console.warn("[station document visibilitychange]", e); }); } catch (e) { if (window.console) console.warn("[station document visibilitychange]", e); } }
   }
   window.__st = { onChip: onChip, state: function () { return { chips: chips, states: states, queue: queue, sites: sites }; } };
   init();

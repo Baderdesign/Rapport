@@ -1,7 +1,7 @@
 "use strict";
 /* Wochenrapport / Bader Design: Teil 05_verwaltung (Ladereihenfolge siehe index.html) */
   /* ---------- Baustellen: Vorschläge in den Feldern ---------- */
-  function fold(v) { v = String(v == null ? "" : v).toLowerCase(); try { v = v.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (e) { } return v; }
+  function fold(v) { v = String(v == null ? "" : v).toLowerCase(); try { v = v.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (e) { logFehler("05_verwaltung fold", e); } return v; }
   function mins(v) { v = String(v == null ? "" : v).replace(/[^\d]/g, ""); return v ? String(Math.min(999, parseInt(v, 10))) : ""; }
   function travelTxt(x) { return (x.h || x.z) ? "Fahrt hin " + (x.h || "0") + " · zurück " + (x.z || "0") + " Min." : ""; }
   function sitesFind(q, limit) {
@@ -17,7 +17,7 @@
     if (box.hidden) { box._f = 0; if (sh) sh.style.paddingBottom = ""; return; }
     if (box._f) return; box._f = 1;
     if (sh) sh.style.paddingBottom = "360px";
-    setTimeout(function () { try { inp.scrollIntoView({ block: "start" }); } catch (e) { } }, 80);
+    setTimeout(function () { try { inp.scrollIntoView({ block: "start" }); } catch (e) { /* nur Bedienkomfort: ohne weiter */ } }, 80);
   }
   /* kleine Pfeile oben/unten für die Maus (nur am Laptop) */
   function updArrows(box) {
@@ -187,7 +187,7 @@
     var fn2 = el("textarea", { "class": "full", rows: "1", placeholder: "2. Zeile (optional)", autocomplete: "off", "aria-label": "Zweite Zeile", maxlength: "200" });
     var ffa = el("textarea", { "class": "bulk full", placeholder: "Farbtöne und Hersteller (optional), z. B.\nWand: NCS S 1005-Y20R, Caparol\nDecke: Weiss, Brillux", "aria-label": "Farbtöne und Hersteller", maxlength: "2000" }); ffa.style.minHeight = "90px";
     function grow() { ffa.style.height = "auto"; ffa.style.height = Math.min(ffa.scrollHeight + 4, Math.round(window.innerHeight * 0.5)) + "px"; }
-    ffa.addEventListener("focus", function () { grow(); setTimeout(function () { try { ffa.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { } }, 300); });
+    ffa.addEventListener("focus", function () { grow(); setTimeout(function () { try { ffa.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { /* nur Bedienkomfort: ohne weiter */ } }, 300); });
     ffa.addEventListener("input", grow);
     var fth = el("input", { type: "text", inputmode: "numeric", placeholder: "Fahrt hin (Min.)", autocomplete: "off", "aria-label": "Fahrzeit hin in Minuten" });
     var ftz = el("input", { type: "text", inputmode: "numeric", placeholder: "Fahrt zurück (Min.)", autocomplete: "off", "aria-label": "Fahrzeit zurück in Minuten" });
@@ -200,8 +200,8 @@
     var form = el("div", { "class": "sform" }, [fnr, fn1, fn2, ffa, el("div", { "class": "trv full" }, [fth, ftz]), el("div", { "class": "status full", text: "Fahrzeit pro Weg in Minuten. Leer lassen bei «zurück», wenn der Rückweg gleich lang ist." }), el("div", { "class": "lbl full", text: "Offerte (optional)" }), fOff, el("div", { "class": "actions full" }, [fCam, camInfo, fCamIn]), el("div", { "class": "status full", text: "Foto oder PDF der Offerte wählen oder die Offerte abfotografieren. Nach dem Speichern deckst du die Preise ab. Danach sehen alle Mitarbeiter die Offerte ohne Preise." }), el("div", { "class": "lbl full", text: "Stundenvorgabe (optional, nur für Administrator und Büro sichtbar)" }), fStd, el("div", { "class": "actions full" }, [save, cancel])]);
     [fn1, fn2].forEach(function (t) { t.style.cssText = "resize:none;overflow:hidden;min-height:42px;line-height:1.3;padding-top:10px;padding-bottom:10px;font:inherit"; t.addEventListener("keydown", function (ev) { if (ev.key === "Enter") ev.preventDefault(); }); t.addEventListener("input", function () { fitTa(t); }); });
     function fitTa(t) { t.style.height = "auto"; t.style.height = Math.max(42, t.scrollHeight + 2) + "px"; }
-    function gAll() { fitTa(fn1); fitTa(fn2); if (typeof grow === "function") try { grow(); } catch (e) { } }
-    form.addEventListener("focusin", function (ev) { var t = ev.target; setTimeout(function () { try { t.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { } }, 350); });
+    function gAll() { fitTa(fn1); fitTa(fn2); if (typeof grow === "function") try { grow(); } catch (e) { logFehler("05_verwaltung gAll", e); } }
+    form.addEventListener("focusin", function (ev) { var t = ev.target; setTimeout(function () { try { t.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { /* nur Bedienkomfort: ohne weiter */ } }, 350); });
     var seedBtn = el("button", { type: "button", "class": "btn", text: "Meine Baustellen aus dem Ordner laden (26001–26017)" });
     var upBtn = el("button", { type: "button", "class": "btn", text: "" });
     var ta = el("textarea", { "class": "bulk", placeholder: "26018 Garantie Müller, Dorfstrasse 4\n26019 Familie Huber, Seeweg 2; Küche", "aria-label": "Mehrere Baustellen einfügen" });
@@ -299,10 +299,10 @@
       if (ok) { ta.value = ""; say(add.length + " Baustelle(n) übernommen" + (skip ? ", " + skip + " Zeile(n) ohne Nummer übersprungen" : "") + ".", "ok"); }
     });
     prBtn.addEventListener("click", async function () {
-      var doc = null; try { doc = buildSitesPdf(); } catch (e) { }
+      var doc = null; try { doc = buildSitesPdf(); } catch (e) { logFehler("05_verwaltung prBtn click", e); }
       if (!doc) { say("Das PDF konnte nicht erstellt werden. Seite neu laden und nochmals versuchen.", "bad"); return; }
       var fn = "Baustellenliste_" + new Date().toISOString().slice(0, 10) + ".pdf", blob = doc.output("blob"), file = null;
-      try { file = new File([blob], fn, { type: "application/pdf" }); } catch (e) { }
+      try { file = new File([blob], fn, { type: "application/pdf" }); } catch (e) { logFehler("05_verwaltung prBtn click", e); }
       if (isMobile() && file && navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
         try { await navigator.share({ files: [file], title: fn.replace(/\.pdf$/, "") }); say("Baustellenliste geteilt.", "ok"); return; }
         catch (e) { if (e && e.name === "AbortError") { say("Teilen abgebrochen. Tippe nochmals auf den Knopf.", ""); return; } }
@@ -411,7 +411,7 @@
         var prot = r.email === "davidbader@gmx.ch";
         t.appendChild(el("small", { text: roleLbl(r.rolle) + (r.email === me ? " · du" : "") + (prot ? " · Entwickler · geschützt" : "") }));
         if (r.pw_resets > 0) {
-          var pd = ""; try { pd = r.pw_reset_am ? " · zuletzt am " + (function (d) { return d.toLocaleDateString("de-CH") + ", " + d.toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit" }) + " Uhr"; })(new Date(r.pw_reset_am)) : ""; } catch (e) {}
+          var pd = ""; try { pd = r.pw_reset_am ? " · zuletzt am " + (function (d) { return d.toLocaleDateString("de-CH") + ", " + d.toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit" }) + " Uhr"; })(new Date(r.pw_reset_am)) : ""; } catch (e) { logFehler("05_verwaltung x click", e); }
           t.appendChild(el("small", { text: "Passwort " + r.pw_resets + "× zurückgesetzt" + pd }));
         }
         var kids = [t];
@@ -505,10 +505,10 @@
       res.appendChild(el("div", { "class": "big", style: "letter-spacing:.3em", text: "PIN " + pin }));
       res.appendChild(el("div", { "class": "status", text: "Der Zugang gilt, bis du ihn sperrst. Den PIN siehst du nur jetzt. Geht er verloren, vergibst du einen neuen." }));
       var sh = el("button", { type: "button", "class": "btn primary", text: "Per WhatsApp / Teilen" }), cp = el("button", { type: "button", "class": "btn", text: "Text kopieren" });
-      sh.addEventListener("click", function () { if (navigator.share) { navigator.share({ text: tx }).catch(function () { }); } else { window.open("https://wa.me/?text=" + encodeURIComponent(tx), "_blank"); } });
+      sh.addEventListener("click", function () { if (navigator.share) { navigator.share({ text: tx }).catch(function (e) { logFehler("05_verwaltung sh click", e); }); } else { window.open("https://wa.me/?text=" + encodeURIComponent(tx), "_blank"); } });
       cp.addEventListener("click", function () { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(tx).then(function () { toast("Kopiert ✓"); }, function () { toast("Kopieren nicht möglich."); }); else toast("Kopieren nicht möglich."); });
       res.appendChild(el("div", { "class": "actions" }, [sh, cp]));
-      try { res.scrollIntoView({ block: "nearest" }); } catch (e) { }
+      try { res.scrollIntoView({ block: "nearest" }); } catch (e) { /* nur Bedienkomfort: ohne weiter */ }
     }
     function stat(r) { return r.gesperrt ? "gesperrt" : "aktiv"; }
     function draw() {

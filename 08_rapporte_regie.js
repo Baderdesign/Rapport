@@ -2,7 +2,7 @@
 /* Wochenrapport / Bader Design: Teil 08_rapporte_regie (Ladereihenfolge siehe index.html) */
   /* ---------- Baustellenrapporte ---------- */
   var RP = "wr2:reports", RO = "wr2:rout";
-  function rpGet() { try { var o = JSON.parse(lsGet(RP) || "null"); if (o && o.s) return o; } catch (e) { } return { s: {} }; }
+  function rpGet() { try { var o = JSON.parse(lsGet(RP) || "null"); if (o && o.s) return o; } catch (e) { /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */ } return { s: {} }; }
   function rpSet(o) { lsSet(RP, JSON.stringify(o)); }
   var RSEP = "\u2063"; /* Regie-Markierung im gespeicherten Text: SEP R SEP Std SEP Regietext SEP SEP normaler Text */
   function rpPack(on, std, rtext, text, who) { std = String(std || "").replace(/[^\d.,]/g, "").slice(0, 6); rtext = String(rtext || "").split(RSEP).join("").trim(); text = String(text || "").split(RSEP).join("").trim(); if (!on || !(rtext || std)) return text; who = (who || []).map(function (e) { return String(e).toLowerCase().replace(/[,\u2063\s]/g, ""); }).filter(Boolean).join(","); return RSEP + "R" + RSEP + std + RSEP + rtext + RSEP + who + RSEP + text; }
@@ -51,7 +51,7 @@
       r.data.forEach(function (x) { o.s[x.site_nr + "|" + x.day] = x.body; });
       Object.keys(pend).forEach(function (k) { if (pend[k].body) o.s[k] = pend[k].body; else delete o.s[k]; });
       rpSet(o);
-    } catch (e) { }
+    } catch (e) { logFehler("08_rapporte_regie rpPull", e); }
   }
   function toast(t) { var o = document.getElementById("toast"); if (o) o.remove(); o = el("div", { id: "toast", role: "status", text: t }); document.body.appendChild(o); setTimeout(function () { if (o.parentNode) o.remove(); }, 3200); }
   function closeReport() { var o = $("report"); if (o) o.remove(); }
@@ -310,18 +310,24 @@ function openReport(pre) {
     var msg = el("div", { "class": "status", role: "status", text: "Einen Moment …" }), body = el("div", { "class": "slist", role: "list" });
     body.style.maxHeight = "58vh"; body.hidden = true;
     var pdf = el("button", { type: "button", "class": "btn primary", text: "Rapport als PDF" }), close = el("button", { type: "button", "class": "btn", text: "Schliessen" });
-    var info = siteByNr(nr), res = null, rFotos = [], rFotosOk = false;
+    var info = siteByNr(nr), res = null, rFotos = [], rFotosOk = false, rFehlt = 0;
     var sheet = el("div", { "class": "sheet bil" }, [el("h2", { text: "Rapport " + nr }), el("p", { text: ((info && info.n) || "") + " · " + dmy(fromKey(a)) + " – " + dmy(fromKey(b)) }), (info && info.f) ? el("div", { "class": "editbox" }, [el("div", { "class": "lbl", text: "Farbtöne und Hersteller" }), el("div", { style: "white-space:pre-wrap;line-height:1.5", text: info.f })]) : el("span"), msg, body, el("div", { "class": "actions" }, [pdf, close])]);
     var ov = el("div", { "class": "overlay sites", id: "rapport", role: "dialog", "aria-modal": "true", "aria-label": "Rapport " + nr }, [sheet]);
     close.addEventListener("click", closeRapport); ov.addEventListener("click", function (ev) { if (ev.target === ov) closeRapport(); });
     pdf.addEventListener("click", async function () {
       if (!res) return;
       if (!rFotosOk && navigator.onLine) { msg.textContent = "Die Fotos werden noch geladen. Bitte kurz warten und nochmals tippen."; msg.className = "status warn"; return; }
-      var doc = null; try { doc = buildRapportPdf(nr, a, b, res); if (doc && rFotos.length) fotoPdf(doc, rFotos, "Rapport " + nr + " · " + ((info && info.n) || "") + " · " + dmy(fromKey(a)) + " – " + dmy(fromKey(b))); } catch (e) { }
+      var doc = null, fw = fotoHinweis({ fehlt: rFehlt });
+      try { doc = buildRapportPdf(nr, a, b, res); } catch (e) { logFehler("Baustellenrapport: PDF", e); }
+      if (doc && rFotos.length) {
+        try { fotoPdf(doc, rFotos, "Rapport " + nr + " · " + ((info && info.n) || "") + " · " + dmy(fromKey(a)) + " – " + dmy(fromKey(b))); }
+        catch (e) { logFehler("Baustellenrapport: Fotos ins PDF", e); fw = "Die Fotos konnten nicht ins PDF übernommen werden."; }
+      }
       if (!doc) { msg.textContent = "Das PDF konnte nicht erstellt werden."; msg.className = "status bad"; return; }
+      if (fw) { msg.textContent = fw; msg.className = "status bad"; }
       if (isDemo()) { demoPdf(doc, "Baustellenrapport"); return; }
       var fn = "Baustellenrapport_" + nr + "_" + a + "_" + b + ".pdf", blob = doc.output("blob"), file = null;
-      try { file = new File([blob], fn, { type: "application/pdf" }); } catch (e) { }
+      try { file = new File([blob], fn, { type: "application/pdf" }); } catch (e) { logFehler("08_rapporte_regie pdf click", e); }
       if (isMobile() && file && navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
         try { await navigator.share({ files: [file], title: fn.replace(/\.pdf$/, "") }); return; }
         catch (e) { if (e && e.name === "AbortError") return; }
@@ -339,8 +345,8 @@ function openReport(pre) {
           var mons = []; rl.data.forEach(function (x) { var dd = rgNorm(x.data); if ((dd.sent || rgSentGet(nr, x.nr)) && dd.montag) mons.push(dd.montag); });
           res.rows.forEach(function (d) { d.rSent = mons.some(function (m) { return d.day >= m && d.day <= key(addDays(fromKey(m), 6)); }); });
         }
-      } catch (e) { }
-      (async function () { try { var fl = await sb.rpc("foto_list_site", { p_kind: "rapport", p_site: nr }); if (!fl.error && Array.isArray(fl.data)) { for (var q = 0; q < fl.data.length; q++) { var x = fl.data[q], pr = String(x.ref).split("|"); if (pr[2] < a || pr[2] > b) continue; try { var g = await fotoHole(x.id); if (!g.error && g.data && g.data[0]) rFotos.push({ day: pr[2], data: g.data[0].data, w: g.data[0].w, h: g.data[0].h, created: null, note: dmy(fromKey(pr[2])) + " · " + (res.people && res.people[pr[0]] ? res.people[pr[0]] : pr[0]) + (x.note ? " · " + x.note : "") }); } catch (e) { } } rFotos.sort(function (p1, p2) { return p1.day < p2.day ? -1 : p1.day > p2.day ? 1 : 0; }); } } catch (e) { } rFotosOk = true; })();
+      } catch (e) { logFehler("08_rapporte_regie pdf click", e); }
+      (async function () { try { var fl = await sb.rpc("foto_list_site", { p_kind: "rapport", p_site: nr }); if (!fl.error && Array.isArray(fl.data)) { for (var q = 0; q < fl.data.length; q++) { var x = fl.data[q], pr = String(x.ref).split("|"); if (pr[2] < a || pr[2] > b) continue; try { var g = await fotoHole(x.id); if (g.error) throw g.error; if (g.data && g.data[0]) rFotos.push({ day: pr[2], data: g.data[0].data, w: g.data[0].w, h: g.data[0].h, created: null, note: dmy(fromKey(pr[2])) + " · " + (res.people && res.people[pr[0]] ? res.people[pr[0]] : pr[0]) + (x.note ? " · " + x.note : "") }); } catch (e) { rFehlt++; logFehler("Baustellenrapport: Foto laden", e); } } rFotos.sort(function (p1, p2) { return p1.day < p2.day ? -1 : p1.day > p2.day ? 1 : 0; }); } else if (fl.error) { rFehlt = -1; logFehler("Baustellenrapport: foto_list_site", fl.error); } } catch (e) { rFehlt = -1; logFehler("Baustellenrapport: Fotos", e); } rFotosOk = true; })();
       body.hidden = !res.rows.length;
       if (!res.rows.length) { msg.textContent = "Für diese Baustelle gibt es im Zeitraum keine Stunden und keine Rapporte."; return; }
       res.rows.forEach(function (d) {
@@ -431,7 +437,7 @@ function openReport(pre) {
     pr.addEventListener("click", async function () {
       pr.disabled = true; prMsg.textContent = "Liste wird erstellt …"; prMsg.className = "status";
       try {
-        if (user && navigator.onLine) { try { await pullSites(); } catch (e) { } }
+        if (user && navigator.onLine) { try { await pullSites(); } catch (e) { logFehler("08_rapporte_regie pr click", e); } }
         var d = buildColorsPdf();
         if (!d) { prMsg.textContent = "Die PDF-Bibliothek ist nicht geladen. Bitte Internet prüfen und nochmals versuchen."; prMsg.className = "status bad"; }
         else if (d.empty) { prMsg.textContent = "Es ist noch bei keiner Baustelle etwas hinterlegt."; prMsg.className = "status warn"; }
@@ -487,7 +493,7 @@ function openReport(pre) {
       if (!ref) { ref = { w: cv._w, h: cv._h }; K = 1; OX = 0; OY = 0; }
       return [(x - OX) / K, (y - OY) / K];
     }
-    cv.addEventListener("pointerdown", function (e) { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (x) { } cur = [pt(e)]; strokes.push(cur); redraw(); });
+    cv.addEventListener("pointerdown", function (e) { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (x) { /* nur Bedienkomfort: ohne weiter */ } cur = [pt(e)]; strokes.push(cur); redraw(); });
     cv.addEventListener("pointermove", function (e) { if (!cur) return; e.preventDefault(); var evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e]; (evs.length ? evs : [e]).forEach(function (q) { cur.push(pt(q)); }); redraw(); });
     function up() { cur = null; } cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
     bClear.addEventListener("click", function () { strokes = []; ref = null; fit(); });
@@ -547,7 +553,7 @@ function openReport(pre) {
   }
   function rgSentKey(site, nr) { return "wr2:rsent:" + site + "|" + nr; }
   function rgSentGet(site, nr) { return nr ? (lsGet(rgSentKey(site, nr)) || "") : ""; }
-  function rgSentSet(site, nr, on) { if (!nr) return; try { if (on) lsSet(rgSentKey(site, nr), dm(new Date()) + pad(new Date().getFullYear() % 100)); else localStorage.removeItem(rgSentKey(site, nr)); } catch (e) { } }
+  function rgSentSet(site, nr, on) { if (!nr) return; try { if (on) lsSet(rgSentKey(site, nr), dm(new Date()) + pad(new Date().getFullYear() % 100)); else localStorage.removeItem(rgSentKey(site, nr)); } catch (e) { /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */ } }
   function rgSum(h) { var s = 0; h.forEach(function (x) { s += num(x); }); return s; }
   function rgFmt(v) { return v ? (Math.round(v * 100) / 100).toFixed(2) : ""; }
   function rgDayHead(montag) { /* "5.10" ... aus dem Montag */
@@ -600,7 +606,7 @@ function openReport(pre) {
     }
     chk(d.sig || d.sigU ? 40 : 28); y += 9;
     doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.text("Für die Unternehmung:", mx, y); doc.text("Der Auftraggeber:", 105, y);
-    [[d.sigU, mx], [d.sig, 105]].forEach(function (z) { var g = z[0]; if (g && g.img) { try { var sw = 40, sh = g.w ? sw * g.h / g.w : 12; if (sh > 15) { sh = 15; sw = g.w ? sh * g.w / g.h : 40; } doc.addImage(g.img, "PNG", z[1], y + 1.5, sw, sh); doc.setFontSize(7.5); doc.text(String(g.name || "") + (g.ts ? " · " + g.ts : ""), z[1], y + 19.5); doc.setFontSize(9); } catch (e) { } } });
+    [[d.sigU, mx], [d.sig, 105]].forEach(function (z) { var g = z[0]; if (g && g.img) { try { var sw = 40, sh = g.w ? sw * g.h / g.w : 12; if (sh > 15) { sh = 15; sw = g.w ? sh * g.w / g.h : 40; } doc.addImage(g.img, "PNG", z[1], y + 1.5, sw, sh); doc.setFontSize(7.5); doc.text(String(g.name || "") + (g.ts ? " · " + g.ts : ""), z[1], y + 19.5); doc.setFontSize(9); } catch (e) { logFehler("08_rapporte_regie cell", e); } } });
     y += 10; doc.setFillColor(222, 224, 232); doc.rect(cx[7] - 1, y, cx[10] - cx[7] + 1, 5.2, "F");
     doc.setFont("helvetica", "bold"); doc.text("Total", cx[7] + 0.5, y + 3.8); if (d.total) { doc.setFont("helvetica", "normal"); doc.text(String(d.total), cx[10] - 1.2, y + 3.8, { align: "right" }); }
     return doc;
@@ -667,7 +673,7 @@ function openReport(pre) {
       var col = i % 2, x0 = mx + col * 92; if (col === 0 && i > 0) { y += 36; chk(36); }
       var g = d.sig[z[0]], lab = z[0] === "k" ? "Der Kunde:" : "Für die Unternehmung " + z[1] + ":";
       doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.text(lab, x0, y);
-      if (g && g.img) { try { var sw = 40, sh = g.w ? sw * g.h / g.w : 12; if (sh > 15) { sh = 15; sw = g.w ? sh * g.w / g.h : 40; } doc.addImage(g.img, "PNG", x0, y + 1.5, sw, sh); } catch (e) { } }
+      if (g && g.img) { try { var sw = 40, sh = g.w ? sw * g.h / g.w : 12; if (sh > 15) { sh = 15; sw = g.w ? sh * g.w / g.h : 40; } doc.addImage(g.img, "PNG", x0, y + 1.5, sw, sh); } catch (e) { logFehler("08_rapporte_regie para", e); } }
       doc.setLineWidth(0.3); doc.line(x0, y + 19, x0 + 80, y + 19); doc.setFontSize(7.5); doc.text(g && g.name ? g.name + (g.ts ? " · " + g.ts : "") : "Ort, Datum, Unterschrift", x0, y + 23);
     });
     var n = doc.getNumberOfPages(); for (var p = 1; p <= n; p++) { doc.setPage(p); doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.text("Seite " + p + " / " + n, mx + W, 289, { align: "right" }); }
@@ -717,13 +723,13 @@ function openReport(pre) {
   /* ---------- Mängel-Seite: alle Mängel aus den Abnahmeprotokollen ---------- */
   /* ---------- Aufgaben & Mängel ---------- */
   var AB_PERS = null;
-  try { if (!document.getElementById("frocss")) { var fcs = document.createElement("style"); fcs.id = "frocss"; fcs.textContent = ".fro .fx,.fro .actions,.fro input[type=text]{display:none!important}.fro .fotobox{margin:6px 0}"; document.head.appendChild(fcs); } } catch (e) { }
+  try { if (!document.getElementById("frocss")) { var fcs = document.createElement("style"); fcs.id = "frocss"; fcs.textContent = ".fro .fx,.fro .actions,.fro input[type=text]{display:none!important}.fro .fotobox{margin:6px 0}"; document.head.appendChild(fcs); } } catch (e) { logFehler("08_rapporte_regie ov click", e); }
   var AB_NAMES = {};
   function pName(e) { e = String(e || ""); if (AB_NAMES[e.toLowerCase()]) return AB_NAMES[e.toLowerCase()]; var p = e.split("@")[0].replace(/[._-]+/g, " ").trim(); return p ? p.charAt(0).toUpperCase() + p.slice(1) : e; }
   function pNames(a) { return (a || []).map(pName).join(", "); }
   async function abPersonen() {
     if (AB_PERS) return AB_PERS;
-    try { if (sb && user) { var r = await sb.rpc("personen_liste"); if (!r.error && Array.isArray(r.data)) { r.data.forEach(function (x) { var em = String(x.email || "").toLowerCase(); if (em && x.name) AB_NAMES[em] = String(x.name); }); AB_PERS = r.data.map(function (x) { return String(x.email || "").toLowerCase(); }).filter(Boolean); return AB_PERS; } } } catch (e) { }
+    try { if (sb && user) { var r = await sb.rpc("personen_liste"); if (!r.error && Array.isArray(r.data)) { r.data.forEach(function (x) { var em = String(x.email || "").toLowerCase(); if (em && x.name) AB_NAMES[em] = String(x.name); }); AB_PERS = r.data.map(function (x) { return String(x.email || "").toLowerCase(); }).filter(Boolean); return AB_PERS; } } } catch (e) { logFehler("08_rapporte_regie abPersonen", e); }
     return [];
   }
   async function abPick(cur, done) {
@@ -745,8 +751,8 @@ function openReport(pre) {
   /* ---------- Mitteilungen (Push) ---------- */
   function pushOk() { return !!(window.isSecureContext !== false && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window); }
   function pushIosHint() { var ios = /iPhone|iPad|iPod/.test(navigator.userAgent), sa = (window.navigator.standalone === true) || (window.matchMedia && matchMedia("(display-mode: standalone)").matches); return ios && !sa; }
-  function pushNotify(body) { try { if (!sb || !user || isDemo() || !navigator.onLine || !sb.functions) return; var pr = sb.functions.invoke("push", { body: body }); if (pr && pr.catch) pr.catch(function () { }); } catch (e) { } }
-  function pushMae(site, nr, d) { try { if (d && d.maengel && d.maengel.some(function (m) { return (m.zu && m.zu.length) || m.ok; })) pushNotify({ typ: "mangel", site: String(site), nr: nr }); } catch (e) { } }
+  function pushNotify(body) { try { if (!sb || !user || isDemo() || !navigator.onLine || !sb.functions) return; var pr = sb.functions.invoke("push", { body: body }); if (pr && pr.catch) pr.catch(function (e) { logFehler("08_rapporte_regie pushNotify", e); }); } catch (e) { logFehler("08_rapporte_regie pushNotify", e); } }
+  function pushMae(site, nr, d) { try { if (d && d.maengel && d.maengel.some(function (m) { return (m.zu && m.zu.length) || m.ok; })) pushNotify({ typ: "mangel", site: String(site), nr: nr }); } catch (e) { logFehler("08_rapporte_regie pushMae", e); } }
   function b64u8(b) { b = (b + "====".slice(b.length % 4 || 4)).replace(/-/g, "+").replace(/_/g, "/"); var r = atob(b), o = new Uint8Array(r.length); for (var i = 0; i < r.length; i++) o[i] = r.charCodeAt(i); return o; }
   async function pushSub() { try { var reg = await navigator.serviceWorker.ready; return await reg.pushManager.getSubscription(); } catch (e) { return null; } }
   async function pushEin() {
@@ -756,15 +762,15 @@ function openReport(pre) {
     if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u8(k.data.key) });
     var r = await sb.rpc("push_abo_save", { p_sub: sub.toJSON() }); if (r.error) throw r.error; return true;
   }
-  async function pushAus() { var sub = await pushSub(); if (sub) { var ep = sub.endpoint; try { await sb.rpc("push_abo_del", { p_endpoint: ep }); } catch (e) { } await sub.unsubscribe(); } }
+  async function pushAus() { var sub = await pushSub(); if (sub) { var ep = sub.endpoint; try { await sb.rpc("push_abo_del", { p_endpoint: ep }); } catch (e) { logFehler("08_rapporte_regie pushAus", e); } await sub.unsubscribe(); } }
   function aufOeffnen(n) { if (user && sb) { openMaengel(); return; } if (n > 0) setTimeout(function () { aufOeffnen(n - 1); }, 800); }
-  try { if (navigator.serviceWorker) navigator.serviceWorker.addEventListener("message", function (ev) { if (ev.data && ev.data.aufgaben) aufOeffnen(10); }); if (/[?&]aufgaben=1/.test(location.search)) setTimeout(function () { aufOeffnen(15); }, 1200); } catch (e) { }
+  try { if (navigator.serviceWorker) navigator.serviceWorker.addEventListener("message", function (ev) { if (ev.data && ev.data.aufgaben) aufOeffnen(10); }); if (/[?&]aufgaben=1/.test(location.search)) setTimeout(function () { aufOeffnen(15); }, 1200); } catch (e) { logFehler("08_rapporte_regie serviceWorker message", e); }
   async function nameSync() {
     try {
       var n = String((state && state.name) || "").trim(); if (!n || !sb || !user || isDemo() || !navigator.onLine) return;
       var k = "wr2:nameup:" + oqUid(); if (localStorage.getItem(k) === n) return;
       var r = await sb.rpc("name_save", { p_name: n }); if (!r.error) localStorage.setItem(k, n);
-    } catch (e) { }
+    } catch (e) { logFehler("08_rapporte_regie nameSync", e); }
   }
   var AUF_N = 0;
   function aufBadge() {
@@ -773,7 +779,7 @@ function openReport(pre) {
         if (!/^Aufgaben/.test(b.textContent)) return; var o = b.querySelector(".aufn"); if (o) o.remove();
         if (AUF_N) { b.appendChild(el("span", { "class": "aufn", "aria-hidden": "true", text: String(AUF_N), style: "display:inline-block;min-width:22px;height:22px;line-height:22px;margin-left:8px;padding:0 6px;border-radius:11px;background:#d32f2f;color:#fff;font-size:.8rem;font-weight:700;text-align:center;vertical-align:middle" })); b.setAttribute("aria-label", "Aufgaben, " + AUF_N + " offen für dich"); }
       });
-    } catch (e) { }
+    } catch (e) { logFehler("08_rapporte_regie aufBadge", e); }
   }
   async function aufCount() {
     try {
@@ -782,7 +788,7 @@ function openReport(pre) {
       (ra[0].data || []).forEach(function (a) { var d = a.data || {}; if (!d.ok && Array.isArray(d.zu) && d.zu.indexOf(me) >= 0) n++; });
       (ra[1].data || []).forEach(function (r) { abNorm(r.data).maengel.forEach(function (m) { if (!m.ok && m.zu && m.zu.indexOf(me) >= 0) n++; }); });
       AUF_N = n; aufBadge();
-    } catch (e) { }
+    } catch (e) { logFehler("08_rapporte_regie aufCount", e); }
   }
   function closeAufForm() { var o = $("aufform"); if (o) o.remove(); }
   function closeMaengel() { var o = $("maengel"); if (o) o.remove(); closeAufForm(); }
@@ -846,7 +852,7 @@ function openReport(pre) {
     function form(a) {
       closeAufForm(); var d0 = a ? a.data : { titel: "", text: "", frist: "", zu: [], ok: false }, f = { site: a ? sk(a.site_nr) : AB_OHNE, titel: d0.titel || "", text: d0.text || "", frist: abFrist(d0.frist), zu: (d0.zu || []).slice() };
       var sSel = el("select", { "aria-label": "Baustelle", style: "width:100%" }, [el("option", { value: AB_OHNE, text: "Ohne Baustelle" })]);
-      try { (sitesList() || []).forEach(function (s) { var nr = String(s.nr || s[0] || ""); if (nr) sSel.appendChild(el("option", { value: nr, text: siteTxt(nr) })); }); } catch (e) { }
+      try { (sitesList() || []).forEach(function (s) { var nr = String(s.nr || s[0] || ""); if (nr) sSel.appendChild(el("option", { value: nr, text: siteTxt(nr) })); }); } catch (e) { logFehler("08_rapporte_regie form", e); }
       if (f.site !== AB_OHNE && !Array.prototype.some.call(sSel.options, function (o) { return o.value === f.site; })) sSel.appendChild(el("option", { value: f.site, text: siteTxt(f.site) }));
       sSel.value = f.site; sSel.addEventListener("change", function () { f.site = sSel.value; });
       var t = el("input", { type: "text", maxlength: "200", placeholder: "Was ist zu tun? z. B. Whg 3. OG streichen", "aria-label": "Aufgabe" }), tx = el("textarea", { rows: "4", maxlength: "3000", placeholder: "Wie und wo? (freiwillig)", "aria-label": "Beschreibung" });
@@ -859,14 +865,14 @@ function openReport(pre) {
       var em = el("div", { "class": "status bad", role: "alert" }), sv = el("button", { type: "button", "class": "btn primary", text: "Speichern" }), no = el("button", { type: "button", "class": "btn", text: "Abbrechen" }), del = null;
       var canDel = a && (a.mine || staff); if (canDel) { del = el("button", { type: "button", "class": "btn", text: "Löschen" }); }
       var fov = el("div", { "class": "overlay sites", id: "aufform", role: "dialog", "aria-modal": "true", "aria-label": a ? "Aufgabe bearbeiten" : "Neue Aufgabe" }, [el("div", { "class": "sheet" }, [el("h2", { text: a ? "Aufgabe bearbeiten" : "Neue Aufgabe" }), el("div", { "class": "lbl", text: "Baustelle" }), sSel, el("div", { "class": "lbl", text: "Aufgabe" }), t, el("div", { "class": "lbl", text: "Beschreibung" }), tx, el("div", { "class": "lbl", text: "Frist" }), fb, el("div", { "class": "lbl", text: "Zuständig" }), pb, fcV.node, em, el("div", { "class": "actions" }, del ? [sv, no, del] : [sv, no])])]);
-      async function abbr() { if (!a && fcV.items.length) { try { await fcV.removeAll(); } catch (e) { } } closeAufForm(); }
+      async function abbr() { if (!a && fcV.items.length) { try { await fcV.removeAll(); } catch (e) { logFehler("08_rapporte_regie abbr", e); } } closeAufForm(); }
       no.addEventListener("click", abbr); fov.addEventListener("click", function (ev) { if (ev.target === fov) abbr(); });
       sv.addEventListener("click", async function () {
         f.titel = t.value.trim(); if (!f.titel) { em.textContent = "Bitte beschreibe kurz, was zu tun ist."; return; }
         var d = { titel: f.titel, text: f.text.trim(), frist: f.frist, zu: f.zu, ok: a ? !!d0.ok : false, okts: a ? d0.okts || "" : "", okvon: a ? d0.okvon || "" : "", von: a && d0.von ? d0.von : myMail(), pn: a && d0.pn ? d0.pn : [], pnok: a ? !!d0.pnok : false };
         var site = f.site === AB_OHNE ? "" : f.site, row = a || { id: null, qid: "a" + Date.now().toString(36), mine: true, ersteller: myMail() };
         sv.disabled = true; var good = await aufSave(row, site, d, tmpId); sv.disabled = false; if (!good) return;
-        if (!a && row.id && fcV.items.length) { try { await fcV.move("AUF|" + row.id + "|v"); } catch (e) { } }
+        if (!a && row.id && fcV.items.length) { try { await fcV.move("AUF|" + row.id + "|v"); } catch (e) { logFehler("08_rapporte_regie sv click", e); } }
         row.site_nr = site; row.data = d; if (!a) rowsA.unshift(row); closeAufForm(); openKey = ""; draw();
       });
       if (del) del.addEventListener("click", async function () {
@@ -876,7 +882,7 @@ function openReport(pre) {
       document.body.appendChild(fov);
     }
     neu.addEventListener("click", function () { form(null); });
-    abPersonen().then(function () { try { draw(); } catch (e) { } });
+    abPersonen().then(function () { try { draw(); } catch (e) { logFehler("08_rapporte_regie neu click", e); } });
     var pbox = el("div", { style: "margin:8px 0" });
     ov.firstChild.insertBefore(pbox, chips);
     async function pdraw() {
@@ -886,9 +892,9 @@ function openReport(pre) {
       b.addEventListener("click", async function () { b.disabled = true; pm.textContent = ""; try { if (on) await pushAus(); else await pushEin(); } catch (e) { pm.textContent = String((e && e.message) || e); pm.className = "status bad"; b.disabled = false; return; } pdraw(); });
       pbox.appendChild(b); pbox.appendChild(pm);
     }
-    pdraw().catch(function (e) { try { console.log("PDRAW " + e); } catch (x) { } });
+    pdraw().catch(function (e) { try { console.log("PDRAW " + e); } catch (x) { logFehler("08_rapporte_regie b click", x); } });
     function draw() {
-      fill(); try { var me0 = myMail(), n0 = 0; items().forEach(function (x) { if (!x.ok && x.zu.indexOf(me0) >= 0) n0++; }); AUF_N = n0; } catch (e) { }
+      fill(); try { var me0 = myMail(), n0 = 0; items().forEach(function (x) { if (!x.ok && x.zu.indexOf(me0) >= 0) n0++; }); AUF_N = n0; } catch (e) { logFehler("08_rapporte_regie draw", e); }
       var all = items().filter(function (x) { return (!bsel || x.site === bsel) && (!psel || (psel === "-" ? !x.zu.length : x.zu.indexOf(psel) >= 0)); });
       var offen = all.filter(function (x) { return !x.ok; }), erl = all.filter(function (x) { return x.ok; }), ue = offen.filter(function (x) { return x.ue; }).length;
       chips.textContent = "";
@@ -927,7 +933,7 @@ function openReport(pre) {
         var ra = await Promise.all([sb.rpc("abnahme_alle").catch(function (e) { return { error: e }; }), sb.rpc("aufgabe_list").catch(function (e) { return { error: e }; })]), rm = ra[0], rl = ra[1], bad = rm.error || rl.error;
         if (bad) { var m0 = String(bad.message || ""); if (/schema cache|does not exist|could not find/i.test(m0)) { msg.textContent = "Aufgaben sind in Supabase noch nicht eingerichtet (Zusatz-SQL fehlt)."; msg.className = "status bad"; return; } if (!navigator.onLine) { msg.textContent = "Keine Verbindung und noch nichts gespeichert."; msg.className = "status bad"; return; } msg.textContent = sharedMsg(bad); msg.className = "status bad"; return; }
         rowsM = rm.data || []; rowsA = rl.data || []; draw();
-        try { var qq = (await oqAll()).filter(function (z) { return z.t === "rec" && z.rpc === "aufgabe_save" && z.uid === oqUid(); }); qq.forEach(function (z) { if (z.nr) { var ex = rowsA.filter(function (a) { return a.id === z.nr; })[0]; if (ex) { ex.data = z.data; ex.site_nr = z.site; } } else rowsA.unshift({ id: null, qid: z.qid, site_nr: z.site, data: z.data, mine: true, ersteller: myMail() }); }); if (qq.length) draw(); } catch (e) { }
+        try { var qq = (await oqAll()).filter(function (z) { return z.t === "rec" && z.rpc === "aufgabe_save" && z.uid === oqUid(); }); qq.forEach(function (z) { if (z.nr) { var ex = rowsA.filter(function (a) { return a.id === z.nr; })[0]; if (ex) { ex.data = z.data; ex.site_nr = z.site; } } else rowsA.unshift({ id: null, qid: z.qid, site_nr: z.site, data: z.data, mine: true, ersteller: myMail() }); }); if (qq.length) draw(); } catch (e) { logFehler("08_rapporte_regie ed click", e); }
       } catch (e) { msg.textContent = sharedMsg(e); msg.className = "status bad"; }
     })();
   }

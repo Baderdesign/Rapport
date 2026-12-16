@@ -48,7 +48,7 @@
         b.status = "fertig"; b.ts = dmy(new Date()); b.hist.push({ s: "fertig", ts: b.ts });
         await sb.rpc("kunden_save", { p_id: r.data[i].id, p_data: k }); toast("Kunde: Arbeit ausgeführt ✓"); return;
       }
-    } catch (e) { }
+    } catch (e) { logFehler("09_speicher_menue abKundeStatus", e); }
   }
   function openAbnahme() {
     aufraeumen(); closeAbnahme(); closeMenu(); closeSites(); closeMembers(); closeBilanz(); closeRegie(); closeReport(); hideSug();
@@ -190,12 +190,14 @@
       });
       pf.addEventListener("click", async function () {
         es("Einen Moment …");
-        try { if (!isDemo() && sb && user) await ensureSaved(); } catch (e) { }
-        var si = site === AB_OHNE ? null : siteByNr(site), doc = null; try { doc = buildAbnahmePdf(editing.nr || "", site, si ? si.n : "", d); } catch (e) { }
+        try { if (!isDemo() && sb && user) await ensureSaved(); } catch (e) { logFehler("09_speicher_menue pf click", e); }
+        var si = site === AB_OHNE ? null : siteByNr(site), doc = null; try { doc = buildAbnahmePdf(editing.nr || "", site, si ? si.n : "", d); } catch (e) { logFehler("09_speicher_menue pf click", e); }
         if (!doc) { es("Das PDF konnte nicht erstellt werden.", "bad"); return; }
-        try { fotoPdf(doc, await fc.all(), "Abnahmeprotokoll " + (editing.nr ? "Nr. " + editing.nr : "") + (site === AB_OHNE ? "" : " · " + site)); } catch (e) { }
+        var fw = "";
+        try { var fa = await fc.all(); fw = fotoHinweis(fa); fotoPdf(doc, fa, "Abnahmeprotokoll " + (editing.nr ? "Nr. " + editing.nr : "") + (site === AB_OHNE ? "" : " · " + site)); }
+        catch (e) { logFehler("Abnahme: Fotos ins PDF", e); fw = "Die Fotos konnten nicht ins PDF übernommen werden."; }
         if (isDemo()) { demoPdf(doc, "Abnahmeprotokoll"); return; }
-        var fn = "Abnahmeprotokoll_" + site + "_Nr" + (editing.nr || "neu") + ".pdf"; es(""); await sharePdf(doc, fn, "Abnahmeprotokoll");
+        var fn = "Abnahmeprotokoll_" + site + "_Nr" + (editing.nr || "neu") + ".pdf"; es(fw, fw ? "bad" : ""); await sharePdf(doc, fn, "Abnahmeprotokoll");
       });
       del.addEventListener("click", async function () {
         if (!editing.nr || !confirm("Abnahmeprotokoll Nr. " + editing.nr + " löschen?")) return;
@@ -360,7 +362,7 @@
         if (editing.nr) { await silentSave(); es(sentVal ? "Als verschickt markiert." : "Markierung entfernt.", "ok"); return; }
         if (!sentVal) { es(""); return; }
         es("Einen Moment …");
-        var okS = false; try { okS = await ensureSaved(); } catch (e) { }
+        var okS = false; try { okS = await ensureSaved(); } catch (e) { logFehler("09_speicher_menue sentBtn click", e); }
         if (okS) { rgSentSet(site, editing.nr, true); es("Gespeichert als Nr. " + editing.nr + " und als verschickt markiert.", "ok"); }
         else { setSent(false); sentSync(); es("Nicht markiert: Das Rapport konnte nicht gespeichert werden (Internet?).", "bad"); }
       });
@@ -374,7 +376,7 @@
         if (navigator.onLine) { var mp = await oqSync(); if (mp[editing.qid]) { editing.nr = mp[editing.qid]; fcR.ref = site + "|" + editing.nr; delete editing.qid; title.textContent = "Regie-Rapport Nr. " + editing.nr + " · Baustelle " + site; sentSync(); } }
         return true;
       }
-      async function silentSave() { try { if (isDemo() || !sb || !user) return; if (!navigator.onLine || editing.qid) { await viaQueue(); return; } if (editing.nr) await sb.rpc("regie_save", { p_site: site, p_nr: editing.nr, p_data: collect() }); } catch (e) { } }
+      async function silentSave() { try { if (isDemo() || !sb || !user) return; if (!navigator.onLine || editing.qid) { await viaQueue(); return; } if (editing.nr) await sb.rpc("regie_save", { p_site: site, p_nr: editing.nr, p_data: collect() }); } catch (e) { logFehler("09_speicher_menue silentSave", e); } }
       async function ensureSaved() {
         if (editing.nr) return true;
         if (!sb || !user || isDemo()) return false;
@@ -399,17 +401,19 @@
       });
       pf.addEventListener("click", async function () {
         es("Einen Moment …");
-        try { await ensureSaved(); } catch (e) { }
-        var doc = null; try { doc = buildRegiePdf(editing.nr || "", collect()); } catch (e) { }
+        try { await ensureSaved(); } catch (e) { logFehler("09_speicher_menue pf click", e); }
+        var doc = null; try { doc = buildRegiePdf(editing.nr || "", collect()); } catch (e) { logFehler("09_speicher_menue pf click", e); }
         if (!doc) { es("Das PDF konnte nicht erstellt werden.", "bad"); return; }
-        try { fotoPdf(doc, await fcR.all(), "Regie-Rapport " + (editing.nr ? "Nr. " + editing.nr : "") + " · " + site); } catch (e) { }
+        var fw = "";
+        try { var fa = await fcR.all(); fw = fotoHinweis(fa); fotoPdf(doc, fa, "Regie-Rapport " + (editing.nr ? "Nr. " + editing.nr : "") + " · " + site); }
+        catch (e) { logFehler("Regie: Fotos ins PDF", e); fw = "Die Fotos konnten nicht ins PDF übernommen werden."; }
         if (isDemo()) { demoPdf(doc, "Regie-Rapport"); return; }
         var fn = "Regie-Rapport_" + site + "_Nr" + (fnr.value.trim().replace(/[^\w\-]+/g, "") || editing.nr || "neu") + ".pdf", blob = doc.output("blob"), file = null;
-        try { file = new File([blob], fn, { type: "application/pdf" }); } catch (e) { }
+        try { file = new File([blob], fn, { type: "application/pdf" }); } catch (e) { logFehler("09_speicher_menue pf click", e); }
         if (isMobile() && file && navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
-          try { await navigator.share({ files: [file], title: fn.replace(/\.pdf$/, "") }); setSent(true); sentSync(); await silentSave(); es("Als verschickt markiert.", "ok"); return; } catch (e) { if (e && e.name === "AbortError") return; }
+          try { await navigator.share({ files: [file], title: fn.replace(/\.pdf$/, "") }); setSent(true); sentSync(); await silentSave(); es(fw ? "Als verschickt markiert. " + fw : "Als verschickt markiert.", fw ? "bad" : "ok"); return; } catch (e) { if (e && e.name === "AbortError") return; }
         }
-        showFallback(blob, doc, fn, file, "Regie-Rapport"); setSent(true); sentSync(); await silentSave(); es("");
+        showFallback(blob, doc, fn, file, "Regie-Rapport"); setSent(true); sentSync(); await silentSave(); es(fw, fw ? "bad" : "");
       });
       del.addEventListener("click", async function () {
         if (!editing.nr || !confirm("Regie-Rapport Nr. " + editing.nr + " löschen?")) return;

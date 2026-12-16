@@ -2,7 +2,7 @@
 /* Wochenrapport / Bader Design: Teil 02_baustellen_konto (Ladereihenfolge siehe index.html) */
   /* ---------- Baustellen-Liste (lokal + Cloud, wird pro Nummer zusammengeführt) ---------- */
   var SK = "wr2:sites", SITES_WEEK = "_sites";
-  function sitesGet() { try { var o = JSON.parse(lsGet(SK) || "null"); if (o && o.s && typeof o.s === "object") return o; } catch (e) { } return { s: {}, u: "" }; }
+  function sitesGet() { try { var o = JSON.parse(lsGet(SK) || "null"); if (o && o.s && typeof o.s === "object") return o; } catch (e) { /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */ } return { s: {}, u: "" }; }
   function sitesPut(o) { lsSet(SK, JSON.stringify(o)); }
   function sitesMerge(a, b) {
     var r = { s: {}, u: "" };
@@ -14,8 +14,8 @@
     return Object.keys((a && a.s) || {}).some(function (k) { var x = a.s[k], y = b && b.s && b.s[k]; return !y || String(x.u || "") > String(y.u || ""); });
   }
   var SH = "wr2:shared", MB = "wr2:member", LI = "wr2:li", sharedErr = "", noFirma = false;
-  function sharedGet() { try { var o = JSON.parse(lsGet(SH) || "null"); if (o && Array.isArray(o.rows)) return o; } catch (e) { } return null; }
-  function memberGet() { try { var o = JSON.parse(lsGet(MB) || "null"); if (o && o.firma) return o; } catch (e) { } return null; }
+  function sharedGet() { try { var o = JSON.parse(lsGet(SH) || "null"); if (o && Array.isArray(o.rows)) return o; } catch (e) { /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */ } return null; }
+  function memberGet() { try { var o = JSON.parse(lsGet(MB) || "null"); if (o && o.firma) return o; } catch (e) { /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */ } return null; }
   function sharedOn() { return !!user && !!memberGet() && !!sharedGet(); } /* angemeldet, einer Firma zugeordnet, Firmenliste geladen */
   function canEditSites() { var m = memberGet(); if (user && noFirma) return false; return (user && m) ? ((m.rolle === "admin" || m.rolle === "buero") && sharedOn()) : true; } /* ohne Firma gilt nur die eigene Liste auf diesem Gerät */
   function isAdmin() { var m = memberGet(); return !!(user && m && m.rolle === "admin"); }
@@ -46,8 +46,8 @@
   function isDemo() { return !!(abo && abo.status === "demo"); }
   var DEMO_MSG = "Im Testabo nicht möglich: Das lässt sich nur in einer echten Firma speichern.";
   function demoPdf(doc, label) { /* Testabo: Vorschau mit Wasserzeichen, ohne Öffnen/Teilen/Speichern */
-    try { var n = doc.getNumberOfPages(), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(); for (var i = 1; i <= n; i++) { doc.setPage(i); doc.setTextColor(215, 215, 215); doc.setFontSize(80); doc.text("TESTABO", W / 2, H / 2, { align: "center", angle: 45 }); } doc.setTextColor(0, 0, 0); } catch (e) { }
-    var url = ""; try { url = URL.createObjectURL(doc.output("blob")); } catch (e) { }
+    try { var n = doc.getNumberOfPages(), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(); for (var i = 1; i <= n; i++) { doc.setPage(i); doc.setTextColor(215, 215, 215); doc.setFontSize(80); doc.text("TESTABO", W / 2, H / 2, { align: "center", angle: 45 }); } doc.setTextColor(0, 0, 0); } catch (e) { logFehler("02_baustellen_konto demoPdf", e); }
+    var url = ""; try { url = URL.createObjectURL(doc.output("blob")); } catch (e) { logFehler("02_baustellen_konto demoPdf", e); }
     closeSheet();
     var close = el("button", { type: "button", "class": "btn primary", text: "Schliessen" }); close.addEventListener("click", closeSheet);
     var sheet = el("div", { "class": "sheet" }, [el("h2", { text: label + " – Vorschau" }), el("p", { text: "Im Testabo kann das PDF nur angesehen werden. Speichern, Drucken und Versenden sind nicht möglich." }), el("iframe", { src: url + "#toolbar=0&navpanes=0", title: "Vorschau" }), el("div", { "class": "actions" }, [close])]);
@@ -77,7 +77,7 @@
   async function pullSites() { /* Firma und Rolle des Kontos holen, dann die Baustellen der Firma */
     if (!sb || !user || !navigator.onLine) return;
     try {
-      try { var ab = await sb.rpc("abo_status"); if (!ab.error) { abo = (Array.isArray(ab.data) ? ab.data[0] : ab.data) || null; } } catch (e) { }
+      try { var ab = await sb.rpc("abo_status"); if (!ab.error) { abo = (Array.isArray(ab.data) ? ab.data[0] : ab.data) || null; } } catch (e) { logFehler("02_baustellen_konto pullSites", e); }
       aboCheck();
       var m = await sb.rpc("my_member"), faErr = "";
       if (m.error) { sharedErr = sharedMsg(m.error); }
@@ -89,11 +89,11 @@
           if (!fa.error) { pullSites.tried = false; return pullSites(); }
           faErr = /schon/i.test(String(fa.error.message || "")) ? "Diese Firma gibt es schon. Bitte mit dem Firmen-Code registrieren." : sharedMsg(fa.error);
         }
-        if (!row || !row.firma) { noFirma = true; sharedErr = faErr; try { localStorage.removeItem(MB); localStorage.removeItem(SH); } catch (e) { } }
+        if (!row || !row.firma) { noFirma = true; sharedErr = faErr; try { localStorage.removeItem(MB); localStorage.removeItem(SH); } catch (e) { /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */ } }
         else {
           noFirma = false; lsSet(MB, JSON.stringify({ firma: row.firma, rolle: row.rolle }));
-          try { var kq = await sb.rpc("firma_kanton"); if (!kq.error && typeof kq.data === "string") lsSet("wr2:fkt", kq.data); } catch (e) { }
-          try { var sq = await sb.rpc("firma_spesen"); if (!sq.error && typeof sq.data === "string") { lsSet("wr2:fsp", sq.data); } } catch (e) { }
+          try { var kq = await sb.rpc("firma_kanton"); if (!kq.error && typeof kq.data === "string") lsSet("wr2:fkt", kq.data); } catch (e) { logFehler("02_baustellen_konto pullSites", e); }
+          try { var sq = await sb.rpc("firma_spesen"); if (!sq.error && typeof sq.data === "string") { lsSet("wr2:fsp", sq.data); } } catch (e) { logFehler("02_baustellen_konto pullSites", e); }
           var r = await sb.from("sites").select("nr,name,name2,hin,zur,farben"); if (r.error) r = await sb.from("sites").select("nr,name,name2,hin,zur");
           if (r.error) { sharedErr = sharedMsg(r.error); }
           else { sharedErr = ""; lsSet(SH, JSON.stringify({ rows: r.data || [], t: new Date().toISOString() })); }
@@ -101,10 +101,10 @@
       }
     } catch (e) { sharedErr = sharedMsg(e); }
     renderSitesInfo(); renderAuth(); aboCheck(); if (window.__sitesRedraw && $("sites")) window.__sitesRedraw();
-    try { thRender(); } catch (e) { }
-    try { spBuild(); } catch (e) { }
-    try { officeRefresh(); } catch (e) { }
-    try { pensLoad(); } catch (e) { }
+    try { thRender(); } catch (e) { logFehler("02_baustellen_konto pullSites", e); }
+    try { spBuild(); } catch (e) { logFehler("02_baustellen_konto pullSites", e); }
+    try { officeRefresh(); } catch (e) { logFehler("02_baustellen_konto pullSites", e); }
+    try { pensLoad(); } catch (e) { logFehler("02_baustellen_konto pullSites", e); }
   }
   async function sharedWrite(add, del) {
     if (!sb || !user) return "Bitte zuerst anmelden.";
@@ -136,7 +136,7 @@
     document.body.classList.toggle("buero", bu);
     try { var si = $("sitesInfo"), nl = document.querySelector("label.name"), sb = document.querySelector(".sitesbar");
       if (!bu && nl && si.previousElementSibling !== nl) { nl.parentNode.insertBefore(si, nl.nextSibling); si.classList.add("hdrinfo"); }
-      else if (bu && si.parentNode !== sb) { sb.appendChild(si); si.classList.remove("hdrinfo"); } } catch (e) { }
+      else if (bu && si.parentNode !== sb) { sb.appendChild(si); si.classList.remove("hdrinfo"); } } catch (e) { logFehler("02_baustellen_konto applyRole", e); }
     $("membersBtn").textContent = bu ? "Mitarbeiter hinzufügen" : "Mitarbeiter"; $("bilanzBtn").textContent = bu ? "Auswertung pro Baustelle" : "Auswertung"; $("sitesAdd").textContent = bu ? "Baustelle hinzufügen" : "+ Baustelle";
   }
   function renderSitesInfo() {
@@ -190,9 +190,9 @@
       try { /* Jahresabschluss: Wochen vor dem Stichtag der Firma gehören ins Archiv und werden hier entfernt */
         var fsr = await sb.rpc("firma_start_get");
         if (!fsr.error && typeof fsr.data === "string" && /^\d{4}-\d{2}-\d{2}$/.test(fsr.data)) {
-          localKeys().forEach(function (wk) { if (/^\d{4}-\d{2}-\d{2}$/.test(wk) && key(addDays(fromKey(wk), 6)) < fsr.data) { try { localStorage.removeItem(WK + wk); } catch (e) { } qDrop(wk); delete index[wk]; delete remote[wk]; } });
+          localKeys().forEach(function (wk) { if (/^\d{4}-\d{2}-\d{2}$/.test(wk) && key(addDays(fromKey(wk), 6)) < fsr.data) { try { localStorage.removeItem(WK + wk); } catch (e) { /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */ } qDrop(wk); delete index[wk]; delete remote[wk]; } });
         }
-      } catch (e) { }
+      } catch (e) { logFehler("02_baustellen_konto pullAll", e); }
       Object.keys(remote).forEach(function (wk) {
         var l = localWeek(wk), rd = remote[wk];
         if (!l || String(rd.updated || "") > String(l.updated || "")) { lsSet(WK + wk, JSON.stringify(rd)); index[wk] = totals(deserialize(rd.days), wk).tot; if (wk === state.week) cur = true; }
@@ -206,7 +206,7 @@
   }
 
   function flushPending() { /* wartende Eingabe sofort speichern (Wochenwechsel, App verlassen) */
-    if (!pendingRun) return; clearTimeout(saveTimer); var r = pendingRun; pendingRun = null; try { r(); } catch (e) { }
+    if (!pendingRun) return; clearTimeout(saveTimer); var r = pendingRun; pendingRun = null; try { r(); } catch (e) { logFehler("02_baustellen_konto flushPending", e); }
   }
   function persist(now) {
     dirty = true;
@@ -275,7 +275,7 @@
   }
   function authMsg(t, c) { var m = $("authMsg"); m.textContent = t || ""; m.className = "status" + (c ? " " + c : ""); }
   function renderAuth() {
-    try { thRender(); } catch (e) { }
+    try { thRender(); } catch (e) { logFehler("02_baustellen_konto renderAuth", e); }
     var hint = $("authHint");
     if (user && !legalOk()) setTimeout(legalGate, 1700);
     $("tempWrap").hidden = !!user || !!cloudOff; $("pwBtn").hidden = isTempUser();
@@ -289,9 +289,9 @@
   }
   function gateOn() { return !BADGE && !cloudOff && !user && lsGet(LI) !== "1"; } /* beim ersten Start ist die Anmeldung Pflicht; danach bleibt die App auch ohne Netz benutzbar */
   function wipeAll() { /* Kontowechsel auf demselben Gerät: alle Daten des Vorgängers entfernen (Einstellungen zu Rechtshinweis, Anmeldung und Darstellung bleiben) */
-    try { var ks = [], i, k; for (i = 0; i < localStorage.length; i++) { k = localStorage.key(i); if (k && k.indexOf("wr2:") === 0 && ["wr2:legal", "wr2:owner", "wr2:li", "wr2:taraHinweis"].indexOf(k) < 0) ks.push(k); } ks.forEach(function (x) { localStorage.removeItem(x); }); } catch (e) { }
+    try { var ks = [], i, k; for (i = 0; i < localStorage.length; i++) { k = localStorage.key(i); if (k && k.indexOf("wr2:") === 0 && ["wr2:legal", "wr2:owner", "wr2:li", "wr2:taraHinweis"].indexOf(k) < 0) ks.push(k); } ks.forEach(function (x) { localStorage.removeItem(x); }); } catch (e) { /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */ }
   }
-  function wipeLocal() { clearTimeout(saveTimer); pendingRun = null; wipeAll(); localKeys().forEach(function (k) { try { localStorage.removeItem(WK + k); } catch (e) { } }); try { localStorage.removeItem(SK); localStorage.removeItem(SH); localStorage.removeItem(MB); } catch (e) { } renderSitesInfo(); qSet([]); index = {}; loadWeek(state.week); fillPicker(); }
+  function wipeLocal() { clearTimeout(saveTimer); pendingRun = null; wipeAll(); localKeys().forEach(function (k) { try { localStorage.removeItem(WK + k); } catch (e) { /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */ } }); try { localStorage.removeItem(SK); localStorage.removeItem(SH); localStorage.removeItem(MB); } catch (e) { /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */ } renderSitesInfo(); qSet([]); index = {}; loadWeek(state.week); fillPicker(); }
   function onSession(u) {
     var nid = u ? u.id : null, oid = user ? user.id : null;
     user = u || null; if (user) lsSet(LI, "1");
@@ -373,7 +373,7 @@
     var cl = el("button", { type: "button", "class": "clr", text: "Testdaten löschen" });
     cl.addEventListener("click", async function () {
       if (!sb || !confirm("Alle Wochen, Baustellenrapporte und Regie löschen, die dieses Test-Handy erfasst hat? Daten anderer Personen bleiben unberührt.")) return;
-      try { var r = await sb.rpc("test_leeren"); if (r.error) { toast(sharedMsg(r.error)); return; } for (var i = 0, ks = localKeys(); i < ks.length; i++) { try { localStorage.removeItem(WK + ks[i]); } catch (e) { } qDrop(ks[i]); delete index[ks[i]]; } toast("Testdaten gelöscht ✓"); setTimeout(function () { location.reload(); }, 700); } catch (e) { toast(sharedMsg(e)); }
+      try { var r = await sb.rpc("test_leeren"); if (r.error) { toast(sharedMsg(r.error)); return; } for (var i = 0, ks = localKeys(); i < ks.length; i++) { try { localStorage.removeItem(WK + ks[i]); } catch (e) { /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */ } qDrop(ks[i]); delete index[ks[i]]; } toast("Testdaten gelöscht ✓"); setTimeout(function () { location.reload(); }, 700); } catch (e) { toast(sharedMsg(e)); }
     });
     bar.appendChild(cl); document.body.appendChild(bar); document.body.style.paddingBottom = "64px";
   }
@@ -435,5 +435,5 @@
     } catch (e) { authMsg(authError(e && e.message), "bad"); }
   });
   $("syncNow").addEventListener("click", function () { authMsg("Abgleich läuft …"); pullAll().then(function () { authMsg(syncErr ? "Sync-Fehler: " + syncErr : "Abgeglichen um " + nowHM(), syncErr ? "bad" : "ok"); }); });
-  $("doLogout").addEventListener("click", async function () { try { flushPending(); if (navigator.onLine && sb && user) await Promise.race([flush(), new Promise(function (r) { setTimeout(r, 4000); })]); } catch (e) { } lsSet(LI, "0"); try { await rcClear(); } catch (e) { } try { await sb.auth.signOut(); } catch (e) { } onSession(null); try { spBuild(); } catch (e) { } authMsg("Abgemeldet. Die Daten bleiben auf diesem Gerät."); });
+  $("doLogout").addEventListener("click", async function () { try { flushPending(); if (navigator.onLine && sb && user) await Promise.race([flush(), new Promise(function (r) { setTimeout(r, 4000); })]); } catch (e) { logFehler("02_baustellen_konto pwShow", e); } lsSet(LI, "0"); try { await rcClear(); } catch (e) { logFehler("02_baustellen_konto pwShow", e); } try { await sb.auth.signOut(); } catch (e) { logFehler("02_baustellen_konto pwShow", e); } onSession(null); try { spBuild(); } catch (e) { logFehler("02_baustellen_konto pwShow", e); } authMsg("Abgemeldet. Die Daten bleiben auf diesem Gerät."); });
 

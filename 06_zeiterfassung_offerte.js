@@ -545,7 +545,7 @@
       calc();
       (async function () {
         var r = await offRpc("soll_get", { p_site: nr }); if (r.er) { say(r.er, "bad"); return; }
-        var d = Array.isArray(r.data) ? r.data[0] : r.data, def = {}; try { def = JSON.parse(lsGet("wr2:soll:def") || "{}"); } catch (e) { }
+        var d = Array.isArray(r.data) ? r.data[0] : r.data, def = {}; try { def = JSON.parse(lsGet("wr2:soll:def") || "{}"); } catch (e) { /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */ }
         if (d) { if (d.o_summe != null) calcBox.open = true; fS.i.value = d.o_summe == null ? "" : String(d.o_summe); fA.i.value = d.o_anteil == null ? "" : String(d.o_anteil); fT.i.value = d.o_satz == null ? "" : String(d.o_satz); fV.i.value = d.o_std == null ? "" : String(d.o_std).replace(".", ","); }
         else { if (def.a) fA.i.value = String(def.a); if (def.t) fT.i.value = String(def.t); }
         calc(); showIst();
@@ -567,7 +567,7 @@
       nxt.textContent = ""; nxt.hidden = !camMode || !pages.length; if (nxt.hidden) return;
       var nb = el("button", { type: "button", "class": "btn primary", text: "Nächste Seite fotografieren" }), db = el("button", { type: "button", "class": "btn", text: "Fertig, Preise abdecken" });
       nb.addEventListener("click", function () { fc.value = ""; fc.click(); });
-      db.addEventListener("click", function () { camMode = false; nxtDraw(); try { cv.scrollIntoView({ block: "start", behavior: "smooth" }); } catch (e) { } });
+      db.addEventListener("click", function () { camMode = false; nxtDraw(); try { cv.scrollIntoView({ block: "start", behavior: "smooth" }); } catch (e) { /* nur Bedienkomfort: ohne weiter */ } });
       nxt.appendChild(el("div", { "class": "status", text: pages.length + (pages.length === 1 ? " Seite aufgenommen." : " Seiten aufgenommen.") }));
       nxt.appendChild(el("div", { "class": "actions" }, [nb, db]));
     }
@@ -635,7 +635,7 @@
       skip.checked = pg.skip; prev.disabled = idx <= 0; next.disabled = idx >= pages.length - 1;
     }
     function pt(ev) { var r = cv.getBoundingClientRect(); return { x: (ev.clientX - r.left) * cv.width / r.width, y: (ev.clientY - r.top) * cv.height / r.height }; }
-    cv.addEventListener("pointerdown", function (ev) { if (!pages[idx] || pages[idx].skip) return; ev.preventDefault(); var q = pt(ev); drag = { x0: q.x, y0: q.y, x1: q.x, y1: q.y }; try { cv.setPointerCapture(ev.pointerId); } catch (e) { } });
+    cv.addEventListener("pointerdown", function (ev) { if (!pages[idx] || pages[idx].skip) return; ev.preventDefault(); var q = pt(ev); drag = { x0: q.x, y0: q.y, x1: q.x, y1: q.y }; try { cv.setPointerCapture(ev.pointerId); } catch (e) { /* nur Bedienkomfort: ohne weiter */ } });
     cv.addEventListener("pointermove", function (ev) { if (!drag) return; var q = pt(ev); drag.x1 = q.x; drag.y1 = q.y; paint(); });
     function endDrag(ev) {
       if (!drag) return; var q = pt(ev); drag.x1 = q.x; drag.y1 = q.y;

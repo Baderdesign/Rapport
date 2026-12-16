@@ -34,7 +34,7 @@
   function setOpenDay(di) {
     OPENDAY = { wk: state.week, di: di };
     document.querySelectorAll(".day").forEach(function (sec, i) { sec.classList.toggle("coll", i !== di); });
-    var sec = document.querySelectorAll(".day")[di]; if (sec) { try { sec.scrollIntoView({ block: "start", behavior: "smooth" }); } catch (e) { } }
+    var sec = document.querySelectorAll(".day")[di]; if (sec) { try { sec.scrollIntoView({ block: "start", behavior: "smooth" }); } catch (e) { /* nur Bedienkomfort: ohne weiter */ } }
   }
   function daySummary(rows, ds) {
     var ty = typOf(rows); if (ty) return { t: ABS_T[ty], h: ty === "frei" ? hm(ds.tot) : (ds.abs ? fmtAbs(ds.abs) + " Std." : ""), leer: false };
@@ -49,7 +49,7 @@
   function wLastOff(days) { return dayUsed(days[6]) ? 6 : dayUsed(days[5]) ? 5 : 4; }
   var officeKey = "";
   function renderAll() {
-    var ok_ = state.week + "|" + (user ? user.id : "") + "|" + ((memberGet() || {}).firma || ""); if (ok_ !== officeKey) { officeKey = ok_; setTimeout(function () { try { officeRefresh(); } catch (e) { } }, 0); }
+    var ok_ = state.week + "|" + (user ? user.id : "") + "|" + ((memberGet() || {}).firma || ""); if (ok_ !== officeKey) { officeKey = ok_; setTimeout(function () { try { officeRefresh(); } catch (e) { logFehler("03_darstellung_pdf renderAll", e); } }, 0); }
     var mon = fromKey(state.week), fri = addDays(mon, wLastOff(state.days)), iso = isoWeek(mon);
     $("kw").textContent = "KW " + iso.w + " / " + iso.y;
     $("dates").textContent = dm(mon) + " – " + dmy(fri);
@@ -64,9 +64,9 @@
     });
     html += '<div class="weadd"' + (weShow(5) && weShow(6) ? ' hidden' : '') + '>' + [5, 6].map(function (d) { return '<button type="button" class="add" data-we="' + d + '"' + (weShow(d) ? ' hidden' : '') + '>+ ' + DAYS[d] + '</button>'; }).join("") + '</div>';
     $("days").innerHTML = html;
-    recalc(); fillPicker(); try { spBuild(); } catch (e) { }
-    try { stBoxes(); stMine(); } catch (e) { }
-    if (BADGE) { badgeLock(); try { selbBoxes(); } catch (e) { } }
+    recalc(); fillPicker(); try { spBuild(); } catch (e) { logFehler("03_darstellung_pdf renderAll", e); }
+    try { stBoxes(); stMine(); } catch (e) { logFehler("03_darstellung_pdf renderAll", e); }
+    if (BADGE) { badgeLock(); try { selbBoxes(); } catch (e) { logFehler("03_darstellung_pdf renderAll", e); } }
   }
   /* Zeiterfassung: eigene Stempelzeiten anzeigen und mit einem Tipp in den Tag übernehmen (nur wenn dem Konto ein Badge zugeordnet ist) */
   var stMy = {}, stMyT = {};
@@ -78,7 +78,7 @@
       var r = await sb.rpc("st_mein_woche", { p_d1: wk, p_d2: key(addDays(fromKey(wk), 6)) }); if (r.error || !Array.isArray(r.data)) return;
       var m = {}; r.data.forEach(function (x) { m[String(x.tag).slice(0, 10)] = x; });
       var alt = JSON.stringify(stMy[wk] || {}); stMy[wk] = m; if (JSON.stringify(m) !== alt && wk === state.week) stBoxes();
-    } catch (e) { }
+    } catch (e) { logFehler("03_darstellung_pdf stMine", e); }
   }
 
   /* ---------- Badge-Ansicht: eigene Stempelzeiten per Link, nur ansehen, unterschreiben und PDF ---------- */
@@ -106,7 +106,7 @@
     SELB.wk = wk; SELB.rows = {}; SELB.ab = r.data.selbst_ab ? String(r.data.selbst_ab).slice(0, 10) : null; SELB.heute = r.data.heute ? String(r.data.heute).slice(0, 10) : null; SELB.pdef = r.data.pause_def;
     (r.data.rows || []).forEach(function (x) { SELB.rows[String(x.tag).slice(0, 10)] = x; });
     document.body.classList.toggle("selbst", !!SELB.ab);
-    if (SELB.ab && !SELB.sites) { try { var sr = await sb.rpc("st_selbst_sites", { p_token: BADGE }); if (!sr.error && Array.isArray(sr.data)) SELB.sites = sr.data; } catch (e) { } if (wk !== state.week) return; }
+    if (SELB.ab && !SELB.sites) { try { var sr = await sb.rpc("st_selbst_sites", { p_token: BADGE }); if (!sr.error && Array.isArray(sr.data)) SELB.sites = sr.data; } catch (e) { logFehler("03_darstellung_pdf badgeLoad", e); } if (wk !== state.week) return; }
     var n = 0, ns = 0, warn = [];
     (r.data.rows || []).forEach(function (x) {
       var di = Math.round((fromKey(String(x.tag).slice(0, 10)) - fromKey(wk)) / 864e5); if (di < 0 || di > 6 || !x.ein) return;
@@ -224,7 +224,7 @@
     var secs = document.querySelectorAll(".day");
     state.days.forEach(function (rows, di) {
       var ds = dayStats(rows, key(addDays(fromKey(state.week), di)));
-      try { var sm = daySummary(rows, ds), db = secs[di].querySelector(".dsum"); db.className = "dsum" + (sm.leer ? " leer" : ""); db.innerHTML = '<span class="dd">' + DAYS[di].slice(0, 2) + '</span><span class="dm"></span><span class="dh">' + esc(sm.h) + '</span><span class="dv">⌄</span>'; var dmEl = db.querySelector(".dm"); sm.t.split("\n").forEach(function (ln, li) { var l = document.createElement("div"), a = document.createElement("span"); a.textContent = ln; l.appendChild(a); if (sm.hl) { var hh = document.createElement("span"); hh.className = "lh"; hh.textContent = sm.hl[li] || ""; l.appendChild(hh); } dmEl.appendChild(l); }); } catch (e) { }
+      try { var sm = daySummary(rows, ds), db = secs[di].querySelector(".dsum"); db.className = "dsum" + (sm.leer ? " leer" : ""); db.innerHTML = '<span class="dd">' + DAYS[di].slice(0, 2) + '</span><span class="dm"></span><span class="dh">' + esc(sm.h) + '</span><span class="dv">⌄</span>'; var dmEl = db.querySelector(".dm"); sm.t.split("\n").forEach(function (ln, li) { var l = document.createElement("div"), a = document.createElement("span"); a.textContent = ln; l.appendChild(a); if (sm.hl) { var hh = document.createElement("span"); hh.className = "lh"; hh.textContent = sm.hl[li] || ""; l.appendChild(hh); } dmEl.appendChild(l); }); } catch (e) { logFehler("03_darstellung_pdf recalc", e); }
       if (absDay(rows)) { secs[di].querySelector("[data-dt]").innerHTML = ds.abs ? "Absenz <b>" + fmtAbs(ds.abs) + " Std.</b>" : ""; return; }
       var ef = effs(rows);
       rows.forEach(function (e, ri) {
@@ -421,7 +421,7 @@
     var sgn = sigNorm(st.sig);
     [[sgn.m, cx[3] + 28, cx[6] - 4], [sgn.v, cx[6] + 29, mx + W]].forEach(function (z) {
       var g = z[0]; if (!g) return;
-      try { var mw = z[2] - z[1] - 2, sh = 8, sw = g.w && g.h ? sh * g.w / g.h : 30; if (sw > mw) { sw = mw; sh = g.w ? sw * g.h / g.w : 8; } doc.addImage(g.img, "PNG", z[1] + 1, vy + 0.5 - sh, sw, sh); } catch (e) { }
+      try { var mw = z[2] - z[1] - 2, sh = 8, sw = g.w && g.h ? sh * g.w / g.h : 30; if (sw > mw) { sw = mw; sh = g.w ? sw * g.h / g.w : 8; } doc.addImage(g.img, "PNG", z[1] + 1, vy + 0.5 - sh, sw, sh); } catch (e) { logFehler("03_darstellung_pdf drawHead", e); }
     });
     return doc;
   }
@@ -431,20 +431,20 @@
     var ua = navigator.userAgent || "";
     return /iPhone|iPad|iPod|Android/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   }
-  function closeSheet() { var o = $("sheet"); if (o) { if (o.dataset.url) { try { URL.revokeObjectURL(o.dataset.url); } catch (e) { } } if (o.dataset.url2) { try { URL.revokeObjectURL(o.dataset.url2); } catch (e) { } } o.remove(); } }
+  function closeSheet() { var o = $("sheet"); if (o) { if (o.dataset.url) { try { URL.revokeObjectURL(o.dataset.url); } catch (e) { /* nur Bedienkomfort: ohne weiter */ } } if (o.dataset.url2) { try { URL.revokeObjectURL(o.dataset.url2); } catch (e) { /* nur Bedienkomfort: ohne weiter */ } } o.remove(); } }
   function el(tag, props, kids) { var n = document.createElement(tag); Object.keys(props || {}).forEach(function (k) { if (k === "text") n.textContent = props[k]; else n.setAttribute(k, props[k]); }); (kids || []).forEach(function (c) { n.appendChild(c); }); return n; }
   function showFallback(blob, doc, fn, file, label, extra) { /* extra = zweites PDF {blob, fn, file} (Spesenbelege) */
     label = label || "PDF";
     closeSheet();
-    var url = ""; try { url = URL.createObjectURL(blob); } catch (e) { }
-    var b64 = ""; try { b64 = doc.output("datauristring"); } catch (e) { }
+    var url = ""; try { url = URL.createObjectURL(blob); } catch (e) { logFehler("03_darstellung_pdf showFallback", e); }
+    var b64 = ""; try { b64 = doc.output("datauristring"); } catch (e) { logFehler("03_darstellung_pdf showFallback", e); }
     var actions = el("div", { "class": "actions" });
     if (url) actions.appendChild(el("a", { "class": "btn primary", href: url, target: "_blank", rel: "noopener", text: label + " öffnen" }));
     if (b64) actions.appendChild(el("a", { "class": "btn", href: b64, target: "_blank", rel: "noopener", text: label + " als Base64-Link öffnen" }));
-    var url2 = ""; if (extra) { try { url2 = URL.createObjectURL(extra.blob); } catch (e) { } if (url2) actions.appendChild(el("a", { "class": "btn primary", href: url2, target: "_blank", rel: "noopener", text: "Spesenbelege öffnen" })); }
+    var url2 = ""; if (extra) { try { url2 = URL.createObjectURL(extra.blob); } catch (e) { logFehler("03_darstellung_pdf showFallback", e); } if (url2) actions.appendChild(el("a", { "class": "btn primary", href: url2, target: "_blank", rel: "noopener", text: "Spesenbelege öffnen" })); }
     if (file && navigator.share) {
       var sh = el("button", { type: "button", "class": "btn", text: "Nochmals teilen" });
-      sh.addEventListener("click", function () { var fl = extra && extra.file ? [file, extra.file] : [file]; navigator.share({ files: fl, title: fn }).catch(function () { }); });
+      sh.addEventListener("click", function () { var fl = extra && extra.file ? [file, extra.file] : [file]; navigator.share({ files: fl, title: fn }).catch(function (e) { logFehler("03_darstellung_pdf sh click", e); }); });
       actions.appendChild(sh);
     }
     var prev = el("button", { type: "button", "class": "btn", text: "Vorschau anzeigen" });
@@ -463,7 +463,7 @@
     var first = ov.querySelector("a,button"); if (first) first.focus();
   }
 
-  function markSent(wk) { if (!wk) return; lsSet("wr2:sent:" + wk, "1"); if (wk === state.week && !state.sent) { state.sent = dm(new Date()).slice(0, 6); try { persist(true); } catch (e) { } } }
+  function markSent(wk) { if (!wk) return; lsSet("wr2:sent:" + wk, "1"); if (wk === state.week && !state.sent) { state.sent = dm(new Date()).slice(0, 6); try { persist(true); } catch (e) { logFehler("03_darstellung_pdf markSent", e); } } }
   function askSent(wk) { /* iPhone meldet bei manchen Apps (z. B. WhatsApp) «abgebrochen», obwohl gesendet wurde: kurz nachfragen */
     if (!wk) return;
     var old = $("sentov"); if (old) old.remove();
@@ -478,7 +478,7 @@
   }
   async function deliver(blob, doc, fn, saved, wkSent, extra) {
     var mobile = isMobile(), file = null;
-    try { file = new File([blob], fn, { type: "application/pdf" }); } catch (e) { }
+    try { file = new File([blob], fn, { type: "application/pdf" }); } catch (e) { logFehler("03_darstellung_pdf deliver", e); }
     var shFiles = file ? (extra && extra.file ? [file, extra.file] : [file]) : [];
     /* 1. Handy: Teilen-Menü (direkt nach dem Tippen, ohne vorheriges Warten) */
     var viaSheet = !!window.__pdfSheet; window.__pdfSheet = false;
@@ -502,7 +502,7 @@
     state.days.forEach(function (rows, i) {
       var dt = addDays(mon, i), lbl = DAYS[i] + " " + dm(dt);
       var filled = rows.some(function (e) { return !isEmptyEntry(e) || e.typ; });
-      if (!filled) { if (i >= 5) return; var fe = false; try { fe = !!feiertag(dt); } catch (x) { } if (dt <= today && !fe) out.push({ l: lbl, t: "ist leer. Kein Eintrag, keine Absenz." }); return; }
+      if (!filled) { if (i >= 5) return; var fe = false; try { fe = !!feiertag(dt); } catch (x) { logFehler("03_darstellung_pdf weekWarnings", x); } if (dt <= today && !fe) out.push({ l: lbl, t: "ist leer. Kein Eintrag, keine Absenz." }); return; }
       var bad = false, nobau = false;
       rows.forEach(function (e) {
         if (e.typ) return;
@@ -533,18 +533,18 @@
   });
   function pdfGo() {
     var btn = $("pdf"); btn.disabled = true;
-    var saved; try { saved = persist(true).catch(function () { }); } catch (e) { saved = Promise.resolve(); } /* nicht abwarten: Teilen muss direkt auf das Tippen folgen */
+    var saved; try { saved = persist(true).catch(function (e) { logFehler("03_darstellung_pdf pdfGo", e); }); } catch (e) { saved = Promise.resolve(); } /* nicht abwarten: Teilen muss direkt auf das Tippen folgen */
     if (!spReady()) { setStatus("Die Belegfotos werden noch geladen. Bitte kurz warten und nochmals tippen.", "warn"); btn.disabled = false; spPrefetch(); return; }
     var doc = null, bdoc = null, belegErr = false;
     try { bdoc = spBelegeDoc(state); } catch (e) { belegErr = true; } /* Spesenbelege als eigenes PDF; null ohne Belegfotos */
-    window.__belegSep = !!bdoc; try { doc = buildPdf(); } catch (e) { } finally { window.__belegSep = false; }
+    window.__belegSep = !!bdoc; try { doc = buildPdf(); } catch (e) { logFehler("03_darstellung_pdf pdfGo", e); } finally { window.__belegSep = false; }
     if (belegErr) { saved.then(function () { setStatus("Die Belegfotos konnten nicht ins PDF eingefügt werden, das PDF wurde deshalb nicht erstellt. Bitte nochmals tippen. Die Woche ist gespeichert.", "bad"); btn.disabled = false; }); return; }
     if (!doc) { saved.then(function () { setStatus("Das PDF konnte nicht erstellt werden. Seite neu laden und nochmals versuchen. Die Woche ist gespeichert.", "bad"); btn.disabled = false; }); return; }
     var iso = isoWeek(fromKey(state.week)), nm = (state.name || "").trim().replace(/[^\wäöüÄÖÜéèàÉ\- ]+/g, "").replace(/\s+/g, "_");
     var nw = new Date(), fn = "Wochenrapport_" + iso.y + "-KW" + pad(iso.w) + (nm ? "_" + nm : "") + "_" + key(nw) + "_" + pad(nw.getHours()) + pad(nw.getMinutes()) + ".pdf"; /* eigener Name pro Erstellung: Mail-Apps hängen sonst eine ältere Datei mit gleichem Namen an */
     var blob0 = null; try { blob0 = doc.output("blob"); } catch (e) { saved.then(function () { setStatus("Das PDF konnte nicht erstellt werden. Die Woche ist gespeichert.", "bad"); btn.disabled = false; }); return; }
     var extra = null;
-    if (bdoc) { try { var fn2 = fn.replace(/^Wochenrapport_/, "Spesenbelege_"), bl2 = bdoc.output("blob"), f2 = null; try { f2 = new File([bl2], fn2, { type: "application/pdf" }); } catch (e) { } extra = { blob: bl2, fn: fn2, file: f2 }; } catch (e) { saved.then(function () { setStatus("Die Spesenbelege konnten nicht als PDF erstellt werden. Die Woche ist gespeichert.", "bad"); btn.disabled = false; }); return; } }
+    if (bdoc) { try { var fn2 = fn.replace(/^Wochenrapport_/, "Spesenbelege_"), bl2 = bdoc.output("blob"), f2 = null; try { f2 = new File([bl2], fn2, { type: "application/pdf" }); } catch (e) { logFehler("03_darstellung_pdf pdfGo", e); } extra = { blob: bl2, fn: fn2, file: f2 }; } catch (e) { saved.then(function () { setStatus("Die Spesenbelege konnten nicht als PDF erstellt werden. Die Woche ist gespeichert.", "bad"); btn.disabled = false; }); return; } }
     deliver(blob0, doc, fn, saved, state.week, extra).catch(function (e) {
       setStatus("Das PDF konnte nicht abgelegt werden. Die Woche ist trotzdem gespeichert.", "bad");
     }).then(function () { btn.disabled = false; });

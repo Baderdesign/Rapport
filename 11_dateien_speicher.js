@@ -7,7 +7,7 @@
     var sheet = el("div", { "class": "sheet bil" }, [el("h2", { text: d.name }), body, el("div", { "class": "actions" }, [cl])]);
     var ov = el("div", { "class": "overlay sites", id: "dviewer", role: "dialog", "aria-modal": "true", "aria-label": d.name }, [sheet]); ov.style.zIndex = "60";
     var url = "";
-    function shut() { ov.remove(); if (url) try { URL.revokeObjectURL(url); } catch (e) { } }
+    function shut() { ov.remove(); if (url) try { URL.revokeObjectURL(url); } catch (e) { /* nur Bedienkomfort: ohne weiter */ } }
     cl.addEventListener("click", shut); ov.addEventListener("click", function (e) { if (e.target === ov) shut(); });
     document.body.appendChild(ov);
     dateiGet(d.id).then(function (g) {
@@ -35,7 +35,7 @@
         ls.appendChild(tapRow(t, function () { dateiOpen(d); }));
       });
       box.appendChild(ls);
-    } catch (e) { }
+    } catch (e) { logFehler("11_dateien_speicher dateienLoad", e); }
   }
   function closeDateien() { var o = $("dateien"); if (o) o.remove(); }
   function openDateien() {
@@ -139,7 +139,7 @@
       if (!n) { if (d) d.remove(); b.removeAttribute("data-wait"); return; }
       if (!d) { b.style.position = "relative"; d = document.createElement("span"); d.id = "oqdot"; d.setAttribute("role", "img"); d.style.cssText = "position:absolute;top:6px;right:6px;width:12px;height:12px;border-radius:50%;background:#e0a800;border:2px solid #fff;box-shadow:0 0 0 1px #e0a80088;pointer-events:none"; b.appendChild(d); }
       d.setAttribute("aria-label", n + " Eintrag" + (n > 1 ? "e" : "") + " noch nicht hochgeladen");
-    } catch (e) { }
+    } catch (e) { logFehler("11_dateien_speicher oqDot", e); }
   }
   function oqUid() { return user ? String(user.id || user.email || "") : ""; }
   function isNetErr(e) { var m = String((e && e.message) || e || ""); return !navigator.onLine || /failed to fetch|networkerror|network request failed|load failed|timeout|fetch/i.test(m); }
@@ -156,13 +156,13 @@
       }
       for (var i = 0; i < recs.length; i++) {
         if (OQ.fails && OQ.fails[String(recs[i].id)] >= 5) continue; var q = recs[i], r = await sb.rpc(q.rpc, { p_site: q.site, p_nr: q.nr, p_data: q.data });
-        if (r.error) { if (isNetErr(r.error)) return done; var fk = String(q.id); OQ.fails = OQ.fails || {}; OQ.fails[fk] = (OQ.fails[fk] || 0) + 1; if (OQ.fails[fk] === 5) { try { toast("Ein gespeicherter Eintrag konnte nicht gesendet werden: " + sharedMsg(r.error)); } catch (e) { } } continue; }
+        if (r.error) { if (isNetErr(r.error)) return done; var fk = String(q.id); OQ.fails = OQ.fails || {}; OQ.fails[fk] = (OQ.fails[fk] || 0) + 1; if (OQ.fails[fk] === 5) { try { toast("Ein gespeicherter Eintrag konnte nicht gesendet werden: " + sharedMsg(r.error)); } catch (e) { logFehler("Warteschlange: Meldung", e); } } continue; }
         var nr = r.data, nref = q.abn ? "ABN|" + q.site + "|" + nr : q.site + "|" + nr;
         if (q.rpc === "aufgabe_save") {
-          if (q.tmp && nr) { var sf = ["v", "e"]; for (var si = 0; si < sf.length; si++) { var oref = "AUF|" + sf[si] + "|n" + q.tmp, nrf = "AUF|" + nr + "|" + sf[si]; try { await sb.rpc("foto_move", { p_kind: "regie", p_old: oref, p_new: nrf }); } catch (e) { } for (var sk2 = 0; sk2 < fotos.length; sk2++) { var sf1 = fotos[sk2]; if (!sf1.gone && sf1.ref === oref) await up(sf1, nrf); } } }
+          if (q.tmp && nr) { var sf = ["v", "e"]; for (var si = 0; si < sf.length; si++) { var oref = "AUF|" + sf[si] + "|n" + q.tmp, nrf = "AUF|" + nr + "|" + sf[si]; try { await sb.rpc("foto_move", { p_kind: "regie", p_old: oref, p_new: nrf }); } catch (e) { logFehler("Warteschlange: foto_move Aufgabe", e); } for (var sk2 = 0; sk2 < fotos.length; sk2++) { var sf1 = fotos[sk2]; if (!sf1.gone && sf1.ref === oref) await up(sf1, nrf); } } }
           await oqDel(q.id); done[q.qid] = nr; pushNotify({ typ: "aufgabe", id: nr }); continue;
         }
-        if (q.from && q.from !== nref) { try { await sb.rpc("foto_move", { p_kind: q.kind, p_old: q.from, p_new: nref }); } catch (e) { } }
+        if (q.from && q.from !== nref) { try { await sb.rpc("foto_move", { p_kind: q.kind, p_old: q.from, p_new: nref }); } catch (e) { logFehler("Warteschlange: foto_move", e); } }
         for (var k = 0; k < fotos.length; k++) { var f = fotos[k]; if (!f.gone && (f.ref === q.from || f.ref === nref) && f.kind === q.kind) await up(f, nref); }
         await oqDel(q.id); done[q.qid] = nr;
         if (q.rpc === "abnahme_mangel_ok" || (q.rpc === "abnahme_save" && q.abn)) pushMae(q.site, nr, q.rpc === "abnahme_mangel_ok" ? { maengel: [{ ok: true }] } : q.data);
@@ -173,8 +173,11 @@
         if (/\|n[0-9a-z]{4,8}$/.test(g.ref)) continue;
         await up(g, g.ref);
       }
-    } catch (e) { } finally { OQ.busy = false; }
-    try { Object.keys(FOTOC).forEach(function (k) { var c = FOTOC[k]; if (c && c.items && c.items.some(function (x) { return x.q; })) { c.items = c.items.filter(function (x) { return !x.q; }); c.loaded = false; c.load(); } }); } catch (e) { }
+    } catch (e) {
+      logFehler("Warteschlange senden", e);
+      if (!isNetErr(e) && !OQ.warned) { OQ.warned = true; toast("Ein gespeicherter Eintrag oder ein Foto konnte noch nicht gesendet werden. Die App versucht es später nochmals."); }
+    } finally { OQ.busy = false; }
+    try { Object.keys(FOTOC).forEach(function (k) { var c = FOTOC[k]; if (c && c.items && c.items.some(function (x) { return x.q; })) { c.items = c.items.filter(function (x) { return !x.q; }); c.loaded = false; c.load(); } }); } catch (e) { logFehler("11_dateien_speicher up", e); }
     return done;
   }
   window.addEventListener("online", function () { setTimeout(oqSync, 1500); setTimeout(rcPrefetch, 5000); });
@@ -192,16 +195,16 @@
     try {
       if (!user || !window.indexedDB) return; var txt = JSON.stringify(data); if (txt && txt.length > 6000000) return;
       await rcStore("readwrite", function (st) { return st.put({ id: rcKey(name, args), uid: oqUid(), name: name, ts: Date.now(), data: data }); });
-    } catch (e) { }
+    } catch (e) { logFehler("11_dateien_speicher rcSet", e); }
   }
   async function rcGet(name, args) { try { if (!user || !window.indexedDB) return null; return (await rcStore("readonly", function (st) { return st.get(rcKey(name, args)); })) || null; } catch (e) { return null; } }
-  async function rcClear() { try { await rcStore("readwrite", function (st) { return st.clear(); }); } catch (e) { } try { localStorage.removeItem("wr2:pf"); } catch (e2) { } }
+  async function rcClear() { try { await rcStore("readwrite", function (st) { return st.clear(); }); } catch (e) { logFehler("11_dateien_speicher rcClear", e); } try { localStorage.removeItem("wr2:pf"); } catch (e2) { /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */ } }
   async function rcPrune() {
     try {
       var all = await rcStore("readonly", function (st) { return st.getAll(); }); if (!all || all.length < 500) return;
       all.sort(function (a, b) { return a.ts - b.ts; }); var del = all.slice(0, all.length - 400);
       for (var i = 0; i < del.length; i++) { var id = del[i].id; await rcStore("readwrite", function (st) { return st.delete(id); }); }
-    } catch (e) { }
+    } catch (e) { logFehler("11_dateien_speicher rcPrune", e); }
   }
   function rcWrap(client) {
     var orig0 = client.rpc.bind(client);
@@ -227,14 +230,14 @@
     var k = "wr2:pf:" + oqUid(), last = +(localStorage.getItem(k) || 0); if (!force && Date.now() - last < 6 * 3600 * 1000) return;
     RC_PF = true;
     try {
-      var pick = function (n, a) { return sb.rpc(n, a).catch(function () { }); };
+      var pick = function (n, a) { return sb.rpc(n, a).catch(function (e) { logFehler("11_dateien_speicher pick", e); }); };
       await pick("my_member"); await pick("kalk_list"); await pick("ausmass_list"); await pick("soll_get");
       await pick("abnahme_alle"); await pick("aufgabe_list"); await pick("personen_liste"); if (isStaff()) { await pick("kunden_list"); }
-      var sl = []; try { sl = sitesList() || []; } catch (e) { }
+      var sl = []; try { sl = sitesList() || []; } catch (e) { logFehler("11_dateien_speicher pick", e); }
       var cnt = 0;
       for (var i = 0; i < sl.length && cnt < 80; i++) { if (!navigator.onLine) return; var nr = sl[i].nr || sl[i][0]; if (!nr) continue; await pick("dateien_list", { p_site: nr }); cnt++; await new Promise(function (r) { setTimeout(r, 120); }); }
       localStorage.setItem(k, String(Date.now())); rcPrune();
-    } catch (e) { } finally { RC_PF = false; }
+    } catch (e) { logFehler("11_dateien_speicher pick", e); } finally { RC_PF = false; }
   }
   /* ---------- Speicher (Supabase Storage): grosse Fotos und Dateien liegen als Datei im privaten Speicher, nur der Eintrag in der Datenbank.
      Ältere Fotos/Dateien (Text in der Datenbank) werden weiter gelesen. Fehlt das Speicher-SQL, wird wie bisher in die Datenbank geschrieben. ---------- */
@@ -252,7 +255,7 @@
     if (up.error) return { error: up.error };
     return { path: pr.data };
   }
-  async function spRemove(path) { if (!path || typeof path !== "string") return; try { await sb.storage.from(SPB).remove([path]); } catch (e) { } }
+  async function spRemove(path) { if (!path || typeof path !== "string") return; try { await sb.storage.from(SPB).remove([path]); } catch (e) { logFehler("11_dateien_speicher spRemove", e); } }
   /* Aufräumen: Dateien im Speicher, zu denen es keinen Datenbank-Eintrag mehr gibt (nur Admin/Büro; nur Dateien über 1 Stunde alt) */
   async function spSweep() {
     try {
@@ -389,7 +392,7 @@
   async function fotoPurge(kind, ref) {
     if (!ref) return; delete FOTOC[kind + "|" + ref];
     if (!sb || !user || !navigator.onLine || isDemo()) return;
-    try { var r = await sb.rpc("foto_list", { p_kind: kind, p_ref: ref }); if (r.error || !r.data) return; for (var i = 0; i < r.data.length; i++) { try { await fotoDel(r.data[i].id); } catch (e) { } } } catch (e) { }
+    try { var r = await sb.rpc("foto_list", { p_kind: kind, p_ref: ref }); if (r.error || !r.data) return; for (var i = 0; i < r.data.length; i++) { try { await fotoDel(r.data[i].id); } catch (e) { logFehler("11_dateien_speicher fotoPurge", e); } } } catch (e) { logFehler("11_dateien_speicher fotoPurge", e); }
   }
   function fotoReset(kind) { Object.keys(FOTOC).forEach(function (k) { if (k.indexOf(kind + "|") === 0) delete FOTOC[k]; }); }
   function fotoGet(kind, ref, opt) { var k = kind + "|" + ref; return FOTOC[k] || (FOTOC[k] = fotoCtl(kind, ref, opt)); }
@@ -430,15 +433,15 @@
       }).catch(function (e) { st.textContent = fotoMsg(e); });
     }
     function draw() {
-      grid.textContent = ""; head.textContent = (opt.head || "Fotos") + (c.items.length ? " (" + c.items.length + ")" : ""); if (opt.onChange) { try { opt.onChange(c); } catch (e) { } }
+      grid.textContent = ""; head.textContent = (opt.head || "Fotos") + (c.items.length ? " (" + c.items.length + ")" : ""); if (opt.onChange) { try { opt.onChange(c); } catch (e) { logFehler("11_dateien_speicher draw", e); } }
       c.items.forEach(function (f) {
         var im = el("img", { src: f.thumb, alt: f.note || "Foto" });
         var ni = el("input", { type: "text", placeholder: "Notiz zum Foto", maxlength: "300", "aria-label": "Notiz zum Foto" }); ni.value = f.note || "";
-        ni.addEventListener("change", async function () { f.note = ni.value; if (f.q) { try { var qa = (await oqAll()).filter(function (z) { return z.id === "f:" + f.id; })[0]; if (qa) { qa.note = f.note; await oqPut(qa); } } catch (e) { } return; } try { var r = await sb.rpc("foto_note", { p_id: f.id, p_note: f.note }); if (r.error) say(fotoMsg(r.error), 1); } catch (e) { say(fotoMsg(e), 1); } });
+        ni.addEventListener("change", async function () { f.note = ni.value; if (f.q) { try { var qa = (await oqAll()).filter(function (z) { return z.id === "f:" + f.id; })[0]; if (qa) { qa.note = f.note; await oqPut(qa); } } catch (e) { logFehler("11_dateien_speicher ni change", e); } return; } try { var r = await sb.rpc("foto_note", { p_id: f.id, p_note: f.note }); if (r.error) say(fotoMsg(r.error), 1); } catch (e) { say(fotoMsg(e), 1); } });
         var dl = el("button", { type: "button", "class": "fx", text: "Foto entfernen" });
         dl.addEventListener("click", async function () {
           if (!confirm("Foto entfernen?")) return;
-          if (f.q) { try { await oqDel("f:" + f.id); } catch (e) { } c.items = c.items.filter(function (x) { return x !== f; }); draw(); return; }
+          if (f.q) { try { await oqDel("f:" + f.id); } catch (e) { logFehler("11_dateien_speicher dl click", e); } c.items = c.items.filter(function (x) { return x !== f; }); draw(); return; }
           try { var r = await fotoDel(f.id); if (r.error) { say(fotoMsg(r.error), 1); return; } } catch (e) { say(fotoMsg(e), 1); return; }
           c.items = c.items.filter(function (x) { return x !== f; }); draw();
         });
@@ -449,7 +452,7 @@
     c.load = async function () {
       if (c.loaded || !sb || !user || isDemo()) return;
       var qi = [];
-      if (window.indexedDB) { try { (await oqAll()).forEach(function (z) { if (z.t === "foto" && z.uid === oqUid() && z.kind === c.kind && z.ref === c.ref && !c.items.some(function (x) { return x.id === z.fid; })) { qi.push({ id: z.fid, q: 1, note: z.note || "", thumb: z.thumb }); c.cache[z.fid] = { data: z.data, w: z.w, h: z.h, created: new Date(z.ts).toISOString() }; } }); } catch (e) { } }
+      if (window.indexedDB) { try { (await oqAll()).forEach(function (z) { if (z.t === "foto" && z.uid === oqUid() && z.kind === c.kind && z.ref === c.ref && !c.items.some(function (x) { return x.id === z.fid; })) { qi.push({ id: z.fid, q: 1, note: z.note || "", thumb: z.thumb }); c.cache[z.fid] = { data: z.data, w: z.w, h: z.h, created: new Date(z.ts).toISOString() }; } }); } catch (e) { logFehler("11_dateien_speicher load", e); } }
       if (!navigator.onLine) { if (qi.length) { c.items = c.items.concat(qi); draw(); } return; }
       c.loaded = true;
       try { var r = await sb.rpc("foto_list", { p_kind: c.kind, p_ref: c.ref }); if (r.error) { say(fotoMsg(r.error), 1); c.loaded = false; return; } c.items = (r.data || []).map(function (x) { return { id: x.id, note: x.note || "", thumb: x.thumb }; }).concat(qi); draw(); }
@@ -474,22 +477,39 @@
       }
       say("");
     });
-    c.all = async function () {
-      var out = [];
+    c.all = async function () { /* alle Fotos für ein PDF; out.fehlt = Anzahl nicht ladbarer Fotos (-1: Liste nicht lesbar) */
+      var out = []; out.fehlt = 0;
+      if (!c.loaded && navigator.onLine && sb && user && !isDemo()) {
+        await c.load();
+        if (!c.loaded) { out.fehlt = -1; return out; }
+      }
       for (var i = 0; i < c.items.length; i++) {
         var it = c.items[i], k = c.cache[it.id];
-        if (!k) { try { var r = await fotoHole(it.id); if (!r.error && r.data && r.data[0]) { var d = r.data[0]; k = c.cache[it.id] = { data: d.data, w: d.w, h: d.h, created: d.created }; } } catch (e) { } }
+        if (!k) {
+          try {
+            var r = await fotoHole(it.id);
+            if (r.error) throw r.error;
+            if (r.data && r.data[0]) { var d = r.data[0]; k = c.cache[it.id] = { data: d.data, w: d.w, h: d.h, created: d.created }; }
+          } catch (e) { logFehler("Foto laden (" + c.kind + ")", e); }
+        }
         if (k) out.push({ note: it.note || "", created: k.created, data: k.data, w: k.w, h: k.h });
+        else out.fehlt++;
       }
       return out;
     };
     c.cached = function () { var out = []; c.items.forEach(function (it) { var k = c.cache[it.id]; if (k) out.push({ note: it.note || "", created: k.created, data: k.data, w: k.w, h: k.h }); }); return out; };
-    c.move = async function (newRef) { var old = c.ref; c.ref = newRef; if (c.items.length && old !== newRef) { try { await sb.rpc("foto_move", { p_kind: c.kind, p_old: old, p_new: newRef }); } catch (e) { } try { if (window.indexedDB) (await oqAll()).forEach(function (z) { if (z.t === "foto" && z.ref === old && z.kind === c.kind) { z.ref = newRef; oqPut(z); } }); } catch (e) { } } };
-    c.removeAll = async function () { for (var i = 0; i < c.items.length; i++) { try { if (c.items[i].q) await oqDel("f:" + c.items[i].id); else await fotoDel(c.items[i].id); } catch (e) { } } c.items = []; draw(); };
+    c.move = async function (newRef) { var old = c.ref; c.ref = newRef; if (c.items.length && old !== newRef) { try { await sb.rpc("foto_move", { p_kind: c.kind, p_old: old, p_new: newRef }); } catch (e) { logFehler("11_dateien_speicher move", e); } try { if (window.indexedDB) (await oqAll()).forEach(function (z) { if (z.t === "foto" && z.ref === old && z.kind === c.kind) { z.ref = newRef; oqPut(z); } }); } catch (e) { logFehler("11_dateien_speicher move", e); } } };
+    c.removeAll = async function () { for (var i = 0; i < c.items.length; i++) { try { if (c.items[i].q) await oqDel("f:" + c.items[i].id); else await fotoDel(c.items[i].id); } catch (e) { logFehler("11_dateien_speicher removeAll", e); } } c.items = []; draw(); };
     draw();
     return c;
   }
   /* Fotoseiten ans Ende eines PDF hängen (2 × 2 pro Seite) */
+  /* Hinweistext, wenn beim PDF Fotos fehlen (leer, wenn alles da ist) */
+  function fotoHinweis(f) {
+    if (!f || !f.fehlt) return "";
+    if (f.fehlt < 0) return "Die Fotos konnten nicht geladen werden. Das PDF ist ohne Fotos.";
+    return f.fehlt + (f.fehlt === 1 ? " Foto konnte" : " Fotos konnten") + " nicht geladen werden und " + (f.fehlt === 1 ? "fehlt" : "fehlen") + " im PDF.";
+  }
   function fotoPdf(doc, fotos, titel, footer) {
     if (!doc || !fotos || !fotos.length) return;
     var X = 15, cw = 87, gap = 6;
@@ -498,7 +518,7 @@
       if (pos === 0) { doc.addPage("a4", "portrait"); doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.setTextColor(0); doc.text("Fotos – " + (titel || ""), X, 16); doc.setFont("helvetica", "normal"); }
       var bx = X + (pos % 2) * (cw + gap), by = 24 + (pos >> 1) * 128, ar = (f.w && f.h) ? f.w / f.h : 4 / 3, w = cw, h = w / ar;
       if (h > 100) { h = 100; w = h * ar; }
-      try { doc.addImage(f.data, "JPEG", bx, by, w, h); doc.setDrawColor(200); doc.setLineWidth(0.2); doc.rect(bx, by, w, h); } catch (e) { }
+      try { doc.addImage(f.data, "JPEG", bx, by, w, h); doc.setDrawColor(200); doc.setLineWidth(0.2); doc.rect(bx, by, w, h); } catch (e) { logFehler("11_dateien_speicher fotoPdf", e); }
       doc.setFontSize(8.5); doc.setTextColor(60);
       var cap = [f.note, f.created ? dmy(new Date(f.created)) : ""].filter(Boolean).join(" · ");
       doc.text(doc.splitTextToSize(cap, cw).slice(0, 3), bx, by + h + 4.5); doc.setTextColor(0);
@@ -507,7 +527,7 @@
   }
   /* ---------- Spesen (Beleg oder Pauschal, pro Firma einstellbar) ---------- */
   var SPK = "wr2:fsp", SP_ARTEN = ["Mittagessen", "Parkplatz", "Material", "Sonstiges"], SPOPEN = {};
-  function spCfg() { var o = null; try { o = JSON.parse(lsGet(SPK) || "null"); } catch (e) { } o = o && typeof o === "object" ? o : {}; return { m: o.m || "keine", t: o.t == null ? 23 : o.t, mo: o.mo == null ? 275 : o.mo, ein: (o.ein && typeof o.ein === "object") ? o.ein : {} }; }
+  function spCfg() { var o = null; try { o = JSON.parse(lsGet(SPK) || "null"); } catch (e) { /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */ } o = o && typeof o === "object" ? o : {}; return { m: o.m || "keine", t: o.t == null ? 23 : o.t, mo: o.mo == null ? 275 : o.mo, ein: (o.ein && typeof o.ein === "object") ? o.ein : {} }; }
   function spMode() { return (user && memberGet()) ? spCfg().m : "keine"; }
   function spArten() { return spMode() === "pauschal" ? SP_ARTEN.slice(1) : SP_ARTEN; }
   function spNum(v) { var x = parseFloat(String(v == null ? "" : v).replace(",", ".")); return isFinite(x) && x > 0 ? x : 0; }
@@ -575,7 +595,7 @@
   /* Belegbilder der aktuellen Woche im Hintergrund laden, damit das PDF sofort (ohne Wartezeit) erstellt werden kann */
   async function spPrefetch() {
     if (spMode() === "keine" || !sb || !user || !navigator.onLine) return;
-    for (var di = 0; di < DAYS.length; di++) { var l = spDay(state.sp, di); for (var k = 0; k < l.length; k++) { try { var c = fotoGet("spesen", spRef(di, l[k])); await c.load(); await c.all(); } catch (e) { } } }
+    for (var di = 0; di < DAYS.length; di++) { var l = spDay(state.sp, di); for (var k = 0; k < l.length; k++) { try { var c = fotoGet("spesen", spRef(di, l[k])); await c.load(); await c.all(); } catch (e) { logFehler("Spesen: Belege vorladen", e); } } }
   }
   function spReady() {
     if (spMode() === "keine") return true;
@@ -617,7 +637,7 @@
     function vis() { var m = ms.value; tl.hidden = ti.hidden = m !== "beleg"; ml.hidden = mi.hidden = el2.hidden = box.hidden = m !== "pauschal"; }
     function drawMem() { box.textContent = ""; mem.forEach(function (e) { var d = el("input", { type: "date", "aria-label": "Eintritt " + e }); d.value = cfg.ein[e] || ""; eins[e] = d; box.appendChild(el("div", {}, [el("div", { "class": "mut", text: e }), d])); }); }
     ms.addEventListener("change", vis); vis();
-    sb.rpc("members_list").then(function (r) { if (r.error || !Array.isArray(r.data)) return; mem = r.data.map(function (x) { return String(x.email).toLowerCase(); }); drawMem(); }).catch(function () { });
+    sb.rpc("members_list").then(function (r) { if (r.error || !Array.isArray(r.data)) return; mem = r.data.map(function (x) { return String(x.email).toLowerCase(); }); drawMem(); }).catch(function (e) { logFehler("11_dateien_speicher ms change", e); });
     sv.addEventListener("click", async function () {
       if (isDemo()) { msg.textContent = DEMO_MSG; msg.className = "status bad"; return; }
       var n = { m: ms.value, t: (function (v, d) { var q = spNum(v); return String(v).trim() === "" || !isFinite(q) ? d : q; })(ti.value, 23), mo: (function (v, d) { var q = spNum(v); return String(v).trim() === "" || !isFinite(q) ? d : q; })(mi.value, 275), ein: {} };
@@ -640,7 +660,7 @@
     closeFV(); closeMenu();
     var KEY = "wr2:fv", UG = FV_UG, GB = [1, 2.5, 5, 10, 12.5, 15, 20];
     var GK = [5, 10, 22], st = { fl: "", ug: 0, an: 2, er: "7", rs: "10", gb: [5, 10, 15], vf: 0, gm: "95", gk: [10, 22] };
-    try { var sv = JSON.parse(lsGet(KEY) || "null"); if (sv && typeof sv === "object") { st.fl = String(sv.fl || ""); st.ug = sv.ug >= 0 && sv.ug < UG.length ? sv.ug : 0; st.an = sv.an >= 1 && sv.an <= 4 ? sv.an : 2; st.er = String(sv.er || "7"); st.rs = String(sv.rs == null ? "10" : sv.rs); st.vf = sv.vf === 1 ? 1 : 0; st.gm = String(sv.gm || "95"); if (Array.isArray(sv.gk) && sv.gk.length) st.gk = sv.gk.filter(function (g) { return GK.indexOf(g) >= 0; }); if (!st.gk.length) st.gk = [10, 22]; if (Array.isArray(sv.gb) && sv.gb.length) st.gb = sv.gb.filter(function (g) { return GB.indexOf(g) >= 0; }); } } catch (e) {}
+    try { var sv = JSON.parse(lsGet(KEY) || "null"); if (sv && typeof sv === "object") { st.fl = String(sv.fl || ""); st.ug = sv.ug >= 0 && sv.ug < UG.length ? sv.ug : 0; st.an = sv.an >= 1 && sv.an <= 4 ? sv.an : 2; st.er = String(sv.er || "7"); st.rs = String(sv.rs == null ? "10" : sv.rs); st.vf = sv.vf === 1 ? 1 : 0; st.gm = String(sv.gm || "95"); if (Array.isArray(sv.gk) && sv.gk.length) st.gk = sv.gk.filter(function (g) { return GK.indexOf(g) >= 0; }); if (!st.gk.length) st.gk = [10, 22]; if (Array.isArray(sv.gb) && sv.gb.length) st.gb = sv.gb.filter(function (g) { return GB.indexOf(g) >= 0; }); } } catch (e) { /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */ }
     function pn(v) { var x = parseFloat(String(v == null ? "" : v).replace(",", ".")); return isFinite(x) && x > 0 ? x : 0; }
     function nf(x, d) { return (Math.round(x * Math.pow(10, d)) / Math.pow(10, d)).toFixed(d).replace(".", ",").replace(/,0+$/, "").replace(/(,\d)0$/, "$1"); }
     if (!document.getElementById("fvcss")) { var cs = document.createElement("style"); cs.id = "fvcss";
@@ -649,7 +669,7 @@
         "#fv .chip{flex:1 1 0;min-width:52px;border:1.5px solid var(--line);border-radius:999px;padding:10px 8px;font-weight:700;font-size:.92rem;background:var(--surface);color:var(--muted);cursor:pointer;text-align:center}#fv .chip.on{background:#2c2166;border-color:#2c2166;color:#fff}" +
         "#fv .res{border:1.5px solid #cdae6a;box-shadow:0 6px 16px rgba(0,0,0,.18)}#fv .big{font-size:2.2rem;font-weight:800;line-height:1.1}#fv .kv{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid var(--line);font-size:.95rem}#fv .kv:first-of-type{border-top:0}#fv .hint{font-size:.78rem;color:var(--muted);margin-top:4px}"; document.head.appendChild(cs); }
     var out = el("div", { "class": "fc res" });
-    function save() { try { lsSet(KEY, JSON.stringify(st)); } catch (e) {} }
+    function save() { try { lsSet(KEY, JSON.stringify(st)); } catch (e) { /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */ } }
     function best(need, arr) { /* kleinste Menge, die reicht; bei Gleichstand weniger Gebinde */
       var g = (arr || st.gb).slice().sort(function (a, b) { return b - a; }); if (!g.length || !need) return null;
       var big = g[0], cap = Math.ceil(need / big) + 1, res = null;
@@ -759,7 +779,7 @@
       return o;
     }
     var S = null;
-    try { var o = JSON.parse(lsGet(KEY) || "null"); if (o && o.rooms && o.rooms.length) S = norm(o); } catch (e) { }
+    try { var o = JSON.parse(lsGet(KEY) || "null"); if (o && o.rooms && o.rooms.length) S = norm(o); } catch (e) { /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */ }
     if (!S) S = { rooms: [mkRoom(1, "2,50")], tuer: { b: "1,00", h: "2,10" }, fenster: { b: "1,20", h: "1,20" }, hoehe: "2,50", grenze: "3,00" };
     if (!S.lt) S.lt = "0,20"; if (S.fw === undefined) S.fw = 0; if (S.fd === undefined) S.fd = 0; if (!S.fan) S.fan = 2; if (S.fer === undefined) S.fer = "7";
     function save() { lsSet(KEY, JSON.stringify(S)); }
@@ -909,9 +929,12 @@
       if (!S.fid) { S.fid = fotoRid(); save(); } var fcM = fotoGet("ausmass", S.fid); wrap.appendChild(fcM.node); fcM.load();
       var pdfB = el("button", { type: "button", "class": "btn primary", text: "PDF erstellen (A4)" }), saveB = el("button", { type: "button", "class": "btn", text: "Speichern" }), newB = el("button", { type: "button", "class": "btn", text: "Neues Ausmass" });
       pdfB.addEventListener("click", async function () {
-        var doc = null; try { doc = buildM2Pdf(); } catch (e) { }
+        var doc = null; try { doc = buildM2Pdf(); } catch (e) { logFehler("11_dateien_speicher pdfB click", e); }
         if (!doc) { toast("Das PDF konnte nicht erstellt werden."); return; }
-        try { fotoPdf(doc, await fotoGet("ausmass", S.fid).all(), "Ausmass " + (S.titel || "")); } catch (e) { }
+        var fw = "";
+        try { var fa = await fotoGet("ausmass", S.fid).all(); fw = fotoHinweis(fa); fotoPdf(doc, fa, "Ausmass " + (S.titel || "")); }
+        catch (e) { logFehler("Ausmass: Fotos ins PDF", e); fw = "Die Fotos konnten nicht ins PDF übernommen werden."; }
+        if (fw) toast(fw);
         await sharePdf(doc, "Ausmass_" + ((S.titel || "").replace(/[^\w\-äöüÄÖÜ]+/g, "_").slice(0, 30) || key(new Date())) + ".pdf", "Ausmass");
       });
       saveB.addEventListener("click", function () {
@@ -934,7 +957,7 @@
         if (!lsGet(MIG)) { var loc = listGet(); for (var i = 0; i < loc.length; i++) { if (!have[loc[i].t]) { var m = await remote("ausmass_save", { p_titel: loc[i].t, p_data: loc[i].data }); if (m === "") { rem.push({ titel: loc[i].t, data: loc[i].data, updated: loc[i].d }); have[loc[i].t] = 1; } } } lsSet(MIG, "1"); }
         lsSet(LK, JSON.stringify(rem.map(function (x) { return { t: x.titel, d: x.updated, data: x.data }; }).slice(0, 200)));
         if (saved && saved.isConnected) drawSaved();
-      } catch (e) { }
+      } catch (e) { logFehler("11_dateien_speicher pull", e); }
     }
     function listGet() { try { var a = JSON.parse(lsGet(LK) || "[]"); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
     function drawSaved() {

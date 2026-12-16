@@ -27,7 +27,7 @@
     try {
       setStatus("Rapport wird gesendet …", "");
       var wk = state.week;
-      try { await persist(true); } catch (e) { }
+      try { await persist(true); } catch (e) { logFehler("04_rapport_eingang officeGo", e); }
       if (!spReady()) { setStatus("Die Belegfotos werden noch geladen. Bitte kurz warten und nochmals tippen.", "warn"); spPrefetch(); return; }
       var doc = null, bdoc = null, sep = false;
       try {
@@ -94,14 +94,24 @@
       try { r = await sb.rpc("rapport_eingang_liste", { p_von: R.a, p_bis: R.b }); } catch (e) { r = { error: e }; }
       if (r.error) { say(spMissing(r.error) ? "Der Rapport-Versand ist in Supabase noch nicht eingerichtet (SQL fehlt)." : sharedMsg(r.error), "bad"); rows = []; draw(); return; }
       rows = r.data || []; sel = {}; rows.forEach(function (x) { if (x.status === "gesendet") sel[x.id] = true; });
-      bel = {}; try { var bl = await sb.rpc("rapport_belege_liste", { p_von: R.a, p_bis: R.b }); if (!bl.error && Array.isArray(bl.data)) bl.data.forEach(function (x) { if (x.path2) bel[x.id] = x.path2; }); } catch (e) { } /* Spesenbelege-PDFs (Zusatz-SQL); ohne SQL einfach keine */
-      members = []; try { var ml = await sb.rpc("members_list"); if (!ml.error && Array.isArray(ml.data)) members = ml.data; } catch (e) { }
+      var hint = [];
+      bel = {};
+      try { /* Spesenbelege-PDFs (Zusatz-SQL); ohne SQL einfach keine */
+        var bl = await sb.rpc("rapport_belege_liste", { p_von: R.a, p_bis: R.b });
+        if (bl.error && !rpcFehlt(bl.error)) throw bl.error;
+        if (Array.isArray(bl.data)) bl.data.forEach(function (x) { if (x.path2) bel[x.id] = x.path2; });
+      } catch (e) { logFehler("Rapport-Eingang: rapport_belege_liste", e); hint.push("Die Spesenbelege konnten nicht geladen werden. Bitte später nochmals öffnen."); }
+      members = [];
+      try {
+        var ml = await sb.rpc("members_list"); if (ml.error) throw ml.error;
+        if (Array.isArray(ml.data)) members = ml.data;
+      } catch (e) { logFehler("Rapport-Eingang: members_list", e); hint.push("Die Mitarbeiterliste konnte nicht geladen werden: Die Liste «Noch kein Rapport von» fehlt."); }
       tage = []; korrs = []; stOk = false;
       try {
         var t = await sb.rpc("st_admin_tage", { p_d1: R.a, p_d2: R.tb });
         if (!t.error) { tage = t.data || []; stOk = true; var c = await sb.rpc("st_cfg_get"); if (!c.error && typeof c.data === "number") defP = c.data; var k = await sb.rpc("st_admin_korr", { p_d1: R.a, p_d2: R.tb }); if (!k.error) korrs = k.data || []; }
-      } catch (e) { }
-      say(""); draw();
+      } catch (e) { logFehler("Rapport-Eingang: Stempeldaten", e); }
+      say(hint.join(" "), hint.length ? "bad" : ""); draw();
     }
     function nav(d) { if (mode === "w") cur = addDays(cur, 7 * d); else cur = new Date(cur.getFullYear(), cur.getMonth() + d, 1); load(); }
     function chk(on, fn, label) { var c = el("input", { type: "checkbox", "aria-label": label }); c.checked = !!on; c.addEventListener("change", function () { fn(c.checked); }); return c; }
@@ -124,7 +134,7 @@
         var vw = el("button", { type: "button", "class": "btn", text: "PDF ansehen" }), rt = el("button", { type: "button", "class": "btn", text: "Zurückgeben" });
         vw.addEventListener("click", async function () {
           if (busy) return; busy = true; say("PDF wird geladen …");
-          try { var d = await spDownload(r.path); if (d.error) { say("PDF nicht lesbar: " + sharedMsg(d.error), "bad"); return; } var fn = pdfName(r), f = null; try { f = new File([d.blob], fn, { type: "application/pdf" }); } catch (e) { } say(""); showFallback(d.blob, { output: function () { return ""; } }, fn, f, "PDF"); }
+          try { var d = await spDownload(r.path); if (d.error) { say("PDF nicht lesbar: " + sharedMsg(d.error), "bad"); return; } var fn = pdfName(r), f = null; try { f = new File([d.blob], fn, { type: "application/pdf" }); } catch (e) { logFehler("04_rapport_eingang vw click", e); } say(""); showFallback(d.blob, { output: function () { return ""; } }, fn, f, "PDF"); }
           finally { busy = false; }
         });
         rt.addEventListener("click", function () { retId = r.id; retTxt = ""; draw(); });
@@ -133,7 +143,7 @@
           var vb = el("button", { type: "button", "class": "btn", text: "Spesenbelege ansehen (PDF)" });
           vb.addEventListener("click", async function () {
             if (busy) return; busy = true; say("PDF wird geladen …");
-            try { var d2 = await spDownload(bel[r.id]); if (d2.error) { say("PDF nicht lesbar: " + sharedMsg(d2.error), "bad"); return; } var fn2 = pdfName(r).replace(/^Wochenrapport_/, "Spesenbelege_"), f2 = null; try { f2 = new File([d2.blob], fn2, { type: "application/pdf" }); } catch (e) { } say(""); showFallback(d2.blob, { output: function () { return ""; } }, fn2, f2, "PDF"); }
+            try { var d2 = await spDownload(bel[r.id]); if (d2.error) { say("PDF nicht lesbar: " + sharedMsg(d2.error), "bad"); return; } var fn2 = pdfName(r).replace(/^Wochenrapport_/, "Spesenbelege_"), f2 = null; try { f2 = new File([d2.blob], fn2, { type: "application/pdf" }); } catch (e) { logFehler("04_rapport_eingang vb click", e); } say(""); showFallback(d2.blob, { output: function () { return ""; } }, fn2, f2, "PDF"); }
             finally { busy = false; }
           });
           acts.appendChild(vb);
@@ -205,7 +215,7 @@
         if (fehler.length) z.file("Hinweise.txt", "Beim Export ist Folgendes aufgefallen:\r\n- " + fehler.join("\r\n- ") + "\r\n");
         say("ZIP-Datei wird gepackt …");
         var blob = await z.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 3 } });
-        var fn = "Export_" + R.fn + ".zip", file = null; try { file = new File([blob], fn, { type: "application/zip" }); } catch (e) { }
+        var fn = "Export_" + R.fn + ".zip", file = null; try { file = new File([blob], fn, { type: "application/zip" }); } catch (e) { logFehler("04_rapport_eingang doExport", e); }
         var done = false;
         if (file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) { /* auch am PC (Edge/Chrome unter Windows): Teilen-Menü mit Mail */
           try { await navigator.share({ files: [file], title: fn }); done = true; } catch (e) { if (e && e.name === "AbortError") { say("Abgebrochen."); return; } }

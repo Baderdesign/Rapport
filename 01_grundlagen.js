@@ -1,5 +1,13 @@
 "use strict";
 /* Wochenrapport / Bader Design: Teil 01_grundlagen (Ladereihenfolge siehe index.html) */
+  /* Fehler, die die App bewusst abfängt, trotzdem für Entwickler sichtbar machen (Browser-Konsole) */
+  function logFehler(ort, e) {
+    try { console.warn("[Wochenrapport] " + ort + ":", e); } catch (x) { /* keine Konsole vorhanden: nichts zu tun */ }
+  }
+  /* true, wenn eine Datenbank-Funktion noch nicht eingerichtet ist (SQL fehlt): dann ist das kein Lesefehler */
+  function rpcFehlt(e) {
+    return !!e && /schema cache|could not find|does not exist/i.test(String(e.message || e));
+  }
   var DAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
   var ABS_T = { krank: "Krank", unfall: "Unfall", ferien: "Ferien", frei: "Frei / Üstd", ueber: "Überstunden" }, ABS_BTN = ["krank", "unfall", "ferien", "frei"], ABS_STD = 8; /* Absenz-Tage: keine Zeiten nötig, Standard 8 Std. */
   function absDay(rows) { return !!(rows && rows[0] && (rows[0].typ === "krank" || rows[0].typ === "unfall" || rows[0].typ === "ferien")); } /* Frei / Üstd lässt den Tag normal (z. B. früher gegangen) */
@@ -121,6 +129,6 @@
   function qAdd(wk) { var q = qGet(); if (q.indexOf(wk) < 0) { q.push(wk); qSet(q); } }
   function qDrop(wk) { qSet(qGet().filter(function (x) { return x !== wk; })); }
   function localWeek(wk) { try { return JSON.parse(lsGet(WK + wk) || "null"); } catch (e) { return null; } }
-  function localKeys() { var a = []; if (BADGE) return a; try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k && k.indexOf(WK) === 0) a.push(k.slice(WK.length)); } } catch (e) { } return a; }
+  function localKeys() { var a = []; if (BADGE) return a; try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k && k.indexOf(WK) === 0) a.push(k.slice(WK.length)); } } catch (e) { /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */ } return a; }
   function nowHM() { var d = new Date(); return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
 

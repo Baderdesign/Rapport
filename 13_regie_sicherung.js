@@ -72,7 +72,7 @@
               : "Für diese Woche gibt es schon: " + wkRg.map(function (q) { return "Nr. " + q.nr; }).join(", ") + " (noch nicht als verschickt markiert).";
           }
         }
-      } catch (e) { }
+      } catch (e) { logFehler("13_regie_sicherung load", e); }
       busy = false;
     }
     function shift(n) { var m0 = mondayVal() || mondayOf(new Date()); wk.value = key(addDays(m0, n * 7)); load(); }
@@ -100,7 +100,7 @@
       el("p", { text: "Nur für dich. Alle Zeiten in Std.Min. Feiertage und weitere Absenzen trägst du in der Monatsübersicht ein, die Vorjahreswerte unten." }),
       el("div", { "class": "actions", style: "align-items:center" }, [prev, yl, next]), msg, wrap, manual, el("div", { "class": "actions" }, [pdf, close])]);
     var ov = el("div", { "class": "overlay sites", id: "jahr", role: "dialog", "aria-modal": "true", "aria-label": "Jahresübersicht" }, [sheet]), cells = [];
-    function store() { try { localStorage.setItem(JY + yr, JSON.stringify(saved)); } catch (e) { } }
+    function store() { try { localStorage.setItem(JY + yr, JSON.stringify(saved)); } catch (e) { /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */ } }
     function refresh() {
       R = jahrCalc(yr); var rows = jahrRows(R);
       rows.forEach(function (r, ri) { cells[ri].forEach(function (td, k) { td.textContent = k < 12 ? r.v[k] : r.j; }); });
@@ -125,7 +125,7 @@
     prev.addEventListener("click", function () { yr--; yl.textContent = String(yr); build(); });
     next.addEventListener("click", function () { yr++; yl.textContent = String(yr); build(); });
     pdf.addEventListener("click", async function () {
-      var mb = memberGet(), doc = null; try { doc = buildJahrPdf(R, (state.name || lsGet("wr2:name") || ""), (mb && mb.firma) || ""); } catch (e) { }
+      var mb = memberGet(), doc = null; try { doc = buildJahrPdf(R, (state.name || lsGet("wr2:name") || ""), (mb && mb.firma) || ""); } catch (e) { /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */ }
       if (!doc) { msg.textContent = "Das PDF konnte nicht erstellt werden."; msg.className = "status bad"; return; }
       await sharePdf(doc, "Jahresuebersicht_" + yr + ".pdf", "Jahresübersicht");
     });
@@ -174,7 +174,7 @@
       function mset(k) { return function (v) { saved[k] = v; store(); refresh(); }; }
       if (pensSrv()) manual.appendChild(pensInfo(yr, mo)); else {
       manual.appendChild(el("div", { "class": "lbl", text: "Anstellung (gilt ab diesem Monat, bis du sie wieder änderst)" }));
-      manual.appendChild(fld("Anstellung in % ab " + MNAME[mo] + " (z. B. 100 oder 80)", function () { var o = jahrLoad(yr); return (o.pcts || {})[mo] || ""; }, function (v) { var o = jahrLoad(yr); o.pcts = o.pcts || {}; if (String(v).trim()) o.pcts[mo] = v; else delete o.pcts[mo]; try { localStorage.setItem(JY + yr, JSON.stringify(o)); } catch (e) { } refresh(); }, String(jahrCalc(yr).pcts[mo]).replace(".", ","))); }
+      manual.appendChild(fld("Anstellung in % ab " + MNAME[mo] + " (z. B. 100 oder 80)", function () { var o = jahrLoad(yr); return (o.pcts || {})[mo] || ""; }, function (v) { var o = jahrLoad(yr); o.pcts = o.pcts || {}; if (String(v).trim()) o.pcts[mo] = v; else delete o.pcts[mo]; try { localStorage.setItem(JY + yr, JSON.stringify(o)); } catch (e) { /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */ } refresh(); }, String(jahrCalc(yr).pcts[mo]).replace(".", ","))); }
       manual.appendChild(el("div", { "class": "lbl", text: "Manuelle Korrekturen dieses Monats (Std.Min)" }));
       manual.appendChild(fld("Ausbezahlte Stunden Vorjahressaldo", function () { return saved.k1; }, mset("k1")));
       manual.appendChild(fld("Ausbezahlte Stunden laufendes Jahr (Überstunden)", function () { return saved.k2; }, mset("k2")));
@@ -192,7 +192,7 @@
     prev.addEventListener("click", function () { mo--; if (mo < 0) { mo = 11; yr--; } build(); });
     next.addEventListener("click", function () { mo++; if (mo > 11) { mo = 0; yr++; } build(); });
     pdf.addEventListener("click", async function () {
-      R = jahrCalc(yr); var mb = memberGet(), doc = null; try { doc = buildMonatPdf(R, mo, (state.name || lsGet("wr2:name") || ""), (mb && mb.firma) || ""); } catch (e) { }
+      R = jahrCalc(yr); var mb = memberGet(), doc = null; try { doc = buildMonatPdf(R, mo, (state.name || lsGet("wr2:name") || ""), (mb && mb.firma) || ""); } catch (e) { /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */ }
       if (!doc) { msg.textContent = "Das PDF konnte nicht erstellt werden."; msg.className = "status bad"; return; }
       await sharePdf(doc, "Arbeitszeitkontrolle_" + yr + "-" + pad(mo + 1) + ".pdf", "Arbeitszeitkontrolle");
     });
@@ -240,15 +240,15 @@
   function openMenu() {
     if ($("menu")) { closeMenu(); return; }
     var items = [["Baustellen-Liste", function () { openSites("search"); }], ["Baustellenrapport", function () { openReport(); }], ["Regie-Rapport", function () { openRegie(); }], ["Abnahmeprotokoll", function () { openAbnahme(); }], ["Aufgaben", openMaengel], ["Baustellen-Info", function () { openColors(); }], ["Stundenübersicht", function () { openGleit(); }], ["Feiertage", function () { openFeiertage(); }], ["Farbverbrauch-Rechner", openFV]];
-    if (isAdmin()) { items.push(["Spesen", openSpesen]); items.push(["Kalkulator", null, [["Maler-Kalkulator", openKK], ["Novacolor", openNC], ["Naturofloor", openNF]]]); items.push(["Ausmass", openM2]); items.push(["Dateien ablegen", openDateien]); items.push(["Auswertung pro Baustelle", openBilanz]); items.push(["Rapport-Eingang", openEingang]); items.push(["Pensum", function () { openPensum(); }]); items.push(["Wochen-Status", openWstat], ["Speicherplatz", openSpeicher]); items.push(["Kunden", openKunden]); items.push(["Neue Registrierungen & Mitarbeiter", openMembers]); items.push(["Temporäre Personen", openTemp]); items.push(["Zeiterfassung", openStempel]); items.push(["Jahresabschluss", openAbschluss]); }
-    if (isBuero()) { items = [["Baustellen-Liste", function () { openSites("search"); }], ["Baustelle hinzufügen", function () { openSites("add"); }], ["Regie-Rapport", function () { openRegie(); }], ["Abnahmeprotokoll", function () { openAbnahme(); }], ["Aufgaben", openMaengel], ["Baustellen-Info", function () { openColors(); }], ["Dateien ablegen", openDateien], ["Auswertung pro Baustelle", openBilanz], ["Rapport-Eingang", openEingang], ["Pensum", function () { openPensum(); }], ["Wochen-Status", openWstat], ["Speicherplatz", openSpeicher], ["Kunden", openKunden], ["Mitarbeiter hinzufügen", openMembers], ["Temporäre Personen", openTemp], ["Zeiterfassung", openStempel]]; }
-    if (isOwner()) { items.push(["Monats- / Jahresübersicht", openUebersicht]); items.push(["Inhaber: Abos", openAbos]); items.push(["Inhaber: Firma wechseln", openOwner]); }
+    if (isAdmin()) { items.push(["Spesen", openSpesen]); items.push(["Kalkulator", null, [["Maler-Kalkulator", openKK], ["Novacolor", openNC], ["Naturofloor", openNF]]]); items.push(["Ausmass", openM2]); items.push(["Dateien ablegen", openDateien]); items.push(["Auswertung pro Baustelle", openBilanz]); items.push(["Rapport-Eingang", openEingang]); items.push(["Pensum", function () { openPensum(); }]); items.push(["Wochen-Status", openWstat], ["Speicherplatz", openSpeicher]); items.push(["Kunden", openKunden]); items.push(["Neue Registrierungen & Mitarbeiter", openMembers]); items.push(["Temporäre Personen", openTemp]); items.push(["Zeiterfassung", openStempel]); items.push(["Jahresabschluss", openAbschluss]); if (!isOwner()) items.push(["Betreiber-Zugriffe", openZugriffe]); }
+    if (isBuero()) { items = [["Baustellen-Liste", function () { openSites("search"); }], ["Baustelle hinzufügen", function () { openSites("add"); }], ["Regie-Rapport", function () { openRegie(); }], ["Abnahmeprotokoll", function () { openAbnahme(); }], ["Aufgaben", openMaengel], ["Baustellen-Info", function () { openColors(); }], ["Dateien ablegen", openDateien], ["Auswertung pro Baustelle", openBilanz], ["Rapport-Eingang", openEingang], ["Pensum", function () { openPensum(); }], ["Wochen-Status", openWstat], ["Speicherplatz", openSpeicher], ["Kunden", openKunden], ["Mitarbeiter hinzufügen", openMembers], ["Temporäre Personen", openTemp], ["Zeiterfassung", openStempel], ["Betreiber-Zugriffe", openZugriffe]]; }
+    if (isOwner()) { items.push(["Monats- / Jahresübersicht", openUebersicht]); items.push(["Inhaber: Abos", openAbos]); items.push(["Inhaber: Firma wechseln", openOwner]); items.push(["Inhaber: Zugriffe", openZugriffe]); }
     (function () { /* Stundenübersicht und Monats-/Jahresübersicht zusammen in einem aufklappbaren Eintrag */
       var iS = -1, iU = -1; items.forEach(function (it, i) { if (it[0] === "Stundenübersicht") iS = i; if (it[0] === "Monats- / Jahresübersicht") iU = i; });
       if (iS >= 0 && iU >= 0) { var fS = items[iS][1], fU = items[iU][1]; items[iS] = ["Stundenübersicht", null, [["Stunden pro Mitarbeiter", fS], ["Monats- / Jahresübersicht", fU]]]; items.splice(iU, 1); }
     })();
     (function () { /* Mitarbeiter, Temporäre und Inhaber-Punkte zusammen in einem aufklappbaren Eintrag «Verwaltung» */
-      var names = { "Neue Registrierungen & Mitarbeiter": "Registrierungen & Mitarbeiter", "Mitarbeiter hinzufügen": "Mitarbeiter hinzufügen", "Temporäre Personen": "Temporäre Personen", "Jahresabschluss": "Jahresabschluss", "Inhaber: Abos": "Inhaber: Abos", "Inhaber: Firma wechseln": "Inhaber: Firma wechseln" };
+      var names = { "Neue Registrierungen & Mitarbeiter": "Registrierungen & Mitarbeiter", "Mitarbeiter hinzufügen": "Mitarbeiter hinzufügen", "Temporäre Personen": "Temporäre Personen", "Jahresabschluss": "Jahresabschluss", "Inhaber: Abos": "Inhaber: Abos", "Inhaber: Firma wechseln": "Inhaber: Firma wechseln", "Inhaber: Zugriffe": "Inhaber: Zugriffe", "Betreiber-Zugriffe": "Betreiber-Zugriffe" };
       var sub = [], at = -1, rest = [];
       items.forEach(function (it) { if (names[it[0]] && !it[2]) { if (at < 0) at = rest.length; sub.push([names[it[0]], it[1]]); } else rest.push(it); });
       if (sub.length > 1) { rest.splice(at, 0, ["Mitarbeiter", null, sub]); items = rest; }
@@ -268,7 +268,7 @@
       if (it[2]) { /* Aufklappbar: Untermenü direkt darunter, es scrollt nach unten ins Bild */
         var b2 = el("button", { type: "button", "class": "btn", text: it[0] + "  ▾", "aria-expanded": "false" }), sub = el("div", { style: "display:flex;flex-direction:column;gap:8px;margin:2px 0 4px 14px;padding-left:10px;border-left:3px solid var(--gold, #c9a13a)" }); sub.hidden = true;
         it[2].forEach(function (x) { var sb2 = el("button", { type: "button", "class": "btn", text: x[0] }); sb2.addEventListener("click", function () { closeMenu(); x[1](); }); sub.appendChild(sb2); });
-        b2.addEventListener("click", function () { var open = sub.hidden; sub.hidden = !open; b2.setAttribute("aria-expanded", String(open)); b2.textContent = it[0] + (open ? "  ▴" : "  ▾"); if (open) setTimeout(function () { try { sub.lastChild.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) { } }, 30); });
+        b2.addEventListener("click", function () { var open = sub.hidden; sub.hidden = !open; b2.setAttribute("aria-expanded", String(open)); b2.textContent = it[0] + (open ? "  ▴" : "  ▾"); if (open) setTimeout(function () { try { sub.lastChild.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) { /* nur Bedienkomfort: ohne weiter */ } }, 30); });
         box.appendChild(b2); box.appendChild(sub); return;
       }
       var b = el("button", { type: "button", "class": "btn", text: it[0] }); if (it[0] === "Aufgaben" && AUF_N) { b.setAttribute("aria-label", "Aufgaben, " + AUF_N + " offen für dich"); b.appendChild(el("span", { "class": "aufn", "aria-hidden": "true", text: String(AUF_N), style: "display:inline-block;min-width:22px;height:22px;line-height:22px;margin-left:8px;padding:0 6px;border-radius:11px;background:#d32f2f;color:#fff;font-size:.8rem;font-weight:700;text-align:center;vertical-align:middle" })); } b.addEventListener("click", function () { closeMenu(); it[1](); }); box.appendChild(b);
@@ -302,7 +302,7 @@
     var o = { app: "wochenrapport", version: 2, exported: new Date().toISOString(), name: state.name, weeks: {}, sites: sitesGet() };
     localKeys().forEach(function (wk) { o.weeks[wk] = localWeek(wk); });
     var text = JSON.stringify(o), blob = new Blob([text], { type: "application/json" }), fn = "Wochenrapport_Sicherung_" + key(new Date()) + ".json", file = null;
-    try { file = new File([blob], fn, { type: "application/json" }); } catch (e) { }
+    try { file = new File([blob], fn, { type: "application/json" }); } catch (e) { logFehler("13_regie_sicherung exportBackup", e); }
     var fake = { output: function () { return "data:application/json;charset=utf-8," + encodeURIComponent(text); } };
     var done = function (msg) { lsSet("wr2:backup", new Date().toISOString()); renderBackupInfo(); setStatus(msg, "ok"); };
     if (isMobile() && file && navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
@@ -328,7 +328,7 @@
     } catch (e) { doc = null; }
     if (!J || !doc) { setStatus(n || !J ? "Das PDF konnte nicht erstellt werden. Seite neu laden und nochmals versuchen." : "Es gibt noch keine Wochen mit Einträgen.", n || !J ? "bad" : ""); return; }
     var blob = doc.output("blob"), fn = "Wochenrapport_Alle_Wochen_" + key(new Date()) + ".pdf", file = null;
-    try { file = new File([blob], fn, { type: "application/pdf" }); } catch (e) { }
+    try { file = new File([blob], fn, { type: "application/pdf" }); } catch (e) { logFehler("13_regie_sicherung exportPdfAll", e); }
     var done = function (msg) { lsSet("wr2:backup", new Date().toISOString()); renderBackupInfo(); setStatus(msg, "ok"); };
     if (isMobile() && file && navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
       navigator.share({ files: [file], title: fn.replace(/\.pdf$/, "") }).then(function () { done(n + " Wochen als PDF geteilt."); }, function (e) {
@@ -363,4 +363,4 @@
     r.readAsText(f); inp.value = "";
   });
 
-  try { $("logoImg").src = window.__ico || document.querySelector('link[rel="apple-touch-icon"]').href; } catch (e) { }
+  try { $("logoImg").src = window.__ico || document.querySelector('link[rel="apple-touch-icon"]').href; } catch (e) { logFehler("13_regie_sicherung onload", e); }

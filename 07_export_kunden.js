@@ -14,7 +14,7 @@
   async function expCollect(rows, a, b, nr, withSp, withRg) {
     var res = bilanz(rows, a, b), pick = nr === "*" ? null : (Array.isArray(nr) ? nr : [nr]), sites = res.sites.filter(function (s) { return !pick || pick.indexOf(s.nr) >= 0; }), people = res.people;
     function pn(em) { return people[em] || em; }
-    var D = { a: a, b: b, nr: nr, stunden: [], summen: [], spesen: [], regie: [], total: 0, spTotal: 0 }, seen = {};
+    var D = { a: a, b: b, nr: nr, stunden: [], summen: [], spesen: [], regie: [], total: 0, spTotal: 0, warn: [] }, seen = {};
     sites.forEach(function (s) {
       var info = siteByNr(s.nr), nm = (info && info.n) || s.name || (s.nr ? "" : "Einträge ohne Nummer"), h = siteHours(rows, s.nr, a, b);
       Object.keys(h.days).sort().forEach(function (dk) { Object.keys(h.days[dk]).sort().forEach(function (em) { var hh = Math.round(h.days[dk][em]) / 60; D.stunden.push({ d: dk, nr: s.nr, bs: nm, ma: pn(em), h: hh }); seen[em + "|" + dk] = 1; D.total += hh; }); });
@@ -44,9 +44,11 @@
       var targets = sites.filter(function (s) { return s.nr; });
       for (var i = 0; i < targets.length; i++) {
         try {
-          var r = await sb.rpc("regie_list", { p_site: targets[i].nr }); if (r.error || !Array.isArray(r.data)) continue;
+          var r = await sb.rpc("regie_list", { p_site: targets[i].nr });
+          if (r.error) throw r.error;
+          if (!Array.isArray(r.data)) continue;
           r.data.forEach(function (x) { var d = rgNorm(x.data); if (d.montag && (d.montag < key(mondayOf(fromKey(a))) || d.montag > b)) return; D.regie.push({ nr: targets[i].nr, rnr: x.nr, datum: d.datum, ag: d.auftraggeber, bs: d.baustelle, arbeiten: d.arbeiten, total: d.total }); });
-        } catch (e) { }
+        } catch (e) { logFehler("Export: regie_list " + targets[i].nr, e); D.warn.push(targets[i].nr); }
       }
     }
     return D;
@@ -164,9 +166,10 @@
         if (ext === "csv") blob = new Blob([expCsv(D)], { type: "text/csv;charset=utf-8" }); else if (ext === "xlsx") blob = await expXlsx(D); else blob = await expDocx(D, mb && mb.firma);
         var fn = "Auswertung_" + (pk === "*" ? "Alle" : pk.length === 1 ? pk[0] : "Auswahl_" + pk.length) + "_" + rg.a + "_" + rg.b + "." + ext;
         msg.textContent = "Fertig: " + D.stunden.length + " Zeilen Stunden" + (D.spesen.length ? ", " + D.spesen.length + " Spesen" : "") + (D.regie.length ? ", " + D.regie.length + " Regie" : "") + "."; msg.className = "status ok";
+        if (D.warn.length) { msg.textContent += " Achtung: Die Regie-Rapporte von Baustelle " + D.warn.join(", ") + " konnten nicht gelesen werden und fehlen in der Datei."; msg.className = "status bad"; }
         var sb2 = el("button", { type: "button", "class": "btn primary", text: "Datei teilen / speichern" }); out.appendChild(el("div", { "class": "mut", text: fn })); out.appendChild(sb2);
         sb2.addEventListener("click", async function () {
-          var file = null; try { file = new File([blob], fn, { type: blob.type }); } catch (e) { }
+          var file = null; try { file = new File([blob], fn, { type: blob.type }); } catch (e) { logFehler("07_export_kunden sb2 click", e); }
           if (file && navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) { try { await navigator.share({ files: [file], title: fn }); return; } catch (e) { if (e && e.name === "AbortError") return; } }
           var u = URL.createObjectURL(blob), l = el("a", { href: u, download: fn }); document.body.appendChild(l); l.click(); l.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 20000);
         });
@@ -228,7 +231,7 @@
         if (r.error) { msg.textContent = sharedMsg(r.error); msg.className = "status bad"; return; }
         var P = {};
         (r.data || []).forEach(function (row) { var em = String(row.email || "").toLowerCase(); if (!em) return; var p = P[em] || (P[em] = { em: em, name: "", cur: null }); var nm = String((row.data || {}).name || "").trim(); if (nm) p.name = nm; if (row.week === wk) p.cur = row.data || {}; });
-        if (isAdmin()) { try { var ml = await sb.rpc("members_list"); if (!ml.error) (ml.data || []).forEach(function (m) { var em = String(m.email || "").toLowerCase(); if (em && m.rolle === "mitarbeiter" && !P[em]) P[em] = { em: em, name: "", cur: null }; }); } catch (e) { } }
+        if (isAdmin()) { try { var ml = await sb.rpc("members_list"); if (!ml.error) (ml.data || []).forEach(function (m) { var em = String(m.email || "").toLowerCase(); if (em && m.rolle === "mitarbeiter" && !P[em]) P[em] = { em: em, name: "", cur: null }; }); } catch (e) { logFehler("Wochenstatus: members_list", e); } }
         var arr = Object.keys(P).map(function (k) {
           var p = P[k], nm = p.name || p.em.split("@")[0], st = "bad", tx = "nichts eingetragen";
           if (p.cur) {
