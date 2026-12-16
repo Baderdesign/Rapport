@@ -47,7 +47,7 @@
     document.body.appendChild(ov); go.focus();
   }
   /* Einen Tag vor einem gesetzlichen Feiertag (Kanton der Firma), beim ersten Öffnen: Hinweis, nur an Werktagen */
-  var HERO_L = "startbild.jpg"; /* Startbild als eigene Datei */
+  var HERO_L = "startbild.jpg", HERO_R = "startbild_feiertag.jpg"; /* Start- und Feiertagsbild als eigene Dateien */
   var MON2 = ["JAN", "FEB", "MÄR", "APR", "MAI", "JUN", "JUL", "AUG", "SEP", "OKT", "NOV", "DEZ"];
   function dienstIcon(kw) { /* oberer Teil des Fensters: Logo «Bader Digital» mit goldenem Schimmer */
     return '<svg viewBox="0 0 644 456" role="img" aria-label="Rapport Abgabe KW ' + kw + '" xmlns="http://www.w3.org/2000/svg"><image href="' + HERO_L + '" width="644" height="456"/></svg>';
