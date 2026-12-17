@@ -741,7 +741,7 @@ function openStempel() {
         if (
           confirm(
             c.name +
-              " mit allen gestempelten Zeiten entfernen? Das lässt sich nicht rückgängig machen. Zum Sperren reicht «Sperren»."
+              " entfernen? Der Badge kann nicht mehr stempeln und lässt sich danach neu vergeben. Die gestempelten Stunden bleiben bei den Baustellen."
           )
         )
           run("st_admin_chip_loeschen", { p_id: c.id }, c.name + " ist entfernt.");

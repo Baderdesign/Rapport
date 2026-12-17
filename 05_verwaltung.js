@@ -1254,7 +1254,12 @@ function openMembers() {
           });
         }
         del.addEventListener("click", function () {
-          if (confirm(r.email + " entfernen? Die Person sieht danach keine Baustellen mehr."))
+          if (
+            confirm(
+              r.email +
+                " entfernen? Die Person sieht danach keine Baustellen mehr. Ihre Stunden, Wochen- und Regierapporte bleiben bei den Baustellen."
+            )
+          )
             run(function () {
               return call("member_remove", { p_email: r.email });
             }, "Entfernt: " + r.email);
