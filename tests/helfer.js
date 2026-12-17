@@ -8,8 +8,12 @@ const path = require("path");
 
 const ROOT = path.resolve(__dirname, "..");
 const TYPEN = {
-  ".js": "application/javascript", ".html": "text/html", ".css": "text/css",
-  ".png": "image/png", ".jpg": "image/jpeg", ".webmanifest": "application/manifest+json"
+  ".js": "application/javascript",
+  ".html": "text/html",
+  ".css": "text/css",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".webmanifest": "application/manifest+json"
 };
 
 /* Kleiner Webserver für den Projektordner (Service Worker und fetch brauchen http statt file://) */
@@ -17,14 +21,24 @@ function startServer(port) {
   const srv = http.createServer((req, res) => {
     const rel = decodeURIComponent(req.url.split("?")[0]).replace(/^\/+/, "") || "index.html";
     const file = path.join(ROOT, rel);
-    if (!file.startsWith(ROOT)) { res.writeHead(403); res.end(); return; }
+    if (!file.startsWith(ROOT)) {
+      res.writeHead(403);
+      res.end();
+      return;
+    }
     fs.readFile(file, (err, data) => {
-      if (err) { res.writeHead(404); res.end(); return; }
+      if (err) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
       res.writeHead(200, { "content-type": TYPEN[path.extname(file)] || "application/octet-stream" });
       res.end(data);
     });
   });
-  return new Promise((resolve) => srv.listen(port, () => resolve({ url: "http://localhost:" + port + "/", close: () => srv.close() })));
+  return new Promise((resolve) =>
+    srv.listen(port, () => resolve({ url: "http://localhost:" + port + "/", close: () => srv.close() }))
+  );
 }
 
 /* Attrappe für jsPDF: nimmt alle Befehle an, zählt Seiten und liefert ein kleines PDF */
@@ -36,8 +50,10 @@ const JSPDF_ATTRAPPE = `(function () {
       if (k === "addPage") return function () { pages++; return px; };
       if (k === "deletePage") return function () { pages--; return px; };
       if (k === "getTextWidth" || k === "getStringUnitWidth") return function () { return 10; };
+      if (k === "getNumberOfPages") return function () { return pages; };
+      if (k === "splitTextToSize") return function (t) { return String(t).split("\\n"); };
       if (k === "internal") return { pageSize: { getWidth: function () { return 210; }, getHeight: function () { return 297; } }, getNumberOfPages: function () { return pages; } };
-      if (k === "then") return undefined;
+      if (k === "then" || k === "empty") return undefined;
       return function () { return px; };
     }, set: function () { return true; } });
     return px;
@@ -78,32 +94,46 @@ function supabaseAttrappe(email) {
 function jszipQuelle() {
   const src = fs.readFileSync(require.resolve("jszip/dist/jszip.min.js"), "utf8");
   /* Dateinamen im ZIP mitschreiben, damit Tests den Inhalt prüfen können */
-  return src + `;(function () { var o = JSZip.prototype.file; window.__zf = [];
-    JSZip.prototype.file = function (n, d) { if (typeof n === "string") window.__zf.push([n, typeof d === "string" ? d : ""]); return o.apply(this, arguments); }; })();`;
+  return (
+    src +
+    `;(function () { var o = JSZip.prototype.file; window.__zf = [];
+    JSZip.prototype.file = function (n, d) { if (typeof n === "string") window.__zf.push([n, typeof d === "string" ? d : ""]); return o.apply(this, arguments); }; })();`
+  );
 }
 
-/* Neue Seite mit allen Attrappen. opt: { url, rpc, zeit, email, local, serviceWorker } */
+/* Neue Seite mit allen Attrappen. opt: { url, rpc, rpcText, zeit, email, local, serviceWorker, echteBibliotheken } */
 async function neueSeite(browser, opt) {
-  const ctx = await browser.newContext({ viewport: { width: 430, height: 1200 }, serviceWorkers: opt.serviceWorker ? "allow" : "block" });
+  const ctx = await browser.newContext({
+    viewport: { width: 430, height: 1200 },
+    serviceWorkers: opt.serviceWorker ? "allow" : "block"
+  });
   const page = await ctx.newPage();
   const fehler = [];
   page.on("pageerror", (e) => fehler.push(e.message));
   await ctx.route("**/*", async (r) => {
     const u = r.request().url();
+    if (!opt.echteBibliotheken) {
+      if (u.includes("/lib/jspdf")) return r.fulfill({ contentType: "application/javascript", body: JSPDF_ATTRAPPE });
+      if (u.includes("/lib/jszip")) return r.fulfill({ contentType: "application/javascript", body: jszipQuelle() });
+      if (u.includes("/lib/supabase"))
+        return r.fulfill({ contentType: "application/javascript", body: supabaseAttrappe(opt.email || "hans@x.ch") });
+    }
     if (u.startsWith(opt.url)) return r.continue();
-    if (u.includes("jspdf")) return r.fulfill({ contentType: "application/javascript", body: JSPDF_ATTRAPPE });
-    if (u.includes("jszip")) return r.fulfill({ contentType: "application/javascript", body: jszipQuelle() });
-    if (u.includes("supabase")) return r.fulfill({ contentType: "application/javascript", body: supabaseAttrappe(opt.email || "hans@x.ch") });
-    return r.fulfill({ status: 200, contentType: "text/plain", body: "" });
+    return r.fulfill({ status: 200, contentType: "text/plain", body: "" }); /* kein Internet in den Tests */
   });
   if (opt.zeit) await page.clock.setFixedTime(new Date(opt.zeit));
-  await page.addInitScript(({ rpc, local }) => {
-    try {
-      localStorage.setItem("wr2:legal", "2026-10-31");
-      Object.keys(local || {}).forEach((k) => localStorage.setItem(k, local[k]));
-    } catch (e) { /* privater Modus: ohne */ }
-    window.__rpc = rpc || {};
-  }, { rpc: opt.rpcText ? null : opt.rpc, local: opt.local });
+  await page.addInitScript(
+    ({ rpc, local }) => {
+      try {
+        localStorage.setItem("wr2:legal", "2026-10-31");
+        Object.keys(local || {}).forEach((k) => localStorage.setItem(k, local[k]));
+      } catch (e) {
+        /* privater Modus: ohne */
+      }
+      window.__rpc = rpc || {};
+    },
+    { rpc: opt.rpcText ? null : opt.rpc, local: opt.local }
+  );
   if (opt.rpcText) await page.addInitScript(opt.rpcText); /* Antworten mit Funktionen als Skript-Text */
   return { page, ctx, fehler };
 }

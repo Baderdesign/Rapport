@@ -4,16 +4,16 @@ Diese Tests öffnen die App in einem echten Browser (Chromium) und spielen die w
 Supabase, jsPDF und das Internet werden durch Attrappen ersetzt (`helfer.js`). Es braucht kein Konto,
 keine Datenbank und kein Netz.
 
-## Ausführen (Computer mit Node.js 18 oder neuer)
+## Ausführen (im Projektordner, Node.js 18 oder neuer)
 
 ```
-cd tests
 npm install
 npx playwright install chromium
-npm test
+npm test              # nur die Browser-Tests
+npm run check         # Formatierung + ESLint + Tests
 ```
 
-Ergebnis: pro Test eine Zeile mit ✓ oder ✗, am Ende die Summe. Bei einem Fehler endet der Lauf mit Code 1.
+Einzelne Tests: `TEST_FILTER=Feiertag npm test` (Teil des Namens).
 
 ## Was geprüft wird
 
@@ -25,11 +25,13 @@ Ergebnis: pro Test eine Zeile mit ✓ oder ✗, am Ende die Summe. Bei einem Feh
 | Badge-Link | gestempelte Tage gesperrt, Zukunft ohne Feld, Tag ohne Stempel selbst eintragen |
 | Farbverbrauch-Rechner | Spritzen: 600 m², 2 Anstriche, 95 g/m², 10 % Reserve = 125,4 kg |
 | Kalkulatoren | Seiten laden aus `kalk_*.html`; fehlt eine Datei, erscheint eine Meldung |
+| Feiertag | am Vortag erscheint der Hinweis mit Feiertagsbild |
+| Betreiber | die Rolle kommt aus der Datenbank (`ist_betreiber`) |
 | Jahresabschluss (2 Fälle) | Archiv mit Spesenbelegen und Abschluss; fehlende Stundenkonten blockieren den Abschluss |
 
 ## Grenzen
 
-- Die Datenbank-Funktionen (SQL) werden hier nicht geprüft, nur die App. Die SQL-Dateien wurden
-  separat gegen eine lokale PostgreSQL-Datenbank getestet.
-- Die PDFs selbst werden nicht inhaltlich geprüft (jsPDF ist eine Attrappe), nur ob und welche PDFs entstehen.
+- Die Datenbank-Funktionen (SQL) werden hier nicht geprüft, nur die App.
+- Die PDFs werden nicht inhaltlich geprüft (jsPDF ist eine Attrappe), nur ob und welche PDFs entstehen.
+- `station.html` und `stempel.html` werden nur auf fehlerfreies Laden geprüft.
 - Neue Tests: in `run.js` einen Eintrag in `TESTS` ergänzen.

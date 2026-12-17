@@ -1,5 +1,12 @@
 <!doctype html>
-<html lang="de"><head><script>try{var _t=localStorage.getItem("wr_theme");if(_t==="light"||_t==="dark")document.documentElement.setAttribute("data-theme",_t);}catch (e) { /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */ }</script>
+<html lang="de"><head><script>
+try {
+  var _t = localStorage.getItem("wr_theme");
+  if (_t === "light" || _t === "dark") document.documentElement.setAttribute("data-theme", _t);
+} catch (e) {
+  /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */
+}
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
@@ -19,11 +26,25 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
 /* ======================================= */
 </script>
 <title>Wochenrapport</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="lib/fonts/fonts.css">
 <link rel="stylesheet" href="app.css">
 </head><body>
 <div id="splash" aria-hidden="true"><img id="splashImg" alt=""><div class="sbar"><i></i></div><div class="stx">Rapport wird geladen</div></div>
-<script>(function(){try{var l=document.querySelector('link[rel="apple-touch-icon"]');document.getElementById("splashImg").src=l.href;window.__ico=l.href}catch (e) { if (window.console) console.warn("[index]", e); }setTimeout(function(){var s=document.getElementById("splash");if(s)s.remove()},6000)})();</script>
+<script>
+(function () {
+  try {
+    var l = document.querySelector('link[rel="apple-touch-icon"]');
+    document.getElementById("splashImg").src = l.href;
+    window.__ico = l.href;
+  } catch (e) {
+    if (window.console) console.warn("[index]", e);
+  }
+  setTimeout(function () {
+    var s = document.getElementById("splash");
+    if (s) s.remove();
+  }, 6000);
+})();
+</script>
 
 <div class="wrap">
   <div class="top">
@@ -101,8 +122,8 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
   </div>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="lib/jspdf-2.5.1/jspdf.umd.min.js"></script>
+<script src="lib/supabase-js-2.45.4/supabase.js"></script>
 <script src="qr.js"></script>
 <script src="01_grundlagen.js"></script>
 <script src="02_baustellen_konto.js"></script>
@@ -117,6 +138,7 @@ var SUPABASE_ANON_KEY = "sb_publishable__xkyel0dLhmo7FzJVeUA0w_Mt2N_HCL";
 <script src="11_dateien_speicher.js"></script>
 <script src="12_kalkulatoren.js"></script>
 <script src="13_regie_sicherung.js"></script>
+<script src="15_uebertrag.js"></script>
 <script src="14_start.js"></script>
 
 </body></html>
