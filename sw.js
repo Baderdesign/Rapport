@@ -1,5 +1,5 @@
 /* Service Worker: macht die App installierbar und startet sie auch ohne Netz. Liegt im selben Ordner wie index.html. */
-var CACHE = "wochenrapport-v3-368";
+var CACHE = "wochenrapport-v3-369";
 var MUST = [
   "index.html",
   "station.html",
@@ -20,6 +20,7 @@ var MUST = [
   "13_regie_sicherung.js",
   "14_start.js",
   "15_uebertrag.js",
+  "16_abschluss_frist.js",
   "kalk_maler.html",
   "kalk_novacolor.html",
   "kalk_naturofloor.html",
