@@ -47,7 +47,8 @@ function typButtons(di, rows) {
   );
 }
 var MAXROWS = 5;
-/* Reisezeit wird am Ende abgezogen, höchstens so viele Minuten pro Tag (GAV Art. 8.8): bis 31.3.2027 25, ab 1.4.2027 20, ab 1.4.2028 15. Gilt nach dem Datum des Tages. */
+/* Reisezeit wird am Ende abgezogen, höchstens so viele Minuten pro Tag (GAV Art. 8.8): bis 31.3.2027 25, ab 1.4.2027
+   20, ab 1.4.2028 15. Gilt nach dem Datum des Tages. */
 function taraFor(dk) {
   dk = String(dk || "");
   return dk >= "2028-04-01" ? 15 : dk >= "2027-04-01" ? 20 : 25;
@@ -381,6 +382,33 @@ function lsSet(k, v) {
     return false;
   }
 }
+/* Gespeicherten JSON-Wert lesen; fehlt er oder ist er beschädigt, kommt null zurück */
+function lsJson(k) {
+  const v = lsGet(k);
+  if (!v) return null;
+  try {
+    return JSON.parse(v);
+  } catch (e) {
+    return null;
+  }
+}
+/* Eintrag im Gerätespeicher löschen; ist der Speicher gesperrt, gibt es nichts zu löschen */
+function lsDel(k) {
+  try {
+    localStorage.removeItem(k);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+/* Element in den sichtbaren Bereich holen (reine Bedienhilfe) */
+function zeigen(n, opt) {
+  if (n && n.scrollIntoView) n.scrollIntoView(opt);
+}
+/* Blob-Adresse einer Vorschau freigeben */
+function urlFrei(u) {
+  if (u) URL.revokeObjectURL(u);
+}
 function setStatus(msg, cls) {
   const s = $("status");
   s.textContent = msg;
@@ -430,7 +458,7 @@ function localKeys() {
       if (k && k.indexOf(WK) === 0) a.push(k.slice(WK.length));
     }
   } catch (e) {
-    /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */
+    /* Gerätespeicher gesperrt: keine Wochen auf dem Gerät */
   }
   return a;
 }

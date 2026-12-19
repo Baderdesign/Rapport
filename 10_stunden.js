@@ -19,7 +19,9 @@ var MNAME = [
     "Dezember"
   ],
   WDS = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
-/* Gesetzliche Feiertage Kanton Zürich (bezahlt, Tagessoll = 0). Feste Liste für 2026/2027, für andere Jahre aus dem Ostersonntag berechnet. Quelle: zh.ch (Ruhetags- und Ladenöffnungsgesetz): 9 gesetzliche Feiertage. Nicht gesetzlich und darum nicht enthalten: Berchtoldstag, Sechseläuten, Knabenschiessen, Fasnachtsmontag. */
+/* Gesetzliche Feiertage Kanton Zürich (bezahlt, Tagessoll = 0). Feste Liste für 2026/2027, für andere Jahre aus dem
+   Ostersonntag berechnet. Quelle: zh.ch (Ruhetags- und Ladenöffnungsgesetz): 9 gesetzliche Feiertage. Nicht gesetzlich
+   und darum nicht enthalten: Berchtoldstag, Sechseläuten, Knabenschiessen, Fasnachtsmontag. */
 var KANTONE = {
   ZH: {
     n: "Zürich",
@@ -47,7 +49,10 @@ var KANTONE = {
       ["08-01", "Bundesfeier"],
       ["12-25", "Weihnachten"]
     ],
-    x: "Im Aargau gelten diese 5 Tage überall. Berchtoldstag, Ostermontag, Pfingstmontag, Fronleichnam, Stephanstag, Allerheiligen, Mariä Himmelfahrt und Mariä Empfängnis hängen von Bezirk und Gemeinde ab und sind hier nicht enthalten. 1. Mai ist im Aargau kein gesetzlicher Feiertag."
+    x:
+      "Im Aargau gelten diese 5 Tage überall. Berchtoldstag, Ostermontag, Pfingstmontag, Fronleichnam, " +
+      "Stephanstag, Allerheiligen, Mariä Himmelfahrt und Mariä Empfängnis hängen von Bezirk und Gemeinde ab " +
+      "und sind hier nicht enthalten. 1. Mai ist im Aargau kein gesetzlicher Feiertag."
   },
   ZG: {
     n: "Zug",
@@ -63,7 +68,9 @@ var KANTONE = {
       ["12-08", "Mariä Empfängnis"],
       ["12-25", "Weihnachten"]
     ],
-    x: "Berchtoldstag, Ostermontag, Pfingstmontag und Stephanstag sind in Zug feiertagsähnliche Tage. Ihre Bezahlung steht im Arbeitsvertrag und ist hier nicht enthalten."
+    x:
+      "Berchtoldstag, Ostermontag, Pfingstmontag und Stephanstag sind in Zug feiertagsähnliche Tage. Ihre " +
+      "Bezahlung steht im Arbeitsvertrag und ist hier nicht enthalten."
   },
   OW: {
     n: "Obwalden",
@@ -80,7 +87,9 @@ var KANTONE = {
       ["12-08", "Mariä Empfängnis"],
       ["12-25", "Weihnachten"]
     ],
-    x: "Berchtoldstag, Ostermontag, Pfingstmontag und Stephanstag sind in Obwalden nicht gesetzlich und nicht enthalten."
+    x:
+      "Berchtoldstag, Ostermontag, Pfingstmontag und Stephanstag sind in Obwalden nicht gesetzlich und nicht " +
+      "enthalten."
   }
 };
 function kanton() {
@@ -89,7 +98,7 @@ function kanton() {
     if (user && memberGet()) k = localStorage.getItem("wr2:fkt") || "";
     if (!KANTONE[k]) k = localStorage.getItem("wr2:kt") || "";
   } catch (e) {
-    /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */
+    /* Gerätespeicher gesperrt: es gilt Zürich */
   }
   return KANTONE[k] ? k : "ZH";
 }
@@ -131,7 +140,9 @@ function feierList(y, kt) {
     });
 }
 var TAGSOLL = 480; /* wie im Original-Formular: 8.00 Std. pro Arbeitstag */
-var HALBTAGE = false; /* Sechseläuten / Knabenschiessen sind im Kanton Zürich nicht gesetzlich; nur auf true setzen, wenn der Betrieb sie bezahlt */
+/* Sechseläuten / Knabenschiessen sind im Kanton Zürich nicht gesetzlich;
+   nur auf true setzen, wenn der Betrieb sie bezahlt */
+var HALBTAGE = false;
 function halbtag(dt) {
   if (!HALBTAGE)
     return ""; /* Sechseläuten: 3. Montag im April; Knabenschiessen: Montag nach dem 2. Sonntag im September */
@@ -269,13 +280,7 @@ function monSave(y, m, o) {
   lsSet("wr2:mon:" + y + "-" + pad(m + 1), JSON.stringify(o));
 }
 function zsGet() {
-  let o = null;
-  try {
-    o = JSON.parse(lsGet(ZS) || "null");
-  } catch (e) {
-    /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */
-  }
-  o = o || {};
+  const o = lsJson(ZS) || {};
   return { h: o.h || "45.00", r1: o.r1 || "25", r2: o.r2 || "100", r3: o.r3 || "100" };
 }
 function pmin(s) {
@@ -375,80 +380,36 @@ function dayCalc(list, sollMin, dk) {
   return o;
 }
 function jahrCalc(y) {
+  const jc = {};
   let sv = jahrLoad(y),
-    zs = zsGet(),
-    D = [],
-    W = [],
+    zs = zsGet();
+  jc.D = [];
+  let W = [],
     i,
-    d,
-    pct = rate(sv.pct);
-  if (pct <= 0 || pct > 100) pct = 100;
-  const pcts = [],
-    srv = pensSrv(),
-    own = pensOf(pensMail());
+    d;
+  jc.pct = rate(sv.pct);
+  if (jc.pct <= 0 || jc.pct > 100) jc.pct = 100;
+  jc.pcts = [];
+  jc.srv = pensSrv();
+  jc.own = pensOf(pensMail());
   (function () {
-    let cur = pct,
+    let cur = jc.pct,
       ch = sv.pcts || {};
     for (let q = 0; q < 12; q++) {
       const v = rate(ch[q]);
       if (v > 0 && v <= 100) cur = v;
-      pcts.push(srv ? pensAt(own, y, q) || cur : cur);
+      jc.pcts.push(jc.srv ? pensAt(jc.own, y, q) || cur : cur);
     }
   })();
-  function pf(dt) {
-    return srv
-      ? pensAt(own, dt.getFullYear(), dt.getMonth()) || pct
-      : dt.getFullYear() === y
-        ? pcts[dt.getMonth()]
-        : pct;
-  }
+
   for (i = 0; i < 12; i++) {
-    D.push({});
+    jc.D.push({});
     W.push({});
   }
-  function gd(m, dd) {
-    return D[m][dd] || (D[m][dd] = blankDay());
-  }
-  let fd = null; /* erster Tag mit Daten in der App: davor wird nichts gerechnet */
+
+  jc.fd = null; /* erster Tag mit Daten in der App: davor wird nichts gerechnet */
   localKeys().forEach(function (wk) {
-    const o = localWeek(wk);
-    if (!o) return;
-    let mon = fromKey(wk),
-      days = deserialize(o.days),
-      wt = 0;
-    if (
-      days.some(function (l) {
-        return dayCalc(l).any;
-      }) &&
-      (!fd || mon < fd)
-    )
-      fd = mon;
-    days.forEach(function (list, di) {
-      const dt = addDays(mon, di),
-        c = dayCalc(list, absSoll(dt, pf(dt)), key(dt));
-      wt += c.net;
-      if (dt.getFullYear() === y) {
-        const t = gd(dt.getMonth(), dt.getDate());
-        Object.keys(c).forEach(function (k) {
-          t[k] = c[k];
-        });
-      }
-    });
-    const over = wt - pmin(zs.h),
-      fri = addDays(mon, 4);
-    if (over > 0 && fri.getFullYear() === y)
-      gd(fri.getMonth(), fri.getDate()).z1 = Math.round((over * rate(zs.r1)) / 100);
-    const seen = {};
-    for (let k = 0; k < 7; k++) {
-      const dt2 = addDays(mon, k);
-      if (dt2.getFullYear() !== y) continue;
-      const mi = dt2.getMonth();
-      if (seen[mi]) continue;
-      seen[mi] = 1;
-      const sun = addDays(mon, 6),
-        anchor = sun.getMonth() === mi && sun.getFullYear() === y ? sun.getDate() : new Date(y, mi + 1, 0).getDate();
-      if (wt > 0) W[mi][anchor] = wt;
-    }
+    return jahrCalcWoche(y, jc, zs, W, wk);
   });
   const M = [];
   for (i = 0; i < 12; i++) {
@@ -459,21 +420,21 @@ function jahrCalc(y) {
       last = new Date(y, i + 1, 0).getDate();
     while (dd.getMonth() === i) {
       const wd = dd.getDay();
-      if (wd >= 1 && wd <= 5 && fd && dd >= fd) {
-        fth += feierDay(dd, pcts[i]);
-        soll += sollDay(dd, pcts[i]);
+      if (wd >= 1 && wd <= 5 && jc.fd && dd >= jc.fd) {
+        fth += feierDay(dd, jc.pcts[i]);
+        soll += sollDay(dd, jc.pcts[i]);
       }
       dd.setDate(dd.getDate() + 1);
     }
     fth = Math.round(fth);
     soll = Math.round(soll);
     for (d = 1; d <= last; d++) {
-      let c = D[i][d],
+      let c = jc.D[i][d],
         f = pmin((mm.ft || {})[d]),
         a2 = pmin((mm.ab || {})[d]),
         z3 = pmin((mm.z3 || {})[d]);
       if (f || a2 || z3) {
-        c = gd(i, d);
+        c = jahrCalcGd(jc, i, d);
         c.ft = f;
         c.ab = a2;
         c.z3 = z3;
@@ -502,8 +463,8 @@ function jahrCalc(y) {
       z3: 0,
       data: false
     };
-    Object.keys(D[i]).forEach(function (k) {
-      const c2 = D[i][k];
+    Object.keys(jc.D[i]).forEach(function (k) {
+      const c2 = jc.D[i][k];
       Object.keys(m).forEach(function (f2) {
         if (typeof c2[f2] === "number" && f2 !== "soll" && f2 !== "fth") m[f2] += c2[f2];
       });
@@ -514,6 +475,53 @@ function jahrCalc(y) {
     m.k3 = pmin(mm.k3);
     M.push(m);
   }
+  return jahrCalcErgebnis(y, jc, sv, zs, W, M);
+}
+
+/* Eine gespeicherte Woche in die Monate einrechnen */
+function jahrCalcWoche(y, jc, zs, W, wk) {
+  const o = localWeek(wk);
+  if (!o) return;
+  let mon = fromKey(wk),
+    days = deserialize(o.days),
+    wt = 0;
+  if (
+    days.some(function (l) {
+      return dayCalc(l).any;
+    }) &&
+    (!jc.fd || mon < jc.fd)
+  )
+    jc.fd = mon;
+  days.forEach(function (list, di) {
+    const dt = addDays(mon, di),
+      c = dayCalc(list, absSoll(dt, jahrCalcPf(jc, y, dt)), key(dt));
+    wt += c.net;
+    if (dt.getFullYear() === y) {
+      const t = jahrCalcGd(jc, dt.getMonth(), dt.getDate());
+      Object.keys(c).forEach(function (k) {
+        t[k] = c[k];
+      });
+    }
+  });
+  const over = wt - pmin(zs.h),
+    fri = addDays(mon, 4);
+  if (over > 0 && fri.getFullYear() === y)
+    jahrCalcGd(jc, fri.getMonth(), fri.getDate()).z1 = Math.round((over * rate(zs.r1)) / 100);
+  const seen = {};
+  for (let k = 0; k < 7; k++) {
+    const dt2 = addDays(mon, k);
+    if (dt2.getFullYear() !== y) continue;
+    const mi = dt2.getMonth();
+    if (seen[mi]) continue;
+    seen[mi] = 1;
+    const sun = addDays(mon, 6),
+      anchor = sun.getMonth() === mi && sun.getFullYear() === y ? sun.getDate() : new Date(y, mi + 1, 0).getDate();
+    if (wt > 0) W[mi][anchor] = wt;
+  }
+}
+
+/* Saldo, Ferien und Übertrag des Jahres */
+function jahrCalcErgebnis(y, jc, sv, zs, W, M) {
   let first = -1,
     lastM = -1,
     kum = 0,
@@ -541,7 +549,7 @@ function jahrCalc(y) {
   M.forEach(function (m, k) {
     if (m.data) lastM = k;
   });
-  if (fd) first = fd.getFullYear() === y ? fd.getMonth() : fd.getFullYear() < y ? 0 : -1;
+  if (jc.fd) first = jc.fd.getFullYear() === y ? jc.fd.getMonth() : jc.fd.getFullYear() < y ? 0 : -1;
   const svj = pmin(sv.sv),
     fv = pmin(sv.fv),
     fg = pmin(sv.fg);
@@ -566,11 +574,11 @@ function jahrCalc(y) {
   });
   return {
     y: y,
-    pct: pct,
-    pcts: pcts,
-    fd: fd,
+    pct: jc.pct,
+    pcts: jc.pcts,
+    fd: jc.fd,
     M: M,
-    D: D,
+    D: jc.D,
     W: W,
     yr: yr,
     first: first,
@@ -584,6 +592,18 @@ function jahrCalc(y) {
     zs: zs,
     saved: sv
   };
+}
+
+function jahrCalcPf(jc, y, dt) {
+  return jc.srv
+    ? pensAt(jc.own, dt.getFullYear(), dt.getMonth()) || jc.pct
+    : dt.getFullYear() === y
+      ? jc.pcts[dt.getMonth()]
+      : jc.pct;
+}
+
+function jahrCalcGd(jc, m, dd) {
+  return jc.D[m][dd] || (jc.D[m][dd] = blankDay());
 }
 function pctTxt(p) {
   return String(Math.round(p * 100) / 100).replace(".", ",") + "%";
@@ -683,119 +703,79 @@ function jahrRows(R) {
 }
 
 function buildJahrPdf(R, name, firma) {
+  const pos = {};
   const J = window.jspdf && window.jspdf.jsPDF;
   if (!J) return null;
-  const doc = new J({ orientation: "landscape", unit: "mm", format: "a4" });
-  const BLUE = [221, 242, 255],
-    GREY = [242, 242, 242],
-    RED = [255, 0, 0],
-    ORG = [237, 125, 49],
-    BLK = [0, 0, 0];
-  let mx = 8,
-    tw = 281,
-    cg = 34,
-    cl = 44,
-    cc = 8,
-    cj = 16,
-    cm = (tw - cg - cl - cc - cj) / 12,
-    x0 = mx + cg + cl + cc,
-    rh = 3.8,
-    y = 8,
-    k;
-  const MM = R.M,
-    YR = R.yr;
-  function ink(c) {
-    doc.setTextColor(c[0], c[1], c[2]);
-  }
-  function fill(c, x, yy, w, h) {
-    doc.setFillColor(c[0], c[1], c[2]);
-    doc.rect(x, yy, w, h, "F");
-  }
-  doc.setLineWidth(0.3);
-  doc.rect(mx, y, tw, 15);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(8.5);
-  doc.text("Arbeitszeitkontrolle für", mx + 2, y + 5);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(10.5);
-  doc.text(name || "", mx + 2, y + 11.5);
-  doc.setFontSize(14);
-  doc.text("Jahresübersicht " + R.y, mx + 100, y + 9.5);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(10.5);
-  doc.text(firma || "", mx + tw - 3, y + 9.5, { align: "right" });
-  y += 15;
+  pos.doc = new J({ orientation: "landscape", unit: "mm", format: "a4" });
+  const BLUE = [221, 242, 255];
+  pos.GREY = [242, 242, 242];
+  pos.RED = [255, 0, 0];
+  const ORG = [237, 125, 49];
+  pos.BLK = [0, 0, 0];
+  pos.mx = 8;
+  pos.tw = 281;
+  pos.cg = 34;
+  let cl = 44;
+  pos.cc = 8;
+  pos.cj = 16;
+  pos.cm = (pos.tw - pos.cg - cl - pos.cc - pos.cj) / 12;
+  pos.x0 = pos.mx + pos.cg + cl + pos.cc;
+  pos.rh = 3.8;
+  pos.y = 8;
+
+  pos.MM = R.M;
+  const YR = R.yr;
+
+  pos.doc.setLineWidth(0.3);
+  pos.doc.rect(pos.mx, pos.y, pos.tw, 15);
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.setFontSize(8.5);
+  pos.doc.text("Arbeitszeitkontrolle für", pos.mx + 2, pos.y + 5);
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.setFontSize(10.5);
+  pos.doc.text(name || "", pos.mx + 2, pos.y + 11.5);
+  pos.doc.setFontSize(14);
+  pos.doc.text("Jahresübersicht " + R.y, pos.mx + 100, pos.y + 9.5);
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.setFontSize(10.5);
+  pos.doc.text(firma || "", pos.mx + pos.tw - 3, pos.y + 9.5, { align: "right" });
+  pos.y += 15;
+  const { yTop, any } = jahrPdfMonate(pos, BLUE, YR);
+  jahrPdfStunden(R, pos, ORG, YR, any);
+  jahrPdfSummen(R, pos, YR, any);
+  jahrPdfFerien(R, pos, YR, yTop);
+  jahrPdfUebertrag(R, pos);
+  return pos.doc;
+}
+
+/* Kopfzeile mit den Monaten */
+function jahrPdfMonate(pos, BLUE, YR) {
   /* Kopfzeile Monate */
-  fill(BLUE, x0, y, 12 * cm, 5);
-  doc.setLineWidth(0.15);
-  doc.rect(mx, y, tw, 5);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8.5);
-  doc.text("Zusammenstellung", mx + 1.5, y + 3.8);
-  for (k = 0; k < 12; k++) {
-    doc.line(x0 + k * cm, y, x0 + k * cm, y + 5);
-    doc.setFont("helvetica", "normal");
-    doc.text(JMON[k], x0 + k * cm + cm / 2, y + 3.8, { align: "center" });
+  jahrPdfFill(pos, BLUE, pos.x0, pos.y, 12 * pos.cm, 5);
+  pos.doc.setLineWidth(0.15);
+  pos.doc.rect(pos.mx, pos.y, pos.tw, 5);
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.setFontSize(8.5);
+  pos.doc.text("Zusammenstellung", pos.mx + 1.5, pos.y + 3.8);
+  for (pos.k = 0; pos.k < 12; pos.k++) {
+    pos.doc.line(pos.x0 + pos.k * pos.cm, pos.y, pos.x0 + pos.k * pos.cm, pos.y + 5);
+    pos.doc.setFont("helvetica", "normal");
+    pos.doc.text(JMON[pos.k], pos.x0 + pos.k * pos.cm + pos.cm / 2, pos.y + 3.8, { align: "center" });
   }
-  doc.line(x0 + 12 * cm, y, x0 + 12 * cm, y + 5);
-  doc.setFont("helvetica", "bold");
-  doc.text("Jahr", x0 + 12 * cm + cj / 2, y + 3.8, { align: "center" });
-  y += 5;
-  const yTop = y;
-  function mv(f, fn) {
-    return MM.map(function (m, i) {
-      return fn ? fn(m, i) : m[f] ? hm(m[f]) : "";
-    });
-  }
-  function row(grp, lab, code, vals, jv, o) {
-    o = o || {};
-    const h = o.h || rh;
-    if (o.grey) {
-      fill(GREY, x0, y, 12 * cm, h);
-    }
-    doc.setLineWidth(0.1);
-    doc.rect(mx, y, tw, h);
-    doc.line(x0 - cc, y, x0 - cc, y + h);
-    doc.line(x0, y, x0, y + h);
-    for (let q = 1; q <= 12; q++) doc.line(x0 + q * cm, y, x0 + q * cm, y + h);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(6.6);
-    if (grp) doc.text(grp, mx + 1, y + h - 1.1);
-    doc.setFont("helvetica", o.b ? "bold" : "normal");
-    doc.setFontSize(6.4);
-    if (o.col) ink(o.col);
-    doc.text((o.ind ? "  " : "") + lab, mx + cg + 1, y + h - 1.1);
-    ink(BLK);
-    if (code) {
-      doc.setFont("helvetica", "bold");
-      doc.text(code, x0 - 1, y + h - 1.1, { align: "right" });
-    }
-    doc.setFontSize(6.4);
-    vals.forEach(function (t, i) {
-      if (t === "" || t == null) return;
-      doc.setFont("helvetica", o.b ? "bold" : "normal");
-      if (o.neg && /^-/.test(t)) ink(RED);
-      else if (o.col) ink(o.col);
-      doc.text(t, x0 + (i + 1) * cm - 1.2, y + h - 1.1, { align: "right" });
-      ink(BLK);
-    });
-    if (jv !== "" && jv != null) {
-      doc.setFont("helvetica", "bold");
-      if (o.neg && /^-/.test(jv)) ink(RED);
-      doc.text(jv, x0 + 12 * cm + cj - 1.2, y + h - 1.1, { align: "right" });
-      ink(BLK);
-    }
-    y += h;
-  }
-  function gap(h, g) {
-    if (g) fill(GREY, x0, y, 12 * cm + cj, h);
-    doc.setLineWidth(0.1);
-    doc.rect(mx, y, tw, h);
-    y += h;
-  }
+  pos.doc.line(pos.x0 + 12 * pos.cm, pos.y, pos.x0 + 12 * pos.cm, pos.y + 5);
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.text("Jahr", pos.x0 + 12 * pos.cm + pos.cj / 2, pos.y + 3.8, { align: "center" });
+  pos.y += 5;
+  const yTop = pos.y;
+
   const any = function (f) {
     return YR[f] ? hm(YR[f]) : "";
   };
+  return { yTop, any };
+}
+
+/* Stunden und Abwesenheiten pro Monat */
+function jahrPdfStunden(R, pos, ORG, YR, any) {
   const avg =
       R.pcts.reduce(function (a, b) {
         return a + b;
@@ -803,61 +783,65 @@ function buildJahrPdf(R, name, firma) {
     same = R.pcts.every(function (x) {
       return x === R.pcts[0];
     });
-  row("Anstellung %", "", "", R.pcts.map(pctTxt), same ? pctTxt(R.pcts[0]) : "Ø " + pctTxt(avg), { b: 1 });
-  row(
+  jahrPdfRow(pos, "Anstellung %", "", "", R.pcts.map(pctTxt), same ? pctTxt(R.pcts[0]) : "Ø " + pctTxt(avg), { b: 1 });
+  jahrPdfRow(
+    pos,
     "Sollstunden gemäss GAV",
     "",
     "",
-    MM.map(function (m) {
+    pos.MM.map(function (m) {
       return m.soll ? hm(m.soll) : "";
     }),
     YR.soll ? hm(YR.soll) : "",
     { b: 1 }
   );
-  row("Produktive Stunden", "Tagarbeit 06.00 - 20.00 Uhr", "", mv("tag"), any("tag"));
-  row("", "Nachtarbeit 20.00 - 06.00 Uhr", "", mv("night"), any("night"));
-  row("", "Reisezeit (gesamt)", "", mv("reise"), any("reise"), { grey: 1 });
-  row("", "Reisezeitabzug", "", mv("tara"), any("tara"), { grey: 1 });
-  row("", "Total", "", mv("net"), any("net"), { b: 1 });
-  row("Zeitzuschläge", "aus Überschreitung Höchstarbeitszeit", "", mv("z1"), any("z1"));
-  row(
+  jahrPdfRow(pos, "Produktive Stunden", "Tagarbeit 06.00 - 20.00 Uhr", "", jahrPdfMv(pos, "tag"), any("tag"));
+  jahrPdfRow(pos, "", "Nachtarbeit 20.00 - 06.00 Uhr", "", jahrPdfMv(pos, "night"), any("night"));
+  jahrPdfRow(pos, "", "Reisezeit (gesamt)", "", jahrPdfMv(pos, "reise"), any("reise"), { grey: 1 });
+  jahrPdfRow(pos, "", "Reisezeitabzug", "", jahrPdfMv(pos, "tara"), any("tara"), { grey: 1 });
+  jahrPdfRow(pos, "", "Total", "", jahrPdfMv(pos, "net"), any("net"), { b: 1 });
+  jahrPdfRow(pos, "Zeitzuschläge", "aus Überschreitung Höchstarbeitszeit", "", jahrPdfMv(pos, "z1"), any("z1"));
+  jahrPdfRow(
+    pos,
     "",
     "aus Nacht-, Sonn-, Feiertagsarbeiten",
     "",
-    mv("", function (m) {
+    jahrPdfMv(pos, "", function (m) {
       return m.z2 + m.z3 ? hm(m.z2 + m.z3) : "";
     }),
     YR.z2 + YR.z3 ? hm(YR.z2 + YR.z3) : ""
   );
-  row("Unproduktive Stunden", "", "", [], "", { b: 1 });
-  const fthT = MM.reduce(function (a, m) {
+  jahrPdfRow(pos, "Unproduktive Stunden", "", "", [], "", { b: 1 });
+  const fthT = pos.MM.reduce(function (a, m) {
     return a + (m.soll || m.fth ? m.fth + m.ft : 0);
   }, 0);
-  row(
+  jahrPdfRow(
+    pos,
     "",
     "Feiertage Art. 12.2 GAV",
     "ft",
-    MM.map(function (m) {
+    pos.MM.map(function (m) {
       return m.soll || m.fth || m.ft ? hmB(m.fth + m.ft) : "";
     }),
     hmB(fthT),
     { ind: 1 }
   );
-  row("", "Ferien Art. 12.1 GAV", "f", mv("ferien"), any("ferien"), { ind: 1 });
-  row(
+  jahrPdfRow(pos, "", "Ferien Art. 12.1 GAV", "f", jahrPdfMv(pos, "ferien"), any("ferien"), { ind: 1 });
+  jahrPdfRow(
+    pos,
     "",
     "Ferien Guthabenkorrektur",
     "",
-    mv("", function (m) {
+    jahrPdfMv(pos, "", function (m) {
       return hmB(m.k3);
     }),
     hmB(YR.k3),
     { ind: 2 }
   );
-  row("", "Absenzen, Kurzabsenzen Art. 11 GAV", "a", mv("ab"), any("ab"), { ind: 1 });
-  row("", "Krankheit Art. 13 GAV", "k", mv("krank"), any("krank"), { ind: 1 });
-  row("", "davon Karenz", ".", [], "", { ind: 2, col: ORG });
-  row("", "Unfall Art. 14 GAV", "u", mv("unfall"), any("unfall"), { ind: 1 });
+  jahrPdfRow(pos, "", "Absenzen, Kurzabsenzen Art. 11 GAV", "a", jahrPdfMv(pos, "ab"), any("ab"), { ind: 1 });
+  jahrPdfRow(pos, "", "Krankheit Art. 13 GAV", "k", jahrPdfMv(pos, "krank"), any("krank"), { ind: 1 });
+  jahrPdfRow(pos, "", "davon Karenz", ".", [], "", { ind: 2, col: ORG });
+  jahrPdfRow(pos, "", "Unfall Art. 14 GAV", "u", jahrPdfMv(pos, "unfall"), any("unfall"), { ind: 1 });
   [
     ["Schwangerschaftsabsenzen Art. 15 GAV", "s"],
     ["Mutterschafts-/Vaterschaftsurlaub Art. 15 GAV", "e"],
@@ -867,124 +851,141 @@ function buildJahrPdf(R, name, firma) {
     ["Berufsschule", "bs"],
     ["Kurse", "ku"]
   ].forEach(function (q) {
-    row("", q[0], q[1], [], "", { ind: 1 });
+    jahrPdfRow(pos, "", q[0], q[1], [], "", { ind: 1 });
   });
-  gap(rh);
-  row("Saldo Vorjahr", "Kompensation Vorjahr", "kv", [], "");
-  row(
+}
+
+/* Summen und Saldo */
+function jahrPdfSummen(R, pos, YR, any) {
+  jahrPdfGap(pos, pos.rh);
+  jahrPdfRow(pos, "Saldo Vorjahr", "Kompensation Vorjahr", "kv", [], "");
+  jahrPdfRow(
+    pos,
     "",
     "Auszahlung Vorjahr",
     "0",
-    MM.map(function (m, i) {
+    pos.MM.map(function (m, i) {
       return hmB(m.k1);
     }),
     hmB(YR.k1)
   );
-  row("", "nach Kompensation und Auszahlung", "", [], "", { grey: 1 });
-  gap(rh);
-  row("Saldokontrolle laufendes Jahr", "Kompensation laufend", "kj", mv("frei"), any("frei"));
-  row(
+  jahrPdfRow(pos, "", "nach Kompensation und Auszahlung", "", [], "", { grey: 1 });
+  jahrPdfGap(pos, pos.rh);
+  jahrPdfRow(pos, "Saldokontrolle laufendes Jahr", "Kompensation laufend", "kj", jahrPdfMv(pos, "frei"), any("frei"));
+  jahrPdfRow(
+    pos,
     "",
     "Auszahlung Überstunden",
     "",
-    MM.map(function (m) {
+    pos.MM.map(function (m) {
       return hmB(m.k2);
     }),
     hmB(YR.k2)
   );
-  row("Unbezahlte Absenzen", "Ferien unbezahlt", "fu", [], "", { b: 0 });
-  row("", "Fehlstunden (Kontrolle)", "fe", [], "");
-  row(
+  jahrPdfRow(pos, "Unbezahlte Absenzen", "Ferien unbezahlt", "fu", [], "", { b: 0 });
+  jahrPdfRow(pos, "", "Fehlstunden (Kontrolle)", "fe", [], "");
+  jahrPdfRow(
+    pos,
     "Total inkl. Zeitzuschläge",
     "Stunden produktiv & unproduktiv",
     "",
-    MM.map(function (m) {
+    pos.MM.map(function (m) {
       return m.show ? hm(m.tot) : "";
     }),
     R.last >= 0 ? hm(YR.tot) : "",
     { b: 1, h: 4.6 }
   );
-  row(
+  jahrPdfRow(
+    pos,
     "Vergleich",
     "Stunden zu Soll-Stunden (inkl. Vorjahresstunden)",
     "",
-    MM.map(function (m) {
+    pos.MM.map(function (m) {
       return m.show ? hmS(m.diff) : "";
     }),
     R.last >= 0 ? hmS(R.kum) : "",
     { neg: 1, h: 5.2 }
   );
-  row(
+  jahrPdfRow(
+    pos,
     "",
     "Stunden zu Soll-Stunden (kumuliert)",
     "",
-    MM.map(function (m) {
+    pos.MM.map(function (m) {
       return m.show ? hmS(m.kum) : "";
     }),
     "",
     { neg: 1, h: 5.2 }
   );
+}
+
+/* Ferienkontrolle */
+function jahrPdfFerien(R, pos, YR, yTop) {
   /* Ferienkontrolle */
-  doc.setLineWidth(0.1);
-  doc.rect(mx, y, tw, 6.2);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(6.6);
-  doc.text("Ferienkontrolle", mx + 1, y + 4.2);
-  doc.text("Ferienguthaben Vorjahr", mx + cg + 1, y + 4.2);
-  doc.setFont("helvetica", "normal");
-  doc.text(hm(R.fv), x0 + cm - 1.2, y + 4.2, { align: "right" });
-  doc.setFont("helvetica", "bold");
-  doc.text("Ferienguthaben nach GAV", x0 + cm + 1, y + 4.2);
-  doc.setFont("helvetica", "normal");
-  doc.text(hm(R.fg), x0 + 5 * cm - 1.2, y + 4.2, { align: "right" });
-  doc.setFont("helvetica", "bold");
-  doc.text("Ferienguthaben total", x0 + 5 * cm + 1, y + 4.2);
-  doc.setFont("helvetica", "normal");
-  doc.text(hm(R.fv + R.fg), x0 + 7.6 * cm, y + 4.2, { align: "right" });
-  doc.setFont("helvetica", "bold");
-  doc.text("Ferien bezogen", x0 + 8 * cm, y + 4.2);
-  doc.setFont("helvetica", "normal");
-  doc.text(hm(YR.ferien), x0 + 10.4 * cm, y + 4.2, { align: "right" });
-  doc.setFont("helvetica", "bold");
-  doc.text("Ferien (Korrekturen)", x0 + 10.6 * cm, y + 4.2);
-  doc.setFont("helvetica", "normal");
-  doc.text(hm(YR.k3), x0 + 12 * cm + cj - 1.2, y + 4.2, { align: "right" });
-  y += 6.2;
-  doc.setLineWidth(0.5);
-  doc.rect(mx, yTop - 5, tw, y - yTop + 5);
+  pos.doc.setLineWidth(0.1);
+  pos.doc.rect(pos.mx, pos.y, pos.tw, 6.2);
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.setFontSize(6.6);
+  pos.doc.text("Ferienkontrolle", pos.mx + 1, pos.y + 4.2);
+  pos.doc.text("Ferienguthaben Vorjahr", pos.mx + pos.cg + 1, pos.y + 4.2);
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.text(hm(R.fv), pos.x0 + pos.cm - 1.2, pos.y + 4.2, { align: "right" });
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.text("Ferienguthaben nach GAV", pos.x0 + pos.cm + 1, pos.y + 4.2);
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.text(hm(R.fg), pos.x0 + 5 * pos.cm - 1.2, pos.y + 4.2, { align: "right" });
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.text("Ferienguthaben total", pos.x0 + 5 * pos.cm + 1, pos.y + 4.2);
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.text(hm(R.fv + R.fg), pos.x0 + 7.6 * pos.cm, pos.y + 4.2, { align: "right" });
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.text("Ferien bezogen", pos.x0 + 8 * pos.cm, pos.y + 4.2);
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.text(hm(YR.ferien), pos.x0 + 10.4 * pos.cm, pos.y + 4.2, { align: "right" });
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.text("Ferien (Korrekturen)", pos.x0 + 10.6 * pos.cm, pos.y + 4.2);
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.text(hm(YR.k3), pos.x0 + 12 * pos.cm + pos.cj - 1.2, pos.y + 4.2, { align: "right" });
+  pos.y += 6.2;
+  pos.doc.setLineWidth(0.5);
+  pos.doc.rect(pos.mx, yTop - 5, pos.tw, pos.y - yTop + 5);
+}
+
+/* Übertrag ins nächste Jahr */
+function jahrPdfUebertrag(R, pos) {
   /* Übertrag */
-  y += 4;
-  doc.setLineWidth(0.3);
-  doc.line(mx, y - 1, mx + tw, y - 1);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(9.5);
-  doc.text("Übertrag für das Jahr " + (R.y + 1), mx + 115, y + 5.2);
-  fill(GREY, mx + 161, y, 38, 8);
-  doc.rect(mx + 161, y, 38, 8);
-  doc.text("Stundensaldo", mx + 163, y + 5.2);
-  if (R.saldo < 0) ink(RED);
-  doc.text(hmS(R.saldo), mx + 199 + 20, y + 5.2, { align: "right" });
-  ink(BLK);
-  doc.rect(mx + 199, y, 22, 8);
-  fill(GREY, mx + 223, y, 34, 8);
-  doc.rect(mx + 223, y, 34, 8);
-  doc.text("Ferien Übertrag", mx + 225, y + 5.2);
-  doc.rect(mx + 257, y, 24, 8);
-  doc.text(hmS(R.fuebertrag), mx + 279, y + 5.2, { align: "right" });
-  y += 14;
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(7);
-  doc.text("Ich habe die Jahresabrechnung kontrolliert und auf ihre Richtigkeit geprüft", mx, y);
-  y += 8;
-  doc.setFontSize(8.5);
-  doc.text("Visum Mitarbeiter:in", mx, y);
-  doc.line(mx + 34, y, mx + 100, y);
-  doc.text("Visum vorgesetzte Stelle", mx + 112, y);
-  doc.line(mx + 148, y, mx + 214, y);
-  doc.text("Datum", mx + 224, y);
-  doc.line(mx + 236, y, mx + tw, y);
-  doc.setFontSize(6);
-  doc.text(
+  pos.y += 4;
+  pos.doc.setLineWidth(0.3);
+  pos.doc.line(pos.mx, pos.y - 1, pos.mx + pos.tw, pos.y - 1);
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.setFontSize(9.5);
+  pos.doc.text("Übertrag für das Jahr " + (R.y + 1), pos.mx + 115, pos.y + 5.2);
+  jahrPdfFill(pos, pos.GREY, pos.mx + 161, pos.y, 38, 8);
+  pos.doc.rect(pos.mx + 161, pos.y, 38, 8);
+  pos.doc.text("Stundensaldo", pos.mx + 163, pos.y + 5.2);
+  if (R.saldo < 0) jahrPdfInk(pos, pos.RED);
+  pos.doc.text(hmS(R.saldo), pos.mx + 199 + 20, pos.y + 5.2, { align: "right" });
+  jahrPdfInk(pos, pos.BLK);
+  pos.doc.rect(pos.mx + 199, pos.y, 22, 8);
+  jahrPdfFill(pos, pos.GREY, pos.mx + 223, pos.y, 34, 8);
+  pos.doc.rect(pos.mx + 223, pos.y, 34, 8);
+  pos.doc.text("Ferien Übertrag", pos.mx + 225, pos.y + 5.2);
+  pos.doc.rect(pos.mx + 257, pos.y, 24, 8);
+  pos.doc.text(hmS(R.fuebertrag), pos.mx + 279, pos.y + 5.2, { align: "right" });
+  pos.y += 14;
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.setFontSize(7);
+  pos.doc.text("Ich habe die Jahresabrechnung kontrolliert und auf ihre Richtigkeit geprüft", pos.mx, pos.y);
+  pos.y += 8;
+  pos.doc.setFontSize(8.5);
+  pos.doc.text("Visum Mitarbeiter:in", pos.mx, pos.y);
+  pos.doc.line(pos.mx + 34, pos.y, pos.mx + 100, pos.y);
+  pos.doc.text("Visum vorgesetzte Stelle", pos.mx + 112, pos.y);
+  pos.doc.line(pos.mx + 148, pos.y, pos.mx + 214, pos.y);
+  pos.doc.text("Datum", pos.mx + 224, pos.y);
+  pos.doc.line(pos.mx + 236, pos.y, pos.mx + pos.tw, pos.y);
+  pos.doc.setFontSize(6);
+  pos.doc.text(
     "Std.Min. Reisezeitabzug höchstens 25 Min./Tag (ab 1.4.2027: 20, ab 1.4.2028: 15). Zuschläge: " +
       R.zs.r1 +
       " % über " +
@@ -994,10 +995,72 @@ function buildJahrPdf(R, name, firma) {
       " % Nachtarbeit (20–06 Uhr), " +
       R.zs.r3 +
       " % Sonn-/Feiertagsarbeit. Nicht geführte Zeilen bleiben leer.",
-    mx,
-    y + 5
+    pos.mx,
+    pos.y + 5
   );
-  return doc;
+}
+
+function jahrPdfInk(pos, c) {
+  pos.doc.setTextColor(c[0], c[1], c[2]);
+}
+
+function jahrPdfFill(pos, c, x, yy, w, h) {
+  pos.doc.setFillColor(c[0], c[1], c[2]);
+  pos.doc.rect(x, yy, w, h, "F");
+}
+
+function jahrPdfMv(pos, f, fn) {
+  return pos.MM.map(function (m, i) {
+    return fn ? fn(m, i) : m[f] ? hm(m[f]) : "";
+  });
+}
+
+function jahrPdfRow(pos, grp, lab, code, vals, jv, o) {
+  o = o || {};
+  const h = o.h || pos.rh;
+  if (o.grey) {
+    jahrPdfFill(pos, pos.GREY, pos.x0, pos.y, 12 * pos.cm, h);
+  }
+  pos.doc.setLineWidth(0.1);
+  pos.doc.rect(pos.mx, pos.y, pos.tw, h);
+  pos.doc.line(pos.x0 - pos.cc, pos.y, pos.x0 - pos.cc, pos.y + h);
+  pos.doc.line(pos.x0, pos.y, pos.x0, pos.y + h);
+  for (let q = 1; q <= 12; q++) pos.doc.line(pos.x0 + q * pos.cm, pos.y, pos.x0 + q * pos.cm, pos.y + h);
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.setFontSize(6.6);
+  if (grp) pos.doc.text(grp, pos.mx + 1, pos.y + h - 1.1);
+  pos.doc.setFont("helvetica", o.b ? "bold" : "normal");
+  pos.doc.setFontSize(6.4);
+  if (o.col) jahrPdfInk(pos, o.col);
+  pos.doc.text((o.ind ? "  " : "") + lab, pos.mx + pos.cg + 1, pos.y + h - 1.1);
+  jahrPdfInk(pos, pos.BLK);
+  if (code) {
+    pos.doc.setFont("helvetica", "bold");
+    pos.doc.text(code, pos.x0 - 1, pos.y + h - 1.1, { align: "right" });
+  }
+  pos.doc.setFontSize(6.4);
+  vals.forEach(function (t, i) {
+    if (t === "" || t == null) return;
+    pos.doc.setFont("helvetica", o.b ? "bold" : "normal");
+    if (o.neg && /^-/.test(t)) jahrPdfInk(pos, pos.RED);
+    else if (o.col) jahrPdfInk(pos, o.col);
+    pos.doc.text(t, pos.x0 + (i + 1) * pos.cm - 1.2, pos.y + h - 1.1, { align: "right" });
+    jahrPdfInk(pos, pos.BLK);
+  });
+  if (jv !== "" && jv != null) {
+    pos.doc.setFont("helvetica", "bold");
+    if (o.neg && /^-/.test(jv)) jahrPdfInk(pos, pos.RED);
+    pos.doc.text(jv, pos.x0 + 12 * pos.cm + pos.cj - 1.2, pos.y + h - 1.1, { align: "right" });
+    jahrPdfInk(pos, pos.BLK);
+  }
+  pos.y += h;
+}
+
+function jahrPdfGap(pos, h, g) {
+  if (g) jahrPdfFill(pos, pos.GREY, pos.x0, pos.y, 12 * pos.cm + pos.cj, h);
+  pos.doc.setLineWidth(0.1);
+  pos.doc.rect(pos.mx, pos.y, pos.tw, h);
+  pos.y += h;
 }
 function monRows(R, m) {
   let last = new Date(R.y, m + 1, 0).getDate(),
@@ -1074,257 +1137,215 @@ function monRows(R, m) {
   };
 }
 function buildMonatPdf(R, m, name, firma) {
+  const pos = {};
   const J = window.jspdf && window.jspdf.jsPDF;
   if (!J) return null;
-  const doc = new J({ orientation: "landscape", unit: "mm", format: "a4" });
-  const GREY = [242, 242, 242],
-    DGREY = [217, 217, 217],
-    YEL = [255, 255, 153],
-    RED = [192, 0, 0],
-    BLK = [0, 0, 0];
-  let mx = 8,
-    tw = 281,
-    cl = 42,
-    cs = 9,
-    nd = new Date(R.y, m + 1, 0).getDate(),
-    cw = (tw - cl - cs) / 31,
-    rh = 3.5,
-    y = 7,
-    mm = monLoad(R.y, m),
-    M = R.M[m],
-    D = R.D[m],
-    W = R.W[m];
-  const xd = mx + cl,
-    xs = xd + 31 * cw;
-  function dinfo(dd) {
-    const dt = new Date(R.y, m, dd),
-      w = dt.getDay();
-    return { dt: dt, we: w === 0 || w === 6, red: w === 0 || !!feiertag(dt), wd: w };
-  }
-  function fill(c, x, yy, w, h) {
-    doc.setFillColor(c[0], c[1], c[2]);
-    doc.rect(x, yy, w, h, "F");
-  }
-  function ink(c) {
-    doc.setTextColor(c[0], c[1], c[2]);
-  }
-  function thick(yy) {
-    doc.setLineWidth(0.5);
-    doc.line(mx, yy, mx + tw, yy);
-  }
+  pos.doc = new J({ orientation: "landscape", unit: "mm", format: "a4" });
+  pos.GREY = [242, 242, 242];
+  pos.DGREY = [217, 217, 217];
+  pos.YEL = [255, 255, 153];
+  pos.RED = [192, 0, 0];
+  pos.BLK = [0, 0, 0];
+  pos.mx = 8;
+  pos.tw = 281;
+  pos.cl = 42;
+  pos.cs = 9;
+  pos.nd = new Date(R.y, m + 1, 0).getDate();
+  pos.cw = (pos.tw - pos.cl - pos.cs) / 31;
+  pos.rh = 3.5;
+  pos.y = 7;
+  let mm = monLoad(R.y, m),
+    M = R.M[m];
+  pos.D = R.D[m];
+  let W = R.W[m];
+  pos.xd = pos.mx + pos.cl;
+  pos.xs = pos.xd + 31 * pos.cw;
+
+  monatPdfKopf(R, m, name, firma, pos, M);
+
+  monatPdfKalender(R, m, pos);
+  monatPdfStunden(R, m, pos, M, W);
+  monatPdfZuschlaege(R, m, pos);
+  monatPdfKorrekturen(R, m, pos, mm);
+  monatPdfFuss(R, pos, mm);
+  return pos.doc;
+}
+
+/* Kopf mit Firma, Person und Monat */
+function monatPdfKopf(R, m, name, firma, pos, M) {
   /* Kopf */
-  doc.setLineWidth(0.3);
-  doc.rect(mx, y, tw, 8);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(14);
-  doc.text("A r b e i t s z e i t k o n t r o l l e   " + R.y, mx + 2, y + 5.8);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(10);
-  doc.text(firma || "", mx + tw - 2, y + 5.6, { align: "right" });
-  y += 9.5;
+  pos.doc.setLineWidth(0.3);
+  pos.doc.rect(pos.mx, pos.y, pos.tw, 8);
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.setFontSize(14);
+  pos.doc.text("A r b e i t s z e i t k o n t r o l l e   " + R.y, pos.mx + 2, pos.y + 5.8);
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.setFontSize(10);
+  pos.doc.text(firma || "", pos.mx + pos.tw - 2, pos.y + 5.6, { align: "right" });
+  pos.y += 9.5;
   const ib = [
     ["Mitarbeiter:in", name || "", ""],
     ["Anstellung %", String(Math.round(R.pcts[m] * 100) / 100), "im " + MNAME[m]],
     ["Saldo für das Jahr", String(R.y), M.show ? hmS(M.saldo) : ""]
   ];
-  doc.setLineWidth(0.2);
+  pos.doc.setLineWidth(0.2);
   ib.forEach(function (r, q) {
-    const yy = y + q * 4.6;
-    doc.rect(mx, yy, 34, 4.6);
-    doc.rect(mx + 34, yy, 56, 4.6);
-    doc.setFont("helvetica", "bolditalic");
-    doc.setFontSize(7.5);
-    doc.text(r[0], mx + 1.2, yy + 3.3);
-    doc.setFontSize(8.5);
-    doc.text(r[1], mx + 34 + (r[2] ? 14 : 28), yy + 3.3, { align: "center" });
+    const yy = pos.y + q * 4.6;
+    pos.doc.rect(pos.mx, yy, 34, 4.6);
+    pos.doc.rect(pos.mx + 34, yy, 56, 4.6);
+    pos.doc.setFont("helvetica", "bolditalic");
+    pos.doc.setFontSize(7.5);
+    pos.doc.text(r[0], pos.mx + 1.2, yy + 3.3);
+    pos.doc.setFontSize(8.5);
+    pos.doc.text(r[1], pos.mx + 34 + (r[2] ? 14 : 28), yy + 3.3, { align: "center" });
     if (r[2]) {
-      doc.setFontSize(8);
-      if (q === 2 && M.show && M.saldo < 0) ink(RED);
-      doc.text(r[2], mx + 34 + (q === 1 ? 42 : 42), yy + 3.3, { align: "center" });
-      ink(BLK);
+      pos.doc.setFontSize(8);
+      if (q === 2 && M.show && M.saldo < 0) monatPdfInk(pos, pos.RED);
+      pos.doc.text(r[2], pos.mx + 34 + (q === 1 ? 42 : 42), yy + 3.3, { align: "center" });
+      monatPdfInk(pos, pos.BLK);
     }
   });
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(17);
-  doc.text(MNAME[m], mx + 96, y + 6.5);
-  doc.setFont("helvetica", "bolditalic");
-  doc.setFontSize(7.5);
-  doc.text("Saldo Monat + / -", mx + 96, y + 12);
-  fill(YEL, mx + 135, y + 8.4, 15, 4.6);
-  doc.rect(mx + 135, y + 8.4, 15, 4.6);
-  doc.setFontSize(8);
-  if (M.show && M.diff < 0) ink(RED);
-  doc.text(M.show ? hmS(M.diff) : "", mx + 149, y + 11.8, { align: "right" });
-  ink(BLK);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(7);
-  doc.text("Gelb = Eingabefelder (die App füllt die Zeilen aus dem Wochenrapport)", mx + 155, y + 11.8);
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.setFontSize(17);
+  pos.doc.text(MNAME[m], pos.mx + 96, pos.y + 6.5);
+  pos.doc.setFont("helvetica", "bolditalic");
+  pos.doc.setFontSize(7.5);
+  pos.doc.text("Saldo Monat + / -", pos.mx + 96, pos.y + 12);
+  monatPdfFill(pos, pos.YEL, pos.mx + 135, pos.y + 8.4, 15, 4.6);
+  pos.doc.rect(pos.mx + 135, pos.y + 8.4, 15, 4.6);
+  pos.doc.setFontSize(8);
+  if (M.show && M.diff < 0) monatPdfInk(pos, pos.RED);
+  pos.doc.text(M.show ? hmS(M.diff) : "", pos.mx + 149, pos.y + 11.8, { align: "right" });
+  monatPdfInk(pos, pos.BLK);
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.setFontSize(7);
+  pos.doc.text("Gelb = Eingabefelder (die App füllt die Zeilen aus dem Wochenrapport)", pos.mx + 155, pos.y + 11.8);
   try {
     if (spMode() === "pauschal") {
       const pv = spPausch(spEmail(), R.y, m);
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(8.5);
-      doc.text("Spesenpauschale " + MNAME[m] + ": CHF " + spChf(pv), mx + 155, y + 5.6);
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(6.5);
-      doc.text("Zusätzliche Spesen (Parkplatz usw.) siehe Wochenrapport", mx + 155, y + 8.6);
+      pos.doc.setFont("helvetica", "bold");
+      pos.doc.setFontSize(8.5);
+      pos.doc.text("Spesenpauschale " + MNAME[m] + ": CHF " + spChf(pv), pos.mx + 155, pos.y + 5.6);
+      pos.doc.setFont("helvetica", "normal");
+      pos.doc.setFontSize(6.5);
+      pos.doc.text("Zusätzliche Spesen (Parkplatz usw.) siehe Wochenrapport", pos.mx + 155, pos.y + 8.6);
     }
   } catch (e) {
     logFehler("10_stunden thick", e);
   }
-  y += 15;
-  /* Raster-Helfer */
-  function grid(h) {
-    doc.setLineWidth(0.1);
-    doc.rect(mx, y, tw, h);
-    doc.line(xd, y, xd, y + h);
-    for (let q = 1; q <= 31; q++) doc.line(xd + q * cw, y, xd + q * cw, y + h);
-    doc.line(xs, y, xs, y + h);
-  }
-  function line(label, fn, o) {
-    o = o || {};
-    let h = o.h || rh,
-      i,
-      tot = 0,
-      has = false;
-    if (o.top) thick(y);
-    for (i = 1; i <= nd; i++) {
-      const di = dinfo(i),
-        bg = di.we ? (o.yel ? DGREY : GREY) : o.yel ? YEL : null;
-      if (bg) fill(bg, xd + (i - 1) * cw, y, cw, h);
-    }
-    if (o.yel) fill(YEL, xs, y, cs, h);
-    if (o.lab) fill(o.lab, mx, y, cl, h);
-    grid(h);
-    doc.setFont("helvetica", o.b ? "bold" : "normal");
-    doc.setFontSize(o.lfs || 6.4);
-    doc.text(label, mx + 1.2, y + h - 1.0);
-    for (i = 1; i <= nd; i++) {
-      const v = fn ? fn(i) : 0;
-      if (v) {
-        const di2 = dinfo(i);
-        has = true;
-        tot += v;
-        doc.setFont("helvetica", o.b ? "bold" : "normal");
-        doc.setFontSize(o.fs || 5.6);
-        if (o.red && di2.red) ink(RED);
-        doc.text(hmS(v), xd + i * cw - 0.5, y + h - 1.0, { align: "right" });
-        ink(BLK);
-      }
-    }
-    if (has && !o.nosum) {
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(5.8);
-      doc.text(hmS(o.sum != null ? o.sum : tot), xs + cs - 0.6, y + h - 1.0, { align: "right" });
-    }
-    y += h;
-  }
-  function sec(label, note) {
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(8);
-    doc.text(label, mx + 0.5, y + 3.7);
-    if (note) {
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(5.8);
-      doc.text(note, mx + 52, y + 3.7);
-    }
-    thick(y + 4.5);
-    y += 4.8;
-  }
+  pos.y += 15;
+}
+
+/* Kalenderwoche, Tag, Wochentag */
+function monatPdfKalender(R, m, pos) {
   /* KW / Tag / Wochentag */
   let kw = [],
     i2 = 1;
-  while (i2 <= nd) {
+  while (i2 <= pos.nd) {
     const dt = new Date(R.y, m, i2),
       wd = (dt.getDay() + 6) % 7,
-      span = Math.min(nd - i2 + 1, 7 - wd);
+      span = Math.min(pos.nd - i2 + 1, 7 - wd);
     kw.push([i2, span, isoWeek(dt).w]);
     i2 += span;
   }
-  grid(3.4);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(6);
-  doc.text("Kalenderwoche", mx + 1.2, y + 2.6);
+  monatPdfGrid(pos, 3.4);
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.setFontSize(6);
+  pos.doc.text("Kalenderwoche", pos.mx + 1.2, pos.y + 2.6);
   kw.forEach(function (q) {
-    doc.text(String(q[2]), xd + (q[0] - 1) * cw + cw / 2, y + 2.6, { align: "center" });
+    pos.doc.text(String(q[2]), pos.xd + (q[0] - 1) * pos.cw + pos.cw / 2, pos.y + 2.6, { align: "center" });
   });
-  y += 3.4;
+  pos.y += 3.4;
   (function () {
     const h = 5;
-    for (var i = 1; i <= nd; i++) {
-      var di = dinfo(i);
-      if (di.we) fill(GREY, xd + (i - 1) * cw, y, cw, h);
+    for (var i = 1; i <= pos.nd; i++) {
+      var di = monatPdfDinfo(R, m, i);
+      if (di.we) monatPdfFill(pos, pos.GREY, pos.xd + (i - 1) * pos.cw, pos.y, pos.cw, h);
     }
-    grid(h);
-    doc.setFont("helvetica", "bolditalic");
-    doc.setFontSize(8);
-    doc.text("Tag", mx + 1.2, y + 3.8);
-    for (i = 1; i <= nd; i++) {
-      di = dinfo(i);
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(8);
-      if (di.red) ink(RED);
-      doc.text(pad(i), xd + (i - 0.5) * cw, y + 3.8, { align: "center" });
-      ink(BLK);
+    monatPdfGrid(pos, h);
+    pos.doc.setFont("helvetica", "bolditalic");
+    pos.doc.setFontSize(8);
+    pos.doc.text("Tag", pos.mx + 1.2, pos.y + 3.8);
+    for (i = 1; i <= pos.nd; i++) {
+      di = monatPdfDinfo(R, m, i);
+      pos.doc.setFont("helvetica", "bold");
+      pos.doc.setFontSize(8);
+      if (di.red) monatPdfInk(pos, pos.RED);
+      pos.doc.text(pad(i), pos.xd + (i - 0.5) * pos.cw, pos.y + 3.8, { align: "center" });
+      monatPdfInk(pos, pos.BLK);
     }
-    y += h;
+    pos.y += h;
   })();
   (function () {
     const h = 3;
-    for (var i = 1; i <= nd; i++) {
-      var di = dinfo(i);
-      if (di.we) fill(GREY, xd + (i - 1) * cw, y, cw, h);
+    for (var i = 1; i <= pos.nd; i++) {
+      var di = monatPdfDinfo(R, m, i);
+      if (di.we) monatPdfFill(pos, pos.GREY, pos.xd + (i - 1) * pos.cw, pos.y, pos.cw, h);
     }
-    grid(h);
-    doc.setFontSize(5.5);
-    for (i = 1; i <= nd; i++) {
-      di = dinfo(i);
-      doc.setFont("helvetica", "normal");
-      if (di.red) ink(RED);
-      doc.text(WDS[di.wd], xd + (i - 0.5) * cw, y + 2.3, { align: "center" });
-      ink(BLK);
+    monatPdfGrid(pos, h);
+    pos.doc.setFontSize(5.5);
+    for (i = 1; i <= pos.nd; i++) {
+      di = monatPdfDinfo(R, m, i);
+      pos.doc.setFont("helvetica", "normal");
+      if (di.red) monatPdfInk(pos, pos.RED);
+      pos.doc.text(WDS[di.wd], pos.xd + (i - 0.5) * pos.cw, pos.y + 2.3, { align: "center" });
+      monatPdfInk(pos, pos.BLK);
     }
-    y += h;
+    pos.y += h;
   })();
+}
+
+/* Stunden pro Tag */
+function monatPdfStunden(R, m, pos, M, W) {
   const fdOk = function (dt) {
     return R.fd && dt >= R.fd;
   };
-  line(
+  monatPdfLine(
+    pos,
+    R,
+    m,
     "Sollstunden",
     function (i) {
-      const d2 = dinfo(i);
+      const d2 = monatPdfDinfo(R, m, i);
       return d2.wd >= 1 && d2.wd <= 5 && fdOk(d2.dt) ? sollDay(d2.dt, R.pcts[m]) : 0;
     },
     { red: 1, sum: M.soll }
   );
-  line(
+  monatPdfLine(
+    pos,
+    R,
+    m,
     "Feiertage",
     function (i) {
-      const d2 = dinfo(i);
+      const d2 = monatPdfDinfo(R, m, i);
       return fdOk(d2.dt) ? feierDay(d2.dt, R.pcts[m]) : 0;
     },
     { red: 1 }
   );
-  thick(y);
-  sec("Produktivstunden");
-  function dv(f) {
-    return function (i) {
-      const c = D[i];
-      return c && c[f] ? c[f] : 0;
-    };
-  }
-  line("00.00-06.00h", dv("n1"), { yel: 1, lab: [236, 236, 218] });
-  line("06.00-20.00h", dv("tag"), { yel: 1, lab: [236, 236, 218] });
-  line("20.00-24.00h", dv("n2"), { yel: 1, lab: [236, 236, 218] });
-  line("Tagestotal inkl. bezahlte Reisezeit", dv("net"), { b: 1, top: 1, sum: M.net, lfs: 6.2 });
-  line(
+  monatPdfThick(pos, pos.y);
+  monatPdfSec(pos, "Produktivstunden");
+
+  monatPdfLine(pos, R, m, "00.00-06.00h", monatPdfDv(pos, "n1"), { yel: 1, lab: [236, 236, 218] });
+  monatPdfLine(pos, R, m, "06.00-20.00h", monatPdfDv(pos, "tag"), { yel: 1, lab: [236, 236, 218] });
+  monatPdfLine(pos, R, m, "20.00-24.00h", monatPdfDv(pos, "n2"), { yel: 1, lab: [236, 236, 218] });
+  monatPdfLine(pos, R, m, "Tagestotal inkl. bezahlte Reisezeit", monatPdfDv(pos, "net"), {
+    b: 1,
+    top: 1,
+    sum: M.net,
+    lfs: 6.2
+  });
+  monatPdfLine(
+    pos,
+    R,
+    m,
     "Wochentotal",
     function (i) {
       return W[i] || 0;
     },
     { b: 1, nosum: 1 }
   );
-  sec(
+  monatPdfSec(
+    pos,
     "Gutschriften und Zuschläge",
     "1) " +
       R.zs.r1 +
@@ -1334,25 +1355,32 @@ function buildMonatPdf(R, m, name, firma) {
       R.zs.r3 +
       "% Zeitzuschlag für Sonn- und Feiertagsarbeit"
   );
-  line(
+  monatPdfLine(
+    pos,
+    R,
+    m,
     'Gutschrift "ft"',
     function (i) {
-      const d2 = dinfo(i),
-        c = D[i];
+      const d2 = monatPdfDinfo(R, m, i),
+        c = pos.D[i];
       return (fdOk(d2.dt) ? feierDay(d2.dt, R.pcts[m]) : 0) + (c && c.ft ? c.ft : 0);
     },
     { red: 1 }
   );
-  line("Zuschlag 1)", dv("z1"));
-  line("Zuschlag 2)", dv("z2"));
-  line("Zuschlag 3)", dv("z3"), { yel: 1 });
-  sec("Unproduktive Stunden");
-  line("Ferien", dv("ferien"), { yel: 1 });
-  line("Kompensation Vorjahr", null, { yel: 1 });
-  line("Kompensation laufend", dv("frei"), { yel: 1 });
-  line("Absenzen, Kurzabsenzen", dv("ab"), { yel: 1 });
-  line("Krankheit", dv("krank"), { yel: 1 });
-  line("Unfall", dv("unfall"), { yel: 1 });
+}
+
+/* Zuschläge */
+function monatPdfZuschlaege(R, m, pos) {
+  monatPdfLine(pos, R, m, "Zuschlag 1)", monatPdfDv(pos, "z1"));
+  monatPdfLine(pos, R, m, "Zuschlag 2)", monatPdfDv(pos, "z2"));
+  monatPdfLine(pos, R, m, "Zuschlag 3)", monatPdfDv(pos, "z3"), { yel: 1 });
+  monatPdfSec(pos, "Unproduktive Stunden");
+  monatPdfLine(pos, R, m, "Ferien", monatPdfDv(pos, "ferien"), { yel: 1 });
+  monatPdfLine(pos, R, m, "Kompensation Vorjahr", null, { yel: 1 });
+  monatPdfLine(pos, R, m, "Kompensation laufend", monatPdfDv(pos, "frei"), { yel: 1 });
+  monatPdfLine(pos, R, m, "Absenzen, Kurzabsenzen", monatPdfDv(pos, "ab"), { yel: 1 });
+  monatPdfLine(pos, R, m, "Krankheit", monatPdfDv(pos, "krank"), { yel: 1 });
+  monatPdfLine(pos, R, m, "Unfall", monatPdfDv(pos, "unfall"), { yel: 1 });
   [
     "Schwangerschaftsabsenzen",
     "Mutterschafts-/ Vaterschaftsurlaub",
@@ -1364,64 +1392,75 @@ function buildMonatPdf(R, m, name, firma) {
     "Ferien unbezahlt",
     "Fehlstunden unbezahlt"
   ].forEach(function (l2) {
-    line(l2, null, { yel: 1 });
+    monatPdfLine(pos, R, m, l2, null, { yel: 1 });
   });
-  line(
+  monatPdfLine(
+    pos,
+    R,
+    m,
     "Unproduktive Std. Total",
     function (i) {
-      const c = D[i];
+      const c = pos.D[i];
       return c ? (c.ferien || 0) + (c.frei || 0) + (c.ab || 0) + (c.krank || 0) + (c.unfall || 0) : 0;
     },
     { b: 1, top: 1 }
   );
-  sec("Steuerung & Korrekturen", "Korrektur-Tage mit einem x markieren =>");
-  line("Karenztag (Krankheit)", null, { yel: 1 });
-  line("Tag ausschliessen", null, { yel: 1 });
-  thick(y);
-  y += 2.5;
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(6.8);
-  doc.text("manuelle Korrekturen", mx + 0.5, y + 3.2);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(6.4);
+}
+
+/* Steuerung und Korrekturen */
+function monatPdfKorrekturen(R, m, pos, mm) {
+  monatPdfSec(pos, "Steuerung & Korrekturen", "Korrektur-Tage mit einem x markieren =>");
+  monatPdfLine(pos, R, m, "Karenztag (Krankheit)", null, { yel: 1 });
+  monatPdfLine(pos, R, m, "Tag ausschliessen", null, { yel: 1 });
+  monatPdfThick(pos, pos.y);
+  pos.y += 2.5;
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.setFontSize(6.8);
+  pos.doc.text("manuelle Korrekturen", pos.mx + 0.5, pos.y + 3.2);
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.setFontSize(6.4);
   [
     ["Ausbezahlte Stunden Vorjahressaldo", mm.k1, 40, 90],
     ["Ausbezahlte Stunden laufendes Jahr (Überstunden)", mm.k2, 112, 188],
     ["Gutschrift / Abzug Ferien", mm.k3, 210, 250]
   ].forEach(function (q, i) {
-    const x1 = mx + q[2];
-    doc.text(q[0], x1, y + 3.2);
-    const bx = mx + q[3];
-    fill(YEL, bx, y, 17, 4.4);
-    doc.rect(bx, y, 17, 4.4);
-    doc.setFont("helvetica", "bold");
-    doc.text(q[1] ? String(q[1]) : "", bx + 16, y + 3.2, { align: "right" });
-    doc.setFont("helvetica", "normal");
+    const x1 = pos.mx + q[2];
+    pos.doc.text(q[0], x1, pos.y + 3.2);
+    const bx = pos.mx + q[3];
+    monatPdfFill(pos, pos.YEL, bx, pos.y, 17, 4.4);
+    pos.doc.rect(bx, pos.y, 17, 4.4);
+    pos.doc.setFont("helvetica", "bold");
+    pos.doc.text(q[1] ? String(q[1]) : "", bx + 16, pos.y + 3.2, { align: "right" });
+    pos.doc.setFont("helvetica", "normal");
   });
-  y += 7;
-  fill(YEL, mx + 42, y, tw - 42, 11);
-  doc.setLineWidth(0.2);
-  doc.rect(mx, y, tw, 11);
-  doc.line(mx + 42, y, mx + 42, y + 11);
-  doc.setFontSize(6.4);
-  doc.text("Bemerkungen", mx + 1, y + 3.2);
-  const bl = doc.splitTextToSize(String(mm.bem || ""), tw - 48);
+}
+
+/* Bemerkungen und Unterschriften */
+function monatPdfFuss(R, pos, mm) {
+  pos.y += 7;
+  monatPdfFill(pos, pos.YEL, pos.mx + 42, pos.y, pos.tw - 42, 11);
+  pos.doc.setLineWidth(0.2);
+  pos.doc.rect(pos.mx, pos.y, pos.tw, 11);
+  pos.doc.line(pos.mx + 42, pos.y, pos.mx + 42, pos.y + 11);
+  pos.doc.setFontSize(6.4);
+  pos.doc.text("Bemerkungen", pos.mx + 1, pos.y + 3.2);
+  const bl = pos.doc.splitTextToSize(String(mm.bem || ""), pos.tw - 48);
   bl.slice(0, 3).forEach(function (t, i) {
-    doc.text(t, mx + 44, y + 3.4 + i * 3.4);
+    pos.doc.text(t, pos.mx + 44, pos.y + 3.4 + i * 3.4);
   });
-  y += 14;
-  doc.setFontSize(6.4);
-  doc.text("Ich habe die Monatsabrechnung kontrolliert und auf ihre Richtigkeit geprüft", mx, y);
-  y += 6;
-  doc.setFontSize(8);
-  doc.text("Visum Mitarbeiter:in", mx, y);
-  doc.line(mx + 32, y, mx + 100, y);
-  doc.text("Visum vorgesetzte Stelle", mx + 112, y);
-  doc.line(mx + 148, y, mx + 214, y);
-  doc.text("Datum", mx + 224, y);
-  doc.line(mx + 236, y, mx + tw, y);
-  doc.setFontSize(5.8);
-  doc.text(
+  pos.y += 14;
+  pos.doc.setFontSize(6.4);
+  pos.doc.text("Ich habe die Monatsabrechnung kontrolliert und auf ihre Richtigkeit geprüft", pos.mx, pos.y);
+  pos.y += 6;
+  pos.doc.setFontSize(8);
+  pos.doc.text("Visum Mitarbeiter:in", pos.mx, pos.y);
+  pos.doc.line(pos.mx + 32, pos.y, pos.mx + 100, pos.y);
+  pos.doc.text("Visum vorgesetzte Stelle", pos.mx + 112, pos.y);
+  pos.doc.line(pos.mx + 148, pos.y, pos.mx + 214, pos.y);
+  pos.doc.text("Datum", pos.mx + 224, pos.y);
+  pos.doc.line(pos.mx + 236, pos.y, pos.mx + pos.tw, pos.y);
+  pos.doc.setFontSize(5.8);
+  pos.doc.text(
     "Std.Min. Zuschläge: " +
       R.zs.r1 +
       " % über " +
@@ -1431,10 +1470,97 @@ function buildMonatPdf(R, m, name, firma) {
       " % Nachtarbeit (20–06 Uhr), " +
       R.zs.r3 +
       " % Sonn-/Feiertagsarbeit. Nicht geführte Zeilen (Unfall, Berufsschule, Kurse …) bleiben leer.",
-    mx,
-    y + 4
+    pos.mx,
+    pos.y + 4
   );
-  return doc;
+}
+
+function monatPdfDinfo(R, m, dd) {
+  const dt = new Date(R.y, m, dd),
+    w = dt.getDay();
+  return { dt: dt, we: w === 0 || w === 6, red: w === 0 || !!feiertag(dt), wd: w };
+}
+
+function monatPdfFill(pos, c, x, yy, w, h) {
+  pos.doc.setFillColor(c[0], c[1], c[2]);
+  pos.doc.rect(x, yy, w, h, "F");
+}
+
+function monatPdfInk(pos, c) {
+  pos.doc.setTextColor(c[0], c[1], c[2]);
+}
+
+function monatPdfThick(pos, yy) {
+  pos.doc.setLineWidth(0.5);
+  pos.doc.line(pos.mx, yy, pos.mx + pos.tw, yy);
+}
+
+/* Raster-Helfer */
+function monatPdfGrid(pos, h) {
+  pos.doc.setLineWidth(0.1);
+  pos.doc.rect(pos.mx, pos.y, pos.tw, h);
+  pos.doc.line(pos.xd, pos.y, pos.xd, pos.y + h);
+  for (let q = 1; q <= 31; q++) pos.doc.line(pos.xd + q * pos.cw, pos.y, pos.xd + q * pos.cw, pos.y + h);
+  pos.doc.line(pos.xs, pos.y, pos.xs, pos.y + h);
+}
+
+function monatPdfLine(pos, R, m, label, fn, o) {
+  o = o || {};
+  let h = o.h || pos.rh,
+    i,
+    tot = 0,
+    has = false;
+  if (o.top) monatPdfThick(pos, pos.y);
+  for (i = 1; i <= pos.nd; i++) {
+    const di = monatPdfDinfo(R, m, i),
+      bg = di.we ? (o.yel ? pos.DGREY : pos.GREY) : o.yel ? pos.YEL : null;
+    if (bg) monatPdfFill(pos, bg, pos.xd + (i - 1) * pos.cw, pos.y, pos.cw, h);
+  }
+  if (o.yel) monatPdfFill(pos, pos.YEL, pos.xs, pos.y, pos.cs, h);
+  if (o.lab) monatPdfFill(pos, o.lab, pos.mx, pos.y, pos.cl, h);
+  monatPdfGrid(pos, h);
+  pos.doc.setFont("helvetica", o.b ? "bold" : "normal");
+  pos.doc.setFontSize(o.lfs || 6.4);
+  pos.doc.text(label, pos.mx + 1.2, pos.y + h - 1.0);
+  for (i = 1; i <= pos.nd; i++) {
+    const v = fn ? fn(i) : 0;
+    if (v) {
+      const di2 = monatPdfDinfo(R, m, i);
+      has = true;
+      tot += v;
+      pos.doc.setFont("helvetica", o.b ? "bold" : "normal");
+      pos.doc.setFontSize(o.fs || 5.6);
+      if (o.red && di2.red) monatPdfInk(pos, pos.RED);
+      pos.doc.text(hmS(v), pos.xd + i * pos.cw - 0.5, pos.y + h - 1.0, { align: "right" });
+      monatPdfInk(pos, pos.BLK);
+    }
+  }
+  if (has && !o.nosum) {
+    pos.doc.setFont("helvetica", "bold");
+    pos.doc.setFontSize(5.8);
+    pos.doc.text(hmS(o.sum != null ? o.sum : tot), pos.xs + pos.cs - 0.6, pos.y + h - 1.0, { align: "right" });
+  }
+  pos.y += h;
+}
+
+function monatPdfSec(pos, label, note) {
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.setFontSize(8);
+  pos.doc.text(label, pos.mx + 0.5, pos.y + 3.7);
+  if (note) {
+    pos.doc.setFont("helvetica", "normal");
+    pos.doc.setFontSize(5.8);
+    pos.doc.text(note, pos.mx + 52, pos.y + 3.7);
+  }
+  monatPdfThick(pos, pos.y + 4.5);
+  pos.y += 4.8;
+}
+
+function monatPdfDv(pos, f) {
+  return function (i) {
+    const c = pos.D[i];
+    return c && c[f] ? c[f] : 0;
+  };
 }
 function closeJahr() {
   const o = $("jahr");
@@ -1461,7 +1587,8 @@ async function sharePdf(doc, fn, label, msg) {
   showFallback(blob, doc, fn, file, label);
   return false;
 }
-/* Regie-Rapporte und Abnahmeprotokolle samt Fotos werden 14 Tage nach der letzten Änderung gelöscht (höchstens 1x pro Tag und Gerät) */
+/* Regie-Rapporte und Abnahmeprotokolle samt Fotos werden 14 Tage nach der letzten Änderung gelöscht (höchstens 1x pro
+   Tag und Gerät) */
 async function aufraeumen() {
   try {
     if (isDemo() || !sb || !user || !navigator.onLine) return;
@@ -1592,10 +1719,8 @@ function gleitCalc(rows, y, mo) {
         kist = 0,
         now0 = new Date(),
         t0 = new Date(now0.getFullYear(), now0.getMonth(), now0.getDate()),
-        tdy = addDays(
-          t0,
-          -((t0.getDay() + 2) % 7 || 7)
-        ); /* Überstunden nur wochenweise: gezählt wird bis und mit dem letzten Freitag einer abgeschlossenen Woche (ab Samstag) */
+        /* Überstunden nur wochenweise: gezählt wird bis und mit dem letzten Freitag einer abgeschlossenen Woche */
+        tdy = addDays(t0, -((t0.getDay() + 2) % 7 || 7));
       o.lim = tdy;
       while (dd <= end && dd <= tdy) {
         let c = p.D[key(dd)],
@@ -1635,7 +1760,7 @@ function closeFeier() {
   const o = $("feier");
   if (o) o.remove();
 }
-/* ---------- Jahresabschluss (nur Administrator): Archiv auf dem Gerät, Überträge ins neue Jahr, Aufräumen ---------- */
+/* ---------- Jahresabschluss (nur Admin): Archiv auf dem Gerät, Überträge ins neue Jahr, Aufräumen ---------- */
 var AB_JSZIP = "lib/jszip-3.10.1/jszip.min.js";
 function abName(t) {
   return (
@@ -1755,25 +1880,20 @@ function abCarry(D) {
   return out;
 }
 async function abZip(D, say) {
+  const zz = {};
   await expLoad(AB_JSZIP, function () {
     return window.JSZip;
   });
   let yy = D.y,
-    z = new window.JSZip(),
-    fehler = [],
-    crit = 0,
-    firma = (memberGet() || {}).firma || "";
+    z = new window.JSZip();
+  zz.fehler = [];
+  zz.crit = 0;
+  let firma = (memberGet() || {}).firma || "";
   const von = yy + "-01-01",
     bis = yy + "-12-31";
-  function bad(t, c) {
-    fehler.push(t);
-    if (c) crit++;
-  }
-  function lerr(e) {
-    return !!e && !/schema cache|could not find|does not exist/i.test(String(e.message || ""));
-  }
+
   (D.warn || []).forEach(function (w) {
-    bad(w, 1);
+    abZipBad(zz, w, 1);
   });
   const J = {
     app: "wochenrapport",
@@ -1785,54 +1905,77 @@ async function abZip(D, say) {
     konten: D.kx
   };
   say("Baustellen und Rapporte werden gelesen …");
-  let sites = [];
+  zz.sites = [];
   try {
     let sr = await sb.from("sites").select("nr,name,name2,hin,zur,farben");
     if (sr.error) sr = await sb.from("sites").select("nr,name,name2,hin,zur");
     if (sr.error) throw sr.error;
-    sites = sr.data || [];
+    zz.sites = sr.data || [];
   } catch (e) {
-    bad("Baustellenliste nicht gelesen", 1);
+    abZipBad(zz, "Baustellenliste nicht gelesen", 1);
   }
-  J.baustellen = sites;
+  J.baustellen = zz.sites;
   try {
     const rr = await sb.rpc("firma_reports", { p_von: von, p_bis: bis });
     if (rr.error) throw rr.error;
     J.baustellenrapporte = rr.data || [];
   } catch (e) {
-    bad("Baustellenrapporte nicht gelesen", 1);
+    abZipBad(zz, "Baustellenrapporte nicht gelesen", 1);
   }
   try {
     const sp = await sb.rpc("firma_spesen");
     if (!sp.error) J.spesen_einstellung = sp.data;
-    else if (lerr(sp.error)) bad("Spesen-Einstellung nicht gelesen");
+    else if (abZipLerr(sp.error)) abZipBad(zz, "Spesen-Einstellung nicht gelesen");
   } catch (e) {
     logFehler("Jahresabschluss: firma_spesen", e);
-    bad("Spesen-Einstellung nicht gelesen");
+    abZipBad(zz, "Spesen-Einstellung nicht gelesen");
   }
   try {
     const kl = await sb.rpc("kalk_list");
     if (!kl.error) J.kalkulator = kl.data;
-    else if (lerr(kl.error)) bad("Kalkulationen nicht gelesen", 1);
+    else if (abZipLerr(kl.error)) abZipBad(zz, "Kalkulationen nicht gelesen", 1);
   } catch (e) {
-    bad("Kalkulationen nicht gelesen", 1);
+    abZipBad(zz, "Kalkulationen nicht gelesen", 1);
   }
   try {
     const al = await sb.rpc("ausmass_list");
     if (!al.error) J.ausmass = al.data;
-    else if (lerr(al.error)) bad("Ausmass nicht gelesen", 1);
+    else if (abZipLerr(al.error)) abZipBad(zz, "Ausmass nicht gelesen", 1);
   } catch (e) {
-    bad("Ausmass nicht gelesen", 1);
+    abZipBad(zz, "Ausmass nicht gelesen", 1);
   }
   J.regie = [];
   J.stundenvorgaben = {};
-  const nrs = sites.map(function (x) {
+  const nrs = zz.sites.map(function (x) {
     return String(x.nr);
   });
-  let fileN = 0;
+  zz.fileN = 0;
+  await abZipBaustellen(say, zz, z, J, nrs);
+  /* Rapport-Eingang des Jahres (gesendete Wochenrapporte als PDF);
+     null = SQL «Jahresabschluss_SQL_2» fehlt, dann wird er auch nicht aufgeräumt */
+  zz.eIds = null;
+  await abZipEingang(say, zz, yy, z, J);
+  await abZipStempel(say, zz, yy, z, von, bis, J);
+  say("Excel wird erstellt …");
+  await abZipGleitzeit(D, say, zz, yy, z, firma, von, bis);
+  z.file("Sicherung_" + yy + ".json", JSON.stringify(J));
+  const carry = abCarry(D);
+  abZipLiesmich(zz, yy, z, firma, carry);
+  say("ZIP-Datei wird gepackt …");
+  const blob = await z.generateAsync(
+    { type: "blob", compression: "DEFLATE", compressionOptions: { level: 3 } },
+    function (m) {
+      say("ZIP-Datei wird gepackt … " + Math.round(m.percent) + " %");
+    }
+  );
+  return { blob: blob, fehler: zz.fehler, crit: zz.crit, files: zz.fileN, eIds: zz.eIds };
+}
+
+/* Pro Baustelle: Rapporte, Regie, Abnahmen, Fotos, Dateien */
+async function abZipBaustellen(say, zz, z, J, nrs) {
   for (let i = 0; i < nrs.length; i++) {
     var nr = nrs[i],
-      sn = abName(nr + " " + ((sites[i] && sites[i].name) || ""));
+      sn = abName(nr + " " + ((zz.sites[i] && zz.sites[i].name) || ""));
     say("Baustelle " + (i + 1) + " von " + nrs.length + ": " + nr + " …");
     try {
       const rg = await sb.rpc("regie_list", { p_site: nr });
@@ -1841,19 +1984,19 @@ async function abZip(D, say) {
         J.regie.push({ site_nr: nr, nr: x.nr, data: x.data, updated: x.updated, autor: x.autor });
       });
     } catch (e) {
-      bad("Regie " + nr + " nicht gelesen", 1);
+      abZipBad(zz, "Regie " + nr + " nicht gelesen", 1);
     }
     try {
       const so = await sb.rpc("soll_get", { p_site: nr });
       if (!so.error && so.data && so.data[0]) J.stundenvorgaben[nr] = so.data[0];
-      else if (so.error && lerr(so.error)) bad("Stundenvorgabe Baustelle " + nr + " nicht gelesen");
+      else if (so.error && abZipLerr(so.error)) abZipBad(zz, "Stundenvorgabe Baustelle " + nr + " nicht gelesen");
     } catch (e) {
       logFehler("Jahresabschluss: soll_get " + nr, e);
-      bad("Stundenvorgabe Baustelle " + nr + " nicht gelesen");
+      abZipBad(zz, "Stundenvorgabe Baustelle " + nr + " nicht gelesen");
     }
     try {
       const dl = await sb.rpc("dateien_list", { p_site: nr });
-      if (dl.error && lerr(dl.error)) bad("Dateiliste " + nr + " nicht gelesen", 1);
+      if (dl.error && abZipLerr(dl.error)) abZipBad(zz, "Dateiliste " + nr + " nicht gelesen", 1);
       if (!dl.error && Array.isArray(dl.data))
         for (let q = 0; q < dl.data.length; q++) {
           const f = dl.data[q];
@@ -1865,13 +2008,13 @@ async function abZip(D, say) {
             z.file("Dateien/" + sn + "/" + abName(f.ordner || "") + "/" + nm + abExt(gd.mime, nm), abB64(gd.data), {
               base64: true
             });
-            fileN++;
+            zz.fileN++;
           } catch (e) {
-            bad("Datei " + (f.name || f.id) + " (" + nr + ") nicht gelesen", 1);
+            abZipBad(zz, "Datei " + (f.name || f.id) + " (" + nr + ") nicht gelesen", 1);
           }
         }
     } catch (e) {
-      bad("Dateien " + nr + " nicht gelesen");
+      abZipBad(zz, "Dateien " + nr + " nicht gelesen");
     }
     try {
       const ofr = await offRpc("offerte_get", { p_site: nr });
@@ -1879,16 +2022,16 @@ async function abZip(D, say) {
       if (od && Array.isArray(od.o_seiten))
         od.o_seiten.forEach(function (pg, k) {
           z.file("Offerten/" + sn + "/Offerte_Seite" + (k + 1) + ".jpg", abB64(pg), { base64: true });
-          fileN++;
+          zz.fileN++;
         });
     } catch (e) {
-      bad("Offerte " + nr + " nicht gelesen");
+      abZipBad(zz, "Offerte " + nr + " nicht gelesen");
     }
     for (let kk = 0; kk < 2; kk++) {
       const kd = ["rapport", "regie"][kk];
       try {
         const fl = await sb.rpc("foto_list_site", { p_kind: kd, p_site: nr });
-        if (fl.error && lerr(fl.error)) bad("Fotoliste " + nr + " nicht gelesen", 1);
+        if (fl.error && abZipLerr(fl.error)) abZipBad(zz, "Fotoliste " + nr + " nicht gelesen", 1);
         if (!fl.error && Array.isArray(fl.data))
           for (let u = 0; u < fl.data.length; u++) {
             const x = fl.data[u];
@@ -1900,23 +2043,25 @@ async function abZip(D, say) {
               z.file("Fotos/" + sn + "/" + kd + "/" + abName((pr[2] || "") + "_" + x.id) + ".jpg", abB64(fd.data), {
                 base64: true
               });
-              fileN++;
+              zz.fileN++;
             } catch (e) {
-              bad("Foto " + x.id + " (" + nr + ") nicht gelesen", 1);
+              abZipBad(zz, "Foto " + x.id + " (" + nr + ") nicht gelesen", 1);
             }
           }
       } catch (e) {
-        bad("Fotoliste " + nr + " nicht gelesen", 1);
+        abZipBad(zz, "Fotoliste " + nr + " nicht gelesen", 1);
       }
     }
   }
-  let eIds =
-    null; /* Rapport-Eingang des Jahres (gesendete Wochenrapporte als PDF); null = SQL «Jahresabschluss_SQL_2» fehlt, dann wird er auch nicht aufgeräumt */
+}
+
+/* Rapport-Eingang mit PDF */
+async function abZipEingang(say, zz, yy, z, J) {
   try {
     say("Rapport-Eingang wird gelesen …");
     const er = await sb.rpc("eingang_alt", { p_start: yy + 1 + "-01-01" });
     if (er.error) {
-      if (lerr(er.error)) bad("Rapport-Eingang nicht gelesen: " + sharedMsg(er.error), 1);
+      if (abZipLerr(er.error)) abZipBad(zz, "Rapport-Eingang nicht gelesen: " + sharedMsg(er.error), 1);
     } else {
       let el0 = er.data || [],
         okIds = [];
@@ -1926,9 +2071,9 @@ async function abZip(D, say) {
       try {
         const br = await sb.rpc("rapport_belege_alt", { p_start: yy + 1 + "-01-01" });
         if (br.error) {
-          if (lerr(br.error)) {
+          if (abZipLerr(br.error)) {
             bOk = false;
-            bad("Spesenbelege-PDFs nicht gelesen: " + sharedMsg(br.error), 1);
+            abZipBad(zz, "Spesenbelege-PDFs nicht gelesen: " + sharedMsg(br.error), 1);
           }
         } else
           (br.data || []).forEach(function (x) {
@@ -1936,7 +2081,7 @@ async function abZip(D, say) {
           });
       } catch (e) {
         bOk = false;
-        bad("Spesenbelege-PDFs nicht gelesen", 1);
+        abZipBad(zz, "Spesenbelege-PDFs nicht gelesen", 1);
       }
       for (let ei = 0; ei < el0.length; ei++) {
         const ex = el0[ei];
@@ -1959,28 +2104,32 @@ async function abZip(D, say) {
             if (d2.error) throw 0;
           }
           z.file(base + ".pdf", dd.blob);
-          fileN++;
+          zz.fileN++;
           if (d2) {
             z.file(base + "_Spesenbelege.pdf", d2.blob);
-            fileN++;
+            zz.fileN++;
           }
           okIds.push(ex.id);
         } catch (e) {
-          bad("Rapport-PDF " + (ex.name || ex.email) + " " + ex.week + " nicht gelesen", 1);
+          abZipBad(zz, "Rapport-PDF " + (ex.name || ex.email) + " " + ex.week + " nicht gelesen", 1);
         }
       }
       if (!bOk) okIds = []; /* ohne gelesene Belege-Liste nichts löschen */
-      if (okIds.length === el0.length) eIds = okIds;
+      if (okIds.length === el0.length) zz.eIds = okIds;
     }
   } catch (e) {
-    bad("Rapport-Eingang nicht gelesen", 1);
+    abZipBad(zz, "Rapport-Eingang nicht gelesen", 1);
   }
+}
+
+/* Stempeldaten des Jahres als Tabelle */
+async function abZipStempel(say, zz, yy, z, von, bis, J) {
   try {
     /* Stempeldaten (Badge, QR, Handy) des Jahres als Tabelle; kein SQL nötig, die Abfrage gibt es schon */
     say("Stempeldaten werden gelesen …");
     const sd = await sb.rpc("st_admin_tage", { p_d1: von, p_d2: bis });
     if (sd.error) {
-      if (lerr(sd.error)) bad("Stempeldaten nicht gelesen: " + sharedMsg(sd.error), 1);
+      if (abZipLerr(sd.error)) abZipBad(zz, "Stempeldaten nicht gelesen: " + sharedMsg(sd.error), 1);
     } else {
       let sdr = sd.data || [],
         sk = null;
@@ -1990,10 +2139,10 @@ async function abZip(D, say) {
         if (!skr.error) {
           sk = skr.data || [];
           J.stempel_korrekturen = sk;
-        } else if (lerr(skr.error)) bad("Korrektur-Protokoll der Stempelzeiten nicht gelesen", 1);
+        } else if (abZipLerr(skr.error)) abZipBad(zz, "Korrektur-Protokoll der Stempelzeiten nicht gelesen", 1);
       } catch (e) {
         logFehler("Jahresabschluss: st_admin_korr", e);
-        bad("Korrektur-Protokoll der Stempelzeiten nicht gelesen", 1);
+        abZipBad(zz, "Korrektur-Protokoll der Stempelzeiten nicht gelesen", 1);
       }
       const zf = new Intl.DateTimeFormat("de-CH", {
         timeZone: "Europe/Zurich",
@@ -2009,7 +2158,8 @@ async function abZip(D, say) {
         return /[;"\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
       };
       const ln = [
-        "Datum;Name;E-Mail;Baustelle Nr;Baustelle;Ein;Aus;Pausen;Pause manuell (Min);Korrektur;Wechsel (Baustelle ab Uhrzeit)"
+        "Datum;Name;E-Mail;Baustelle Nr;Baustelle;Ein;Aus;Pausen;Pause manuell (Min);Korrektur;Wechsel " +
+          "(Baustelle ab Uhrzeit)"
       ];
       sdr.forEach(function (t) {
         const ps = (t.pausen || [])
@@ -2041,13 +2191,16 @@ async function abZip(D, say) {
         );
       });
       z.file("Stempeldaten_" + yy + ".csv", "\ufeff" + ln.join("\r\n"));
-      fileN++;
+      zz.fileN++;
       J.stempel_anzahl = sdr.length;
     }
   } catch (e) {
-    bad("Stempeldaten nicht gelesen", 1);
+    abZipBad(zz, "Stempeldaten nicht gelesen", 1);
   }
-  say("Excel wird erstellt …");
+}
+
+/* Gleitzeit-Jahresübersicht als PDF und Tabelle */
+async function abZipGleitzeit(D, say, zz, yy, z, firma, von, bis) {
   try {
     await expLoad(AB_JSZIP, function () {
       return window.JSZip;
@@ -2056,19 +2209,21 @@ async function abZip(D, say) {
     const xb = await expXlsx(X);
     z.file("Auswertung_" + yy + ".xlsx", xb);
   } catch (e) {
-    bad("Excel nicht erstellt: " + ((e && e.message) || e), 1);
+    abZipBad(zz, "Excel nicht erstellt: " + ((e && e.message) || e), 1);
   }
   say("Stundenübersicht (PDF) wird erstellt …");
   try {
     const pd = buildGleitYearPdf({ y: yy, P: D.P, emps: D.emps, tmps: D.tmps, kx: D.kx }, firma, "");
     if (!pd) throw new Error("PDF-Bibliothek nicht geladen");
-    if (pd.empty) bad("Stundenübersicht: keine Daten für das Jahr");
+    if (pd.empty) abZipBad(zz, "Stundenübersicht: keine Daten für das Jahr");
     else z.file("Stundenuebersicht_" + yy + ".pdf", pd.output("arraybuffer"));
   } catch (e) {
-    bad("Stundenübersicht nicht erstellt: " + ((e && e.message) || e), 1);
+    abZipBad(zz, "Stundenübersicht nicht erstellt: " + ((e && e.message) || e), 1);
   }
-  z.file("Sicherung_" + yy + ".json", JSON.stringify(J));
-  const carry = abCarry(D);
+}
+
+/* LIESMICH.txt im Archiv */
+function abZipLiesmich(zz, yy, z, firma, carry) {
   z.file(
     "LIESMICH.txt",
     "Archiv Wochenrapport " +
@@ -2100,17 +2255,18 @@ async function abZip(D, say) {
           return " " + (c.name || c.em) + ": Überstunden " + hmS(c.ue) + " Std.Min, Ferien " + c.tage + " Tage";
         })
         .join("\r\n") +
-      (fehler.length ? "\r\n\r\nHinweise:\r\n- " + fehler.join("\r\n- ") : "") +
+      (zz.fehler.length ? "\r\n\r\nHinweise:\r\n- " + zz.fehler.join("\r\n- ") : "") +
       "\r\n"
   );
-  say("ZIP-Datei wird gepackt …");
-  const blob = await z.generateAsync(
-    { type: "blob", compression: "DEFLATE", compressionOptions: { level: 3 } },
-    function (m) {
-      say("ZIP-Datei wird gepackt … " + Math.round(m.percent) + " %");
-    }
-  );
-  return { blob: blob, fehler: fehler, crit: crit, files: fileN, eIds: eIds };
+}
+
+function abZipBad(zz, t, c) {
+  zz.fehler.push(t);
+  if (c) zz.crit++;
+}
+
+function abZipLerr(e) {
+  return !!e && !/schema cache|could not find|does not exist/i.test(String(e.message || ""));
 }
 function abFallback(blob, fn, file) {
   /* ZIP zum Speichern anbieten (über dem Abschluss-Fenster) */
@@ -2137,18 +2293,20 @@ function abFallback(blob, fn, file) {
   const pp = so.querySelector("p");
   if (pp)
     pp.textContent =
-      "Tippe auf «Archiv speichern». Die ZIP-Datei landet im Ordner «Downloads» beziehungsweise unter «In Dateien sichern». Am PC entpacken und ablegen. " +
+      "Tippe auf «Archiv speichern». Die ZIP-Datei landet im Ordner «Downloads» beziehungsweise unter «In " +
+      "Dateien sichern». Am PC entpacken und ablegen. " +
       fn;
   Array.prototype.forEach.call(so.querySelectorAll("button"), function (bt) {
     if (/Vorschau/.test(bt.textContent)) bt.remove();
   });
 }
 function openAbschluss() {
+  const ctx = {};
   const old = $("abschl");
   if (old) old.remove();
   const now = new Date(),
     yy0 = now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1;
-  const yi = el("input", {
+  ctx.yi = el("input", {
     type: "number",
     inputmode: "numeric",
     min: "2020",
@@ -2158,361 +2316,415 @@ function openAbschluss() {
   });
   const b1 = el("button", { type: "button", "class": "btn primary", text: "1. Archiv erstellen und sichern" }),
     b2 = el("button", { type: "button", "class": "btn", text: "2. Übertrag prüfen" });
-  const cf = el("input", {
-      type: "text",
-      autocomplete: "off",
-      autocapitalize: "characters",
-      placeholder: "ABSCHLIESSEN",
-      "aria-label": "Zur Bestätigung ABSCHLIESSEN schreiben"
-    }),
-    b3 = el("button", { type: "button", "class": "btn primary", text: "3. Jahr abschliessen" }),
-    cl = el("button", { type: "button", "class": "btn", text: "Schliessen" });
-  let msg = el("div", { "class": "status", role: "status" }),
-    tab = el("div", {}),
-    D = null,
-    arch = false,
-    archY = 0,
-    archSig = "",
-    archE = null,
-    U = { u: {}, fehler: "" };
-  const sel = {}; /* laufende Baustellen: {Nr: true} */
-  b3.disabled = true;
-  function abSig(d) {
-    let t = JSON.stringify((d && d.rows) || []),
-      h = 0,
-      i;
-    for (i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
-    return t.length + ":" + h;
-  }
-  function say(t, c) {
-    msg.textContent = t;
-    msg.className = "status" + (c ? " " + c : "");
-  }
-  function upd() {
-    b3.disabled = !(arch && D && cf.value.trim().toUpperCase() === "ABSCHLIESSEN");
-  }
-  cf.addEventListener("input", upd);
-  yi.addEventListener("input", function () {
-    arch = false;
-    upd();
+  ctx.cf = el("input", {
+    type: "text",
+    autocomplete: "off",
+    autocapitalize: "characters",
+    placeholder: "ABSCHLIESSEN",
+    "aria-label": "Zur Bestätigung ABSCHLIESSEN schreiben"
   });
-  function yr() {
-    const v = parseInt(yi.value, 10);
-    return v >= 2020 && v <= 2100 ? v : 0;
-  }
-  function guard() {
-    if (isDemo()) {
-      say(DEMO_MSG, "bad");
-      return false;
-    }
-    if (!sb || !user || !navigator.onLine) {
-      say("Dafür brauchst du Internet und die Anmeldung.", "bad");
-      return false;
-    }
-    if (!yr()) {
-      say("Bitte ein gültiges Jahr eingeben.", "bad");
-      return false;
-    }
-    return true;
-  }
-  async function load() {
-    try {
-      await flush();
-    } catch (e) {
-      logFehler("10_stunden load", e);
-    }
-    D = await abData(yr());
-    U = await uebListe();
-    return D;
-  }
-  function showCarry() {
-    tab.textContent = "";
-    const C = abCarry(D);
-    tab.appendChild(el("div", { "class": "lbl", style: "margin-top:10px", text: "Übertrag ins Jahr " + (D.y + 1) }));
-    if (!C.length) tab.appendChild(el("div", { "class": "status", text: "Keine Mitarbeiter mit Daten gefunden." }));
-    C.forEach(function (c) {
-      tab.appendChild(
-        el("div", { "class": "srow stack", style: "font-variant-numeric:tabular-nums" }, [
-          el("b", { text: c.name || c.em }),
-          el("div", {
-            "class": "status",
-            text:
-              "Überstunden " +
-              hmS(c.ue) +
-              " Std.Min · Ferien " +
-              c.tage +
-              " Tage" +
-              (c.fa ? " · Anspruch bleibt " + c.fa + " Tage" : "")
-          })
-        ])
-      );
-    });
-    tab.appendChild(
-      el("div", {
-        "class": "status",
-        text:
-          "Diese Werte werden als Konten " +
-          (D.y + 1) +
-          " gespeichert (bereits eingetragene Werte für dieses Jahr werden ersetzt). Den Ferienanspruch " +
-          (D.y + 1) +
-          " prüfst du danach unter «Stunden pro Mitarbeiter» → «Konten bearbeiten»."
-      })
-    );
-    tab.appendChild(jafListe(D.y, D, U, sel));
-  }
-  b1.addEventListener("click", async function () {
-    if (!guard()) return;
-    b1.disabled = true;
-    arch = false;
-    upd();
-    try {
-      say("Daten werden geladen …");
-      await load();
-      const R = await abZip(D, function (t) {
-        say(t);
-      });
-      let fn = "Archiv_" + D.y + "_Wochenrapport.zip",
-        file = null;
-      try {
-        file = new File([R.blob], fn, { type: "application/zip" });
-      } catch (e) {
-        logFehler("10_stunden b1 click", e);
-      }
-      let archOk = !R.crit,
-        shared = true;
-      if (R.crit) {
-        say(
-          "Das Archiv ist unvollständig (" +
-            R.fehler.slice(0, 3).join("; ") +
-            "). Bitte nochmals versuchen, bevor du abschliesst.",
-          "bad"
-        );
-      }
-      if (isMobile() && file && navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
-        try {
-          await navigator.share({ files: [file], title: fn });
-        } catch (e) {
-          if (e && e.name === "AbortError") shared = false;
-          else abFallback(R.blob, fn, file);
-        }
-      } else abFallback(R.blob, fn, file);
-      if (archOk && shared) {
-        arch = true;
-        archY = D.y;
-        archSig = abSig(D);
-        archE = R.eIds;
-        say(
-          "Archiv fertig (" +
-            Math.round((R.blob.size / 1024 / 1024) * 10) / 10 +
-            " MB, " +
-            R.files +
-            " Dateien)" +
-            (R.fehler.length
-              ? ". Hinweis: " +
-                R.fehler.length +
-                " Datei(en) konnten nicht gelesen werden, siehe LIESMICH.txt im Archiv."
-              : ".") +
-            " Bitte jetzt am PC ablegen und kontrollieren.",
-          "ok"
-        );
-      } else if (archOk) {
-        say(
-          "Das Teilen wurde abgebrochen, das Archiv ist nicht gesichert. Bitte nochmals «1. Archiv erstellen» tippen und die Datei speichern.",
-          "bad"
-        );
-      }
-      showCarry();
-    } catch (e) {
-      say("Das Archiv konnte nicht erstellt werden: " + ((e && e.message) || e), "bad");
-    } finally {
-      b1.disabled = false;
-      upd();
-    }
+  ctx.b3 = el("button", { type: "button", "class": "btn primary", text: "3. Jahr abschliessen" });
+  const cl = el("button", { type: "button", "class": "btn", text: "Schliessen" });
+  ctx.msg = el("div", { "class": "status", role: "status" });
+  ctx.tab = el("div", {});
+  ctx.D = null;
+  ctx.arch = false;
+  ctx.archY = 0;
+  ctx.archSig = "";
+  ctx.archE = null;
+  ctx.U = { u: {}, fehler: "" };
+  ctx.sel = {}; /* laufende Baustellen: {Nr: true} */
+  ctx.b3.disabled = true;
+
+  ctx.cf.addEventListener("input", abschlussUpd.bind(null, ctx));
+  ctx.yi.addEventListener("input", function () {
+    ctx.arch = false;
+    abschlussUpd(ctx);
   });
-  b2.addEventListener("click", async function () {
-    if (!guard()) return;
-    b2.disabled = true;
-    try {
-      say("Wird berechnet …");
-      await load();
-      showCarry();
-      if (arch && (D.y !== archY || abSig(D) !== archSig)) {
-        arch = false;
-        say("Seit dem Archiv haben sich Daten geändert. Bitte das Archiv nochmals erstellen.", "bad");
-      } else say("");
-    } catch (e) {
-      say((e && e.message) || String(e), "bad");
-    } finally {
-      b2.disabled = false;
-      upd();
-    }
+
+  b1.addEventListener("click", function () {
+    return abschlussArchiv(ctx, b1);
   });
-  b3.addEventListener("click", async function () {
-    if (!guard() || !D || !arch) return;
-    if (cf.value.trim().toUpperCase() !== "ABSCHLIESSEN") return;
-    if (Date.now() < new Date(D.y + "-12-20T00:00:00").getTime()) {
-      say(
-        "Zu früh: Der Jahresabschluss ist erst ab dem 20. Dezember " +
-          D.y +
-          " möglich. Das Archiv kannst du schon jetzt erstellen.",
-        "bad"
-      );
-      return;
-    }
-    b3.disabled = true;
-    b1.disabled = true;
-    b2.disabled = true;
-    try {
-      await load();
-      if (D.y !== archY || abSig(D) !== archSig) {
-        arch = false;
-        throw new Error(
-          "Seit dem Archiv haben sich Daten geändert. Bitte das Archiv nochmals erstellen. Es wurde nichts gelöscht."
-        );
-      }
-      const C = abCarry(D),
-        ny = D.y + 1;
-      if (archE && archE.length) {
-        /* Rapport-Eingang: seit dem Archiv darf nichts Neues dazugekommen sein, sonst ginge es verloren */
-        const er2 = await sb.rpc("eingang_alt", { p_start: ny + "-01-01" });
-        if (er2.error)
-          throw new Error("Rapport-Eingang nicht lesbar: " + sharedMsg(er2.error) + " Es wurde noch nichts gelöscht.");
-        if (
-          (er2.data || []).some(function (x) {
-            return archE.indexOf(x.id) < 0;
-          })
-        ) {
-          arch = false;
-          throw new Error(
-            "Seit dem Archiv sind neue Rapporte im Rapport-Eingang angekommen. Bitte das Archiv nochmals erstellen. Es wurde nichts gelöscht."
-          );
-        }
-      }
-      for (let i = 0; i < C.length; i++) {
-        say("Überträge werden gespeichert (" + (i + 1) + " von " + C.length + ") …");
-        const kr = await sb.rpc("konten_set", {
-          p_email: C[i].em,
-          p_jahr: ny,
-          p_ue: hmS(C[i].ue),
-          p_fa: C[i].fa,
-          p_fv: C[i].tage,
-          p_us: ""
-        });
-        if (kr.error)
-          throw new Error(
-            "Übertrag für " +
-              (C[i].name || C[i].em) +
-              " nicht gespeichert: " +
-              sharedMsg(kr.error) +
-              " Es wurde noch nichts gelöscht."
-          );
-      }
-      let weiter = [],
-        stHint = "";
-      if (Object.keys(sel).length) {
-        say("Laufende Baustellen werden vorbereitet …");
-        const st = await stPull(D.y + "-01-01", D.y + "-12-31");
-        if (!st)
-          stHint =
-            " Die Stempelzeiten der Temporären konnten nicht gelesen werden; der Übertrag der Baustellen enthält nur die Wochenrapporte.";
-        weiter = uebPayload(D, st, sel);
-      }
-      say("Jahr wird abgeschlossen …");
-      const ar = await sb.rpc("jahresabschluss2", {
-        p_start: ny + "-01-01",
-        p_confirm: "ABSCHLIESSEN",
-        p_weiter: weiter
-      });
-      if (ar.error)
-        throw new Error(
-          rpcFehlt(ar.error)
-            ? "In Supabase fehlt noch das SQL «8_Baustellen_SQL_1_Weiterfuehren». Die Überträge sind gespeichert, gelöscht wurde nichts."
-            : sharedMsg(ar.error)
-        );
-      const nW = (ar.data && ar.data.weiter) || 0;
-      let eTxt = "";
-      if (archE && archE.length) {
-        /* gesendete Rapporte des alten Jahres samt PDF entfernen (sie liegen im Archiv) */
-        try {
-          const ea = await sb.rpc("eingang_abschluss", { p_start: ny + "-01-01", p_ids: archE });
-          if (ea.error) throw ea.error;
-          const eps = ea.data || [];
-          for (let pi = 0; pi < eps.length; pi++) await spRemove(eps[pi]);
-          eTxt = " Der Rapport-Eingang des alten Jahres (" + eps.length + " Rapporte) ist entfernt.";
-        } catch (e) {
-          eTxt = " Der Rapport-Eingang konnte nicht aufgeräumt werden (" + sharedMsg(e) + "). Er liegt im Archiv.";
-        }
-      } else if (archE === null)
-        eTxt = " Der Rapport-Eingang blieb stehen, weil das SQL «Jahresabschluss_SQL_2» in Supabase noch fehlt.";
-      try {
-        await spSweep();
-      } catch (e) {
-        logFehler("10_stunden b3 click", e);
-      }
-      try {
-        await pullAll();
-      } catch (e) {
-        logFehler("10_stunden b3 click", e);
-      }
-      arch = false;
-      archE = null;
-      tab.textContent = "";
-      cf.value = "";
-      say(
-        "Jahr " +
-          D.y +
-          " ist abgeschlossen. Die Überträge für " +
-          ny +
-          " sind gespeichert. Baustellen, Rapporte und Stunden " +
-          D.y +
-          " sind entfernt" +
-          (nW ? ", ausser bei " + nW + " laufenden Baustellen (Stunden " + D.y + " als Übertrag gespeichert)" : "") +
-          "; auf den Geräten verschwinden die alten Wochen beim nächsten Start der App." +
-          eTxt +
-          stHint +
-          jafNeuText(ar.data),
-        "ok"
-      );
-      toast("Jahr abgeschlossen ✓");
-      jafCheck(true);
-    } catch (e) {
-      say((e && e.message) || String(e), "bad");
-    } finally {
-      b1.disabled = false;
-      b2.disabled = false;
-      upd();
-    }
+  b2.addEventListener("click", function () {
+    return abschlussUebertrag(ctx, b2);
+  });
+  ctx.b3.addEventListener("click", function () {
+    return abschlussAbschliessen(ctx, b1, b2);
   });
   const sheet = el("div", { "class": "sheet", style: "max-height:90vh;overflow:auto" }, [
     el("h2", { text: "Jahresabschluss" }),
     el("p", {
-      text: "So beginnt das neue Jahr leer. Zuerst das Archiv des alten Jahres auf dem Gerät sichern, dann den Übertrag prüfen, zuletzt abschliessen. Es bleiben nur Mitarbeiter, Überstunden und Ferien (als Übertrag) sowie die Einstellungen. Alles andere (Baustellen, Stunden, Rapporte, Regie, Offerten, Dateien, Fotos, gesendete Rapporte im Rapport-Eingang) wird entfernt. Die Stempeldaten kommen als Tabelle ins Archiv, bleiben aber in der App stehen, ebenso das Pensum. Laufende Baustellen hakst du nach dem Archiv an: Sie bleiben ganz erhalten, ihre Stunden gehen als Übertrag ins neue Jahr."
+      text:
+        "So beginnt das neue Jahr leer. Zuerst das Archiv des alten Jahres auf dem Gerät sichern, dann den " +
+        "Übertrag prüfen, zuletzt abschliessen. Es bleiben nur Mitarbeiter, Überstunden und Ferien (als " +
+        "Übertrag) sowie die Einstellungen. Alles andere (Baustellen, Stunden, Rapporte, Regie, Offerten, " +
+        "Dateien, Fotos, gesendete Rapporte im Rapport-Eingang) wird entfernt. Die Stempeldaten kommen als " +
+        "Tabelle ins Archiv, bleiben aber in der App stehen, ebenso das Pensum. Laufende Baustellen hakst " +
+        "du nach dem Archiv an: Sie bleiben ganz erhalten, ihre Stunden gehen als Übertrag ins neue Jahr."
     }),
-    el("label", {}, [el("span", { "class": "lbl", text: "Jahr, das abgeschlossen wird" }), yi]),
+    el("label", {}, [el("span", { "class": "lbl", text: "Jahr, das abgeschlossen wird" }), ctx.yi]),
     el("div", { "class": "actions", style: "flex-direction:column;align-items:stretch;margin-top:8px" }, [b1, b2]),
-    tab,
+    ctx.tab,
     el("label", { style: "margin-top:12px" }, [
       el("span", { "class": "lbl", text: "Zur Bestätigung ABSCHLIESSEN schreiben (nicht rückgängig zu machen)" }),
-      cf
+      ctx.cf
     ]),
-    el("div", { "class": "actions", style: "flex-direction:column;align-items:stretch;margin-top:8px" }, [b3, cl]),
-    msg
+    el("div", { "class": "actions", style: "flex-direction:column;align-items:stretch;margin-top:8px" }, [ctx.b3, cl]),
+    ctx.msg
   ]);
-  const ov = el(
+  ctx.ov = el(
     "div",
     { "class": "overlay sites", id: "abschl", role: "dialog", "aria-modal": "true", "aria-label": "Jahresabschluss" },
     [sheet]
   );
-  ov.style.zIndex = "60";
-  function shut() {
-    ov.remove();
-  }
-  cl.addEventListener("click", shut);
-  ov.addEventListener("click", function (e) {
-    if (e.target === ov) shut();
+  ctx.ov.style.zIndex = "60";
+
+  cl.addEventListener("click", abschlussShut.bind(null, ctx));
+  ctx.ov.addEventListener("click", function (e) {
+    if (e.target === ctx.ov) abschlussShut(ctx);
   });
-  document.body.appendChild(ov);
-  jafFenster({ ov, yi, b1, b2, b3, cf, tab, msg, sel, say, load, guard });
+  document.body.appendChild(ctx.ov);
+  jafFenster({
+    ov: ctx.ov,
+    yi: ctx.yi,
+    b1,
+    b2,
+    b3: ctx.b3,
+    cf: ctx.cf,
+    tab: ctx.tab,
+    msg: ctx.msg,
+    sel: ctx.sel,
+    say: abschlussSay.bind(null, ctx),
+    load: abschlussLoad.bind(null, ctx),
+    guard: abschlussGuard.bind(null, ctx)
+  });
+}
+
+/* 1. Archiv erstellen und sichern */
+async function abschlussArchiv(ctx, b1) {
+  if (!abschlussGuard(ctx)) return;
+  b1.disabled = true;
+  ctx.arch = false;
+  abschlussUpd(ctx);
+  try {
+    abschlussSay(ctx, "Daten werden geladen …");
+    await abschlussLoad(ctx);
+    const R = await abZip(ctx.D, function (t) {
+      abschlussSay(ctx, t);
+    });
+    let fn = "Archiv_" + ctx.D.y + "_Wochenrapport.zip",
+      file = null;
+    try {
+      file = new File([R.blob], fn, { type: "application/zip" });
+    } catch (e) {
+      logFehler("10_stunden b1 click", e);
+    }
+    let archOk = !R.crit,
+      shared = true;
+    if (R.crit) {
+      abschlussSay(
+        ctx,
+        "Das Archiv ist unvollständig (" +
+          R.fehler.slice(0, 3).join("; ") +
+          "). Bitte nochmals versuchen, bevor du abschliesst.",
+        "bad"
+      );
+    }
+    if (isMobile() && file && navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+      try {
+        await navigator.share({ files: [file], title: fn });
+      } catch (e) {
+        if (e && e.name === "AbortError") shared = false;
+        else abFallback(R.blob, fn, file);
+      }
+    } else abFallback(R.blob, fn, file);
+    if (archOk && shared) {
+      ctx.arch = true;
+      ctx.archY = ctx.D.y;
+      ctx.archSig = abschlussAbSig(ctx.D);
+      ctx.archE = R.eIds;
+      abschlussSay(
+        ctx,
+        "Archiv fertig (" +
+          Math.round((R.blob.size / 1024 / 1024) * 10) / 10 +
+          " MB, " +
+          R.files +
+          " Dateien)" +
+          (R.fehler.length
+            ? ". Hinweis: " + R.fehler.length + " Datei(en) konnten nicht gelesen werden, siehe LIESMICH.txt im Archiv."
+            : ".") +
+          " Bitte jetzt am PC ablegen und kontrollieren.",
+        "ok"
+      );
+    } else if (archOk) {
+      abschlussSay(
+        ctx,
+        "Das Teilen wurde abgebrochen, das Archiv ist nicht gesichert. Bitte nochmals «1. Archiv erstellen» " +
+          "tippen und die Datei speichern.",
+        "bad"
+      );
+    }
+    abschlussShowCarry(ctx);
+  } catch (e) {
+    abschlussSay(ctx, "Das Archiv konnte nicht erstellt werden: " + ((e && e.message) || e), "bad");
+  } finally {
+    b1.disabled = false;
+    abschlussUpd(ctx);
+  }
+}
+
+/* 2. Übertrag prüfen */
+async function abschlussUebertrag(ctx, b2) {
+  if (!abschlussGuard(ctx)) return;
+  b2.disabled = true;
+  try {
+    abschlussSay(ctx, "Wird berechnet …");
+    await abschlussLoad(ctx);
+    abschlussShowCarry(ctx);
+    if (ctx.arch && (ctx.D.y !== ctx.archY || abschlussAbSig(ctx.D) !== ctx.archSig)) {
+      ctx.arch = false;
+      abschlussSay(ctx, "Seit dem Archiv haben sich Daten geändert. Bitte das Archiv nochmals erstellen.", "bad");
+    } else abschlussSay(ctx, "");
+  } catch (e) {
+    abschlussSay(ctx, (e && e.message) || String(e), "bad");
+  } finally {
+    b2.disabled = false;
+    abschlussUpd(ctx);
+  }
+}
+
+/* 3. Jahr abschliessen (nicht umkehrbar, mit Rückfrage) */
+async function abschlussAbschliessen(ctx, b1, b2) {
+  if (!abschlussGuard(ctx) || !ctx.D || !ctx.arch) return;
+  if (ctx.cf.value.trim().toUpperCase() !== "ABSCHLIESSEN") return;
+  if (Date.now() < new Date(ctx.D.y + "-12-20T00:00:00").getTime()) {
+    abschlussSay(
+      ctx,
+      "Zu früh: Der Jahresabschluss ist erst ab dem 20. Dezember " +
+        ctx.D.y +
+        " möglich. Das Archiv kannst du schon jetzt erstellen.",
+      "bad"
+    );
+    return;
+  }
+  ctx.b3.disabled = true;
+  b1.disabled = true;
+  b2.disabled = true;
+  try {
+    await abschlussLoad(ctx);
+    if (ctx.D.y !== ctx.archY || abschlussAbSig(ctx.D) !== ctx.archSig) {
+      ctx.arch = false;
+      throw new Error(
+        "Seit dem Archiv haben sich Daten geändert. Bitte das Archiv nochmals erstellen. Es wurde nichts gelöscht."
+      );
+    }
+    const C = abCarry(ctx.D),
+      ny = ctx.D.y + 1;
+    if (ctx.archE && ctx.archE.length) {
+      /* Rapport-Eingang: seit dem Archiv darf nichts Neues dazugekommen sein, sonst ginge es verloren */
+      const er2 = await sb.rpc("eingang_alt", { p_start: ny + "-01-01" });
+      if (er2.error)
+        throw new Error("Rapport-Eingang nicht lesbar: " + sharedMsg(er2.error) + " Es wurde noch nichts gelöscht.");
+      if (
+        (er2.data || []).some(function (x) {
+          return ctx.archE.indexOf(x.id) < 0;
+        })
+      ) {
+        ctx.arch = false;
+        throw new Error(
+          "Seit dem Archiv sind neue Rapporte im Rapport-Eingang angekommen. Bitte das Archiv nochmals " +
+            "erstellen. Es wurde nichts gelöscht."
+        );
+      }
+    }
+    for (let i = 0; i < C.length; i++) {
+      abschlussSay(ctx, "Überträge werden gespeichert (" + (i + 1) + " von " + C.length + ") …");
+      const kr = await sb.rpc("konten_set", {
+        p_email: C[i].em,
+        p_jahr: ny,
+        p_ue: hmS(C[i].ue),
+        p_fa: C[i].fa,
+        p_fv: C[i].tage,
+        p_us: ""
+      });
+      if (kr.error)
+        throw new Error(
+          "Übertrag für " +
+            (C[i].name || C[i].em) +
+            " nicht gespeichert: " +
+            sharedMsg(kr.error) +
+            " Es wurde noch nichts gelöscht."
+        );
+    }
+    let weiter = [],
+      stHint = "";
+    if (Object.keys(ctx.sel).length) {
+      abschlussSay(ctx, "Laufende Baustellen werden vorbereitet …");
+      const st = await stPull(ctx.D.y + "-01-01", ctx.D.y + "-12-31");
+      if (!st)
+        stHint =
+          " Die Stempelzeiten der Temporären konnten nicht gelesen werden; der Übertrag der Baustellen " +
+          "enthält nur die Wochenrapporte.";
+      weiter = uebPayload(ctx.D, st, ctx.sel);
+    }
+    abschlussSay(ctx, "Jahr wird abgeschlossen …");
+    const ar = await sb.rpc("jahresabschluss2", {
+      p_start: ny + "-01-01",
+      p_confirm: "ABSCHLIESSEN",
+      p_weiter: weiter
+    });
+    if (ar.error)
+      throw new Error(
+        rpcFehlt(ar.error)
+          ? "In Supabase fehlt noch das SQL «8_Baustellen_SQL_1_Weiterfuehren». Die Überträge sind " +
+            "gespeichert, gelöscht wurde nichts."
+          : sharedMsg(ar.error)
+      );
+    const nW = (ar.data && ar.data.weiter) || 0;
+    let eTxt = "";
+    if (ctx.archE && ctx.archE.length) {
+      /* gesendete Rapporte des alten Jahres samt PDF entfernen (sie liegen im Archiv) */
+      try {
+        const ea = await sb.rpc("eingang_abschluss", { p_start: ny + "-01-01", p_ids: ctx.archE });
+        if (ea.error) throw ea.error;
+        const eps = ea.data || [];
+        for (let pi = 0; pi < eps.length; pi++) await spRemove(eps[pi]);
+        eTxt = " Der Rapport-Eingang des alten Jahres (" + eps.length + " Rapporte) ist entfernt.";
+      } catch (e) {
+        eTxt = " Der Rapport-Eingang konnte nicht aufgeräumt werden (" + sharedMsg(e) + "). Er liegt im Archiv.";
+      }
+    } else if (ctx.archE === null)
+      eTxt = " Der Rapport-Eingang blieb stehen, weil das SQL «Jahresabschluss_SQL_2» in Supabase noch fehlt.";
+    try {
+      await spSweep();
+    } catch (e) {
+      logFehler("10_stunden b3 click", e);
+    }
+    try {
+      await pullAll();
+    } catch (e) {
+      logFehler("10_stunden b3 click", e);
+    }
+    ctx.arch = false;
+    ctx.archE = null;
+    ctx.tab.textContent = "";
+    ctx.cf.value = "";
+    abschlussSay(
+      ctx,
+      "Jahr " +
+        ctx.D.y +
+        " ist abgeschlossen. Die Überträge für " +
+        ny +
+        " sind gespeichert. Baustellen, Rapporte und Stunden " +
+        ctx.D.y +
+        " sind entfernt" +
+        (nW ? ", ausser bei " + nW + " laufenden Baustellen (Stunden " + ctx.D.y + " als Übertrag gespeichert)" : "") +
+        "; auf den Geräten verschwinden die alten Wochen beim nächsten Start der App." +
+        eTxt +
+        stHint +
+        jafNeuText(ar.data),
+      "ok"
+    );
+    toast("Jahr abgeschlossen ✓");
+    jafCheck(true);
+  } catch (e) {
+    abschlussSay(ctx, (e && e.message) || String(e), "bad");
+  } finally {
+    b1.disabled = false;
+    b2.disabled = false;
+    abschlussUpd(ctx);
+  }
+}
+
+function abschlussAbSig(d) {
+  let t = JSON.stringify((d && d.rows) || []),
+    h = 0,
+    i;
+  for (i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
+  return t.length + ":" + h;
+}
+
+function abschlussSay(ctx, t, c) {
+  ctx.msg.textContent = t;
+  ctx.msg.className = "status" + (c ? " " + c : "");
+}
+
+function abschlussUpd(ctx) {
+  ctx.b3.disabled = !(ctx.arch && ctx.D && ctx.cf.value.trim().toUpperCase() === "ABSCHLIESSEN");
+}
+
+function abschlussYr(ctx) {
+  const v = parseInt(ctx.yi.value, 10);
+  return v >= 2020 && v <= 2100 ? v : 0;
+}
+
+function abschlussGuard(ctx) {
+  if (isDemo()) {
+    abschlussSay(ctx, DEMO_MSG, "bad");
+    return false;
+  }
+  if (!sb || !user || !navigator.onLine) {
+    abschlussSay(ctx, "Dafür brauchst du Internet und die Anmeldung.", "bad");
+    return false;
+  }
+  if (!abschlussYr(ctx)) {
+    abschlussSay(ctx, "Bitte ein gültiges Jahr eingeben.", "bad");
+    return false;
+  }
+  return true;
+}
+
+async function abschlussLoad(ctx) {
+  try {
+    await flush();
+  } catch (e) {
+    logFehler("10_stunden load", e);
+  }
+  ctx.D = await abData(abschlussYr(ctx));
+  ctx.U = await uebListe();
+  return ctx.D;
+}
+
+function abschlussShowCarry(ctx) {
+  ctx.tab.textContent = "";
+  const C = abCarry(ctx.D);
+  ctx.tab.appendChild(
+    el("div", { "class": "lbl", style: "margin-top:10px", text: "Übertrag ins Jahr " + (ctx.D.y + 1) })
+  );
+  if (!C.length) ctx.tab.appendChild(el("div", { "class": "status", text: "Keine Mitarbeiter mit Daten gefunden." }));
+  C.forEach(function (c) {
+    ctx.tab.appendChild(
+      el("div", { "class": "srow stack", style: "font-variant-numeric:tabular-nums" }, [
+        el("b", { text: c.name || c.em }),
+        el("div", {
+          "class": "status",
+          text:
+            "Überstunden " +
+            hmS(c.ue) +
+            " Std.Min · Ferien " +
+            c.tage +
+            " Tage" +
+            (c.fa ? " · Anspruch bleibt " + c.fa + " Tage" : "")
+        })
+      ])
+    );
+  });
+  ctx.tab.appendChild(
+    el("div", {
+      "class": "status",
+      text:
+        "Diese Werte werden als Konten " +
+        (ctx.D.y + 1) +
+        " gespeichert (bereits eingetragene Werte für dieses Jahr werden ersetzt). Den Ferienanspruch " +
+        (ctx.D.y + 1) +
+        " prüfst du danach unter «Stunden pro Mitarbeiter» → «Konten bearbeiten»."
+    })
+  );
+  ctx.tab.appendChild(jafListe(ctx.D.y, ctx.D, ctx.U, ctx.sel));
+}
+
+function abschlussShut(ctx) {
+  ctx.ov.remove();
 }
 function openLegal() {
   const old = $("legal");
@@ -2520,51 +2732,87 @@ function openLegal() {
   const T = [
     [
       "Privater Testbetrieb",
-      "«Wochenrapport» von Bader Design (David Bader, Stüdlerstrasse 23, 8913 Ottenbach, Tel. 079 889 89 46, davidbader@gmx.ch) ist ein privater Test mit einem kleinen, persönlich eingeladenen Personenkreis. Es gibt keinen Anspruch auf Verfügbarkeit, Richtigkeit, Support oder Weiterbetrieb. Die Nutzung erfolgt auf eigenes Risiko. Die App kann jederzeit geändert, unterbrochen oder eingestellt werden."
+      "«Wochenrapport» von Bader Design (David Bader, Stüdlerstrasse 23, 8913 Ottenbach, Tel. 079 889 89 " +
+        "46, davidbader@gmx.ch) ist ein privater Test mit einem kleinen, persönlich eingeladenen " +
+        "Personenkreis. Es gibt keinen Anspruch auf Verfügbarkeit, Richtigkeit, Support oder Weiterbetrieb. " +
+        "Die Nutzung erfolgt auf eigenes Risiko. Die App kann jederzeit geändert, unterbrochen oder eingestellt werden."
     ],
     [
       "Berechnungen sind unverbindlich",
-      "Stunden, Pausen, Reisezeiten, Überstunden, Saldi, Regie-Auswertungen und Kalkulationen sind Hilfsmittel und nicht rechtsverbindlich. Massgebend sind die offiziellen Unterlagen des Arbeitgebers. Bitte Eingaben prüfen, bevor ein Rapport oder PDF weitergegeben wird, und wichtige Daten zusätzlich über «Sicherung» speichern."
+      "Stunden, Pausen, Reisezeiten, Überstunden, Saldi, Regie-Auswertungen und Kalkulationen sind " +
+        "Hilfsmittel und nicht rechtsverbindlich. Massgebend sind die offiziellen Unterlagen des " +
+        "Arbeitgebers. Bitte Eingaben prüfen, bevor ein Rapport oder PDF weitergegeben wird, und wichtige " +
+        "Daten zusätzlich über «Sicherung» speichern."
     ],
     [
       "Haftung",
-      "Der Anbieter haftet, soweit gesetzlich zulässig, nicht für Schäden aus der Nutzung oder Nichtnutzung der App. Dazu zählen falsche oder fehlende Berechnungen, Datenverlust, Ausfälle, weitergegebene Rapporte und PDFs, Ausfälle von Drittdiensten sowie indirekte Schäden. Vorbehalten bleiben Absicht und grobe Fahrlässigkeit."
+      "Der Anbieter haftet, soweit gesetzlich zulässig, nicht für Schäden aus der Nutzung oder Nichtnutzung " +
+        "der App. Dazu zählen falsche oder fehlende Berechnungen, Datenverlust, Ausfälle, weitergegebene " +
+        "Rapporte und PDFs, Ausfälle von Drittdiensten sowie indirekte Schäden. Vorbehalten bleiben Absicht " +
+        "und grobe Fahrlässigkeit."
     ],
     [
       "Pflichten",
-      "Zugangsdaten geheim halten, keine fremden Konten oder Daten nutzen, keine unnötigen Personendaten Dritter erfassen. Der Zugang kann jederzeit gesperrt oder gelöscht werden. Es gilt Schweizer Recht, Gerichtsstand Zürich."
+      "Zugangsdaten geheim halten, keine fremden Konten oder Daten nutzen, keine unnötigen Personendaten " +
+        "Dritter erfassen. Der Zugang kann jederzeit gesperrt oder gelöscht werden. Es gilt Schweizer " +
+        "Recht, Gerichtsstand Zürich."
     ],
     [
       "Datenschutz: welche Daten",
-      "Konto (E-Mail, Name, Rolle, Passwort nur verschlüsselt), Arbeitszeiten, Absenzen, Baustellen, Wochen- und Regie-Rapporte, Fotos und Belege, Unterschriften, Kalkulationen, Offerten ohne Preise und Stundenvorgaben pro Baustelle sowie technische Angaben beim Aufruf (z. B. IP-Adresse). Keine Werbung, kein Tracking, keine Standortdaten."
+      "Konto (E-Mail, Name, Rolle, Passwort nur verschlüsselt), Arbeitszeiten, Absenzen, Baustellen, " +
+        "Wochen- und Regie-Rapporte, Fotos und Belege, Unterschriften, Kalkulationen, Offerten ohne Preise " +
+        "und Stundenvorgaben pro Baustelle sowie technische Angaben beim Aufruf (z. B. IP-Adresse). Keine " +
+        "Werbung, kein Tracking, keine Standortdaten."
     ],
     [
       "Offerten und Stundenvorgaben",
-      "Offerten werden als Foto oder PDF abgelegt. Die Preise werden zuvor auf dem eigenen Gerät abgedeckt; das ist nicht rückgängig zu machen, die Preise gelangen nie auf den Server. Die Offerte darf nur von Admin und Büro abgelegt oder gelöscht werden, alle Mitarbeitenden der Firma dürfen sie ansehen. Die Stundenvorgabe (Summe, Anteil, Stundensatz, Stunden) ist nur für Admin und Büro sichtbar. Es erfolgt keine Auswertung durch künstliche Intelligenz und keine Weitergabe an Dritte."
+      "Offerten werden als Foto oder PDF abgelegt. Die Preise werden zuvor auf dem eigenen Gerät abgedeckt; " +
+        "das ist nicht rückgängig zu machen, die Preise gelangen nie auf den Server. Die Offerte darf nur " +
+        "von Admin und Büro abgelegt oder gelöscht werden, alle Mitarbeitenden der Firma dürfen sie " +
+        "ansehen. Die Stundenvorgabe (Summe, Anteil, Stundensatz, Stunden) ist nur für Admin und Büro " +
+        "sichtbar. Es erfolgt keine Auswertung durch künstliche Intelligenz und keine Weitergabe an Dritte."
     ],
     [
       "Temporäre Personen",
-      "Temporäre Personen melden sich mit Code und PIN an, eine E-Mail-Adresse ist nicht nötig. Gespeichert werden Name, Code und die PIN nur verschlüsselt. Admin und Büro können den Zugang jederzeit sperren; bereits erfasste Rapporte bleiben bestehen."
+      "Temporäre Personen melden sich mit Code und PIN an, eine E-Mail-Adresse ist nicht nötig. Gespeichert " +
+        "werden Name, Code und die PIN nur verschlüsselt. Admin und Büro können den Zugang jederzeit " +
+        "sperren; bereits erfasste Rapporte bleiben bestehen."
     ],
     [
       "Jahreswechsel",
-      "Zum Jahresende sichert der Administrator die Daten des alten Jahres (Stunden, Baustellen, Rapporte, Regie, Offerten, Dateien, Fotos, gesendete Rapporte im Rapport-Eingang) als Archiv auf seinem Gerät. Danach werden sie aus der App entfernt. Nur Überstunden- und Ferienkonten werden ins neue Jahr übertragen. Das Archiv liegt allein beim Administrator beziehungsweise Arbeitgeber; für Auskunft oder Herausgabe genügt eine Mail an davidbader@gmx.ch."
+      "Zum Jahresende sichert der Administrator die Daten des alten Jahres (Stunden, Baustellen, Rapporte, " +
+        "Regie, Offerten, Dateien, Fotos, gesendete Rapporte im Rapport-Eingang) als Archiv auf seinem " +
+        "Gerät. Danach werden sie aus der App entfernt. Nur Überstunden- und Ferienkonten werden ins neue " +
+        "Jahr übertragen. Das Archiv liegt allein beim Administrator beziehungsweise Arbeitgeber; für " +
+        "Auskunft oder Herausgabe genügt eine Mail an davidbader@gmx.ch."
     ],
     [
       "Kamera",
-      "Die Kamera wird nur geöffnet, wenn Sie selbst auf «Foto» tippen, nie im Hintergrund. Alle Hilfsbibliotheken und Schriften liefert die App selbst aus; dafür werden keine Daten an weitere Anbieter übertragen."
+      "Die Kamera wird nur geöffnet, wenn Sie selbst auf «Foto» tippen, nie im Hintergrund. Alle " +
+        "Hilfsbibliotheken und Schriften liefert die App selbst aus; dafür werden keine Daten an weitere " +
+        "Anbieter übertragen."
     ],
     [
       "Wer die Daten sieht",
-      "Sie sehen Ihre eigenen Daten. Büro, Admin und Inhaber sehen je nach Rolle die Daten der Mitarbeitenden ihrer Firma. Der Anbieter hat als Entwickler und Betreiber technisch Zugriff auf alle Daten. Er nutzt ihn nur für Betrieb, Support und Fehlerbehebung und gibt die Daten nicht weiter. Rapporte und PDFs geben Sie selbst weiter."
+      "Sie sehen Ihre eigenen Daten. Büro, Admin und Inhaber sehen je nach Rolle die Daten der " +
+        "Mitarbeitenden ihrer Firma. Der Anbieter hat als Entwickler und Betreiber technisch Zugriff auf " +
+        "alle Daten. Er nutzt ihn nur für Betrieb, Support und Fehlerbehebung und gibt die Daten nicht " +
+        "weiter. Rapporte und PDFs geben Sie selbst weiter."
     ],
     [
       "Dienstleister",
-      "Supabase (Datenbank und Anmeldung, Standort Zürich), GitHub Pages (Bereitstellung der App). Dabei können Daten ins Ausland gelangen. Die Datenbank wird nachts automatisch gesichert. Die Sicherungen liegen in einem privaten Speicher bei GitHub und werden nach 30 Tagen gelöscht, eine gelöschte Person kann deshalb noch bis zu 30 Tage darin enthalten sein. Auf Ihrem Gerät speichert die App Einträge und einen Zwischenspeicher, damit sie auch ohne Empfang startet."
+      "Supabase (Datenbank und Anmeldung, Standort Zürich), GitHub Pages (Bereitstellung der App). Dabei " +
+        "können Daten ins Ausland gelangen. Die Datenbank wird nachts automatisch gesichert. Die " +
+        "Sicherungen liegen in einem privaten Speicher bei GitHub und werden nach 30 Tagen gelöscht, eine " +
+        "gelöschte Person kann deshalb noch bis zu 30 Tage darin enthalten sein. Auf Ihrem Gerät speichert " +
+        "die App Einträge und einen Zwischenspeicher, damit sie auch ohne Empfang startet."
     ],
     [
       "Ihre Rechte",
-      "Auskunft, Berichtigung, Löschung und Herausgabe Ihrer Daten sowie Widerruf einer Einwilligung: Mail an davidbader@gmx.ch. Beschwerde ist beim Eidg. Datenschutz- und Öffentlichkeitsbeauftragten (EDÖB) möglich. Bei Ende des Tests oder auf Verlangen werden die Daten gelöscht, soweit keine Aufbewahrungspflicht des Arbeitgebers besteht."
+      "Auskunft, Berichtigung, Löschung und Herausgabe Ihrer Daten sowie Widerruf einer Einwilligung: Mail " +
+        "an davidbader@gmx.ch. Beschwerde ist beim Eidg. Datenschutz- und Öffentlichkeitsbeauftragten " +
+        "(EDÖB) möglich. Bei Ende des Tests oder auf Verlangen werden die Daten gelöscht, soweit keine " +
+        "Aufbewahrungspflicht des Arbeitgebers besteht."
     ]
   ];
   const kids = [el("h2", { text: "Nutzung & Datenschutz" })];
@@ -2633,7 +2881,7 @@ function openFeiertage(y) {
     try {
       localStorage.setItem("wr2:kt", v);
     } catch (e) {
-      /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */
+      /* Gerätespeicher gesperrt: der bisherige Kanton bleibt */
     }
     openFeiertage(y);
   });
@@ -2652,7 +2900,9 @@ function openFeiertage(y) {
   const sheet = el("div", { "class": "sheet bil" }, [
     h,
     el("p", {
-      text: "Gesetzliche Feiertage. Sie sind bezahlt und werden im Soll nicht verlangt. Fällt ein Feiertag auf Samstag oder Sonntag, gibt es keinen Ausgleich."
+      text:
+        "Gesetzliche Feiertage. Sie sind bezahlt und werden im Soll nicht verlangt. Fällt ein Feiertag auf " +
+        "Samstag oder Sonntag, gibt es keinen Ausgleich."
     }),
     ktSel,
     ktInfo,
@@ -2746,7 +2996,9 @@ async function openPensum(pre) {
   const sheet = el("div", { "class": "sheet" }, [
     el("h2", { text: "Pensum festlegen" }),
     el("p", {
-      text: "Anstellung in % pro Mitarbeiter, mit «gilt ab Monat». Sie bleibt gültig, bis du sie änderst. Gilt für Sollstunden, bezahlte Feiertage und Absenzen. Der Mitarbeiter sieht sein Pensum nur."
+      text:
+        "Anstellung in % pro Mitarbeiter, mit «gilt ab Monat». Sie bleibt gültig, bis du sie änderst. Gilt " +
+        "für Sollstunden, bezahlte Feiertage und Absenzen. Der Mitarbeiter sieht sein Pensum nur."
     }),
     sel,
     list,
@@ -3125,7 +3377,8 @@ function buildGleitPdf(L, firma) {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     doc.text(
-      "Bader Design  ·  Stundenübersicht  ·  unverbindliche Hilfsrechnung, es gelten die offiziellen Unterlagen des Arbeitgebers",
+      "Bader Design  ·  Stundenübersicht  ·  unverbindliche Hilfsrechnung, es gelten die offiziellen " +
+        "Unterlagen des Arbeitgebers",
       mx,
       289
     );
@@ -3133,19 +3386,21 @@ function buildGleitPdf(L, firma) {
   }
   return doc;
 }
-/* Stundenübersicht für das ganze Jahr als PDF: pro Mitarbeiter eine Seite mit allen Monaten (oder nur ein Mitarbeiter) */
+/* Stundenübersicht für das ganze Jahr als PDF: pro Mitarbeiter eine Seite mit allen Monaten
+   (oder nur ein Mitarbeiter) */
 function buildGleitYearPdf(Y, firma, only) {
+  const pos = {};
   const J = window.jspdf && window.jspdf.jsPDF;
   if (!J) return null;
-  const doc = new J({ orientation: "portrait", unit: "mm", format: "a4" });
-  let mx = 16,
-    W = 178,
-    top = 26,
-    bottom = 280,
-    LH = 5.4,
-    y = top,
-    yr = Y.y;
-  const COLS = [
+  pos.doc = new J({ orientation: "portrait", unit: "mm", format: "a4" });
+  pos.mx = 16;
+  pos.W = 178;
+  pos.top = 26;
+  pos.bottom = 280;
+  pos.LH = 5.4;
+  pos.y = pos.top;
+  pos.yr = Y.y;
+  pos.COLS = [
     ["Monat", 34],
     ["Gearbeitet", 18],
     ["Absenzen", 18],
@@ -3156,87 +3411,22 @@ function buildGleitYearPdf(Y, firma, only) {
     ["Saldo", 18],
     ["Kumuliert", 18]
   ];
-  function head() {
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(16);
-    doc.text("Stundenübersicht " + yr + "  (Std. dezimal)", mx, 16);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(9);
-    doc.text((firma ? firma + "  ·  " : "") + "Stand " + dmy(new Date()), mx + W, 16, { align: "right" });
-    doc.setLineWidth(0.3);
-    doc.line(mx, 19.5, mx + W, 19.5);
-  }
-  function newPage() {
-    doc.addPage();
-    head();
-    y = top;
-  }
-  function title(name, em) {
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(13);
-    doc.text(name || em, mx, y + 4.5);
-    y += 7;
-    if (name && em) {
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(9);
-      doc.text(String(em), mx, y + 2.5);
-      y += 5;
-    }
-    y += 1;
-  }
-  function trow(cells, bold, line) {
-    let x = mx;
-    doc.setFont("helvetica", bold ? "bold" : "normal");
-    doc.setFontSize(9);
-    COLS.forEach(function (c, i) {
-      const v = cells[i] == null ? "" : String(cells[i]);
-      if (i === 0) doc.text(v, x + 1, y + 3.8);
-      else doc.text(v, x + c[1] - 1, y + 3.8, { align: "right" });
-      x += c[1];
-    });
-    y += LH;
-    if (line) {
-      doc.setLineWidth(line);
-      doc.line(mx, y - 0.6, mx + W, y - 0.6);
-    }
-  }
-  function row(l, v, b) {
-    doc.setFont("helvetica", b ? "bold" : "normal");
-    doc.setFontSize(10);
-    doc.text(String(l), mx + 3, y + 3.8);
-    doc.text(String(v), mx + W - 3, y + 3.8, { align: "right" });
-    y += LH;
-  }
-  function sec(t) {
-    y += 2;
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(9);
-    doc.text(t.toUpperCase(), mx + 3, y + 3.5);
-    y += LH;
-  }
-  function tg(m) {
-    return " (" + String(Math.round((m / 480) * 10) / 10).replace(".", ",") + " Tage)";
-  }
-  function room(h) {
-    if (y + h > bottom) newPage();
-  }
-  function find(mo, em) {
-    const a = Y.P[mo] || [];
-    for (let i = 0; i < a.length; i++) {
-      if (a[i].em === em) return a[i];
-    }
-    return null;
-  }
-  head();
+
+  gleitPdfHead(pos, firma);
   let first = true,
     any = false;
   Y.emps.forEach(function (e) {
     if (only && e.em !== only) return;
     any = true;
-    if (!first) newPage();
+    if (!first) gleitPdfNewPage(pos, firma);
     first = false;
-    title(e.name, e.em);
-    trow(["Monat", "Gearbeitet", "Absenzen", "Zuschläge", "Feiertage", "Ist", "Soll", "Saldo", "Kumuliert"], true, 0.3);
+    gleitPdfTitle(pos, e.name, e.em);
+    gleitPdfTrow(
+      pos,
+      ["Monat", "Gearbeitet", "Absenzen", "Zuschläge", "Feiertage", "Ist", "Soll", "Saldo", "Kumuliert"],
+      true,
+      0.3
+    );
     let sw = 0,
       sa = 0,
       sz = 0,
@@ -3247,9 +3437,9 @@ function buildGleitYearPdf(Y, firma, only) {
       kum = 0,
       lastO = null;
     for (let mo = 0; mo < 12; mo++) {
-      const o = find(mo, e.em);
+      const o = gleitPdfFind(Y, mo, e.em);
       if (!o || !o.has || !(o.work || o.abs || o.zus || o.fth || o.soll)) {
-        trow([MNAME[mo], "–"], false, 0.1);
+        gleitPdfTrow(pos, [MNAME[mo], "–"], false, 0.1);
         continue;
       }
       lastO = o;
@@ -3261,13 +3451,19 @@ function buildGleitYearPdf(Y, firma, only) {
       ss += o.soll;
       sm += o.saldo;
       kum = o.kum;
-      trow(
+      gleitPdfTrow(
+        pos,
         [MNAME[mo], hd(o.work), hd(o.abs), hd(o.zus), hd(o.fth), hd(o.ist), hd(o.soll), hdS(o.saldo), hdS(o.kum)],
         false,
         0.1
       );
     }
-    trow(["Total " + yr, hd(sw), hd(sa), hd(sz), hd(sf), hd(si), hd(ss), hdS(sm), hdS(kum)], true, 0.3);
+    gleitPdfTrow(
+      pos,
+      ["Total " + pos.yr, hd(sw), hd(sa), hd(sz), hd(sf), hd(si), hd(ss), hdS(sm), hdS(kum)],
+      true,
+      0.3
+    );
     const K = Y.kx[e.em] || {},
       ue0 = pmin(K.ue_vorjahr),
       us0 = pmin(K.ue_start),
@@ -3278,60 +3474,140 @@ function buildGleitYearPdf(Y, firma, only) {
         fer = o2.fer || 0,
         frj = o2.frj || 0;
       const vjAb = Math.min(frj, Math.max(ue0, 0));
-      room(60);
-      sec("Überstunden-Konto (Stand Ende des letzten Monats mit Daten)");
-      row("Überstunden letztes Jahr", hdS(ue0 - vjAb), 1);
-      row("Überstunden aktuelles Jahr", hdS(us0 + (o2.kum || 0) - frj + vjAb), 1);
-      if (frj) row("Frei bezogen (zuerst vom letzten Jahr abgezogen)", hdS(frj));
-      sec("Ferien-Konto");
-      row("Anspruch " + yr, hdS(fa) + tg(fa));
-      row("Übertrag letztes Jahr", hdS(fv0) + tg(fv0));
-      row("Bezogen", hdS(fer) + tg(fer));
-      row("Rest Ferien", hdS(fa + fv0 - fer) + tg(fa + fv0 - fer), 1);
+      gleitPdfRoom(pos, firma, 60);
+      gleitPdfSec(pos, "Überstunden-Konto (Stand Ende des letzten Monats mit Daten)");
+      gleitPdfRow(pos, "Überstunden letztes Jahr", hdS(ue0 - vjAb), 1);
+      gleitPdfRow(pos, "Überstunden aktuelles Jahr", hdS(us0 + (o2.kum || 0) - frj + vjAb), 1);
+      if (frj) gleitPdfRow(pos, "Frei bezogen (zuerst vom letzten Jahr abgezogen)", hdS(frj));
+      gleitPdfSec(pos, "Ferien-Konto");
+      gleitPdfRow(pos, "Anspruch " + pos.yr, hdS(fa) + gleitPdfTg(fa));
+      gleitPdfRow(pos, "Übertrag letztes Jahr", hdS(fv0) + gleitPdfTg(fv0));
+      gleitPdfRow(pos, "Bezogen", hdS(fer) + gleitPdfTg(fer));
+      gleitPdfRow(pos, "Rest Ferien", hdS(fa + fv0 - fer) + gleitPdfTg(fa + fv0 - fer), 1);
     }
   });
   if (!only && Y.tmps.length) {
-    if (!first) newPage();
+    if (!first) gleitPdfNewPage(pos, firma);
     first = false;
     any = true;
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(13);
-    doc.text("Temporäre · Gesamtzeit pro Monat", mx, y + 4.5);
-    y += 9;
+    pos.doc.setFont("helvetica", "bold");
+    pos.doc.setFontSize(13);
+    pos.doc.text("Temporäre · Gesamtzeit pro Monat", pos.mx, pos.y + 4.5);
+    pos.y += 9;
     Y.tmps.forEach(function (e) {
-      room(12 * LH + 14);
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(11);
-      doc.text(e.name || e.em, mx, y + 4);
-      y += 6.5;
+      gleitPdfRoom(pos, firma, 12 * pos.LH + 14);
+      pos.doc.setFont("helvetica", "bold");
+      pos.doc.setFontSize(11);
+      pos.doc.text(e.name || e.em, pos.mx, pos.y + 4);
+      pos.y += 6.5;
       let tot = 0;
       for (let mo = 0; mo < 12; mo++) {
-        const o = find(mo, e.em);
+        const o = gleitPdfFind(Y, mo, e.em);
         if (o && o.has && o.work) {
           tot += o.work;
-          row(MNAME[mo], hd(o.work));
+          gleitPdfRow(pos, MNAME[mo], hd(o.work));
         }
       }
-      row("Total " + yr, hd(tot), 1);
-      y += 3;
+      gleitPdfRow(pos, "Total " + pos.yr, hd(tot), 1);
+      pos.y += 3;
     });
   }
   if (!any) return { empty: true };
-  const n = doc.getNumberOfPages();
+  const n = pos.doc.getNumberOfPages();
   for (let p = 1; p <= n; p++) {
-    doc.setPage(p);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(8);
-    doc.text(
+    pos.doc.setPage(p);
+    pos.doc.setFont("helvetica", "normal");
+    pos.doc.setFontSize(8);
+    pos.doc.text(
       "Bader Design  ·  Stundenübersicht " +
-        yr +
+        pos.yr +
         "  ·  unverbindliche Hilfsrechnung, es gelten die offiziellen Unterlagen des Arbeitgebers",
-      mx,
+      pos.mx,
       289
     );
-    doc.text("Seite " + p + " / " + n, mx + W, 289, { align: "right" });
+    pos.doc.text("Seite " + p + " / " + n, pos.mx + pos.W, 289, { align: "right" });
   }
-  return doc;
+  return pos.doc;
+}
+
+function gleitPdfHead(pos, firma) {
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.setFontSize(16);
+  pos.doc.text("Stundenübersicht " + pos.yr + "  (Std. dezimal)", pos.mx, 16);
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.setFontSize(9);
+  pos.doc.text((firma ? firma + "  ·  " : "") + "Stand " + dmy(new Date()), pos.mx + pos.W, 16, { align: "right" });
+  pos.doc.setLineWidth(0.3);
+  pos.doc.line(pos.mx, 19.5, pos.mx + pos.W, 19.5);
+}
+
+function gleitPdfNewPage(pos, firma) {
+  pos.doc.addPage();
+  gleitPdfHead(pos, firma);
+  pos.y = pos.top;
+}
+
+function gleitPdfTitle(pos, name, em) {
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.setFontSize(13);
+  pos.doc.text(name || em, pos.mx, pos.y + 4.5);
+  pos.y += 7;
+  if (name && em) {
+    pos.doc.setFont("helvetica", "normal");
+    pos.doc.setFontSize(9);
+    pos.doc.text(String(em), pos.mx, pos.y + 2.5);
+    pos.y += 5;
+  }
+  pos.y += 1;
+}
+
+function gleitPdfTrow(pos, cells, bold, line) {
+  let x = pos.mx;
+  pos.doc.setFont("helvetica", bold ? "bold" : "normal");
+  pos.doc.setFontSize(9);
+  pos.COLS.forEach(function (c, i) {
+    const v = cells[i] == null ? "" : String(cells[i]);
+    if (i === 0) pos.doc.text(v, x + 1, pos.y + 3.8);
+    else pos.doc.text(v, x + c[1] - 1, pos.y + 3.8, { align: "right" });
+    x += c[1];
+  });
+  pos.y += pos.LH;
+  if (line) {
+    pos.doc.setLineWidth(line);
+    pos.doc.line(pos.mx, pos.y - 0.6, pos.mx + pos.W, pos.y - 0.6);
+  }
+}
+
+function gleitPdfRow(pos, l, v, b) {
+  pos.doc.setFont("helvetica", b ? "bold" : "normal");
+  pos.doc.setFontSize(10);
+  pos.doc.text(String(l), pos.mx + 3, pos.y + 3.8);
+  pos.doc.text(String(v), pos.mx + pos.W - 3, pos.y + 3.8, { align: "right" });
+  pos.y += pos.LH;
+}
+
+function gleitPdfSec(pos, t) {
+  pos.y += 2;
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.setFontSize(9);
+  pos.doc.text(t.toUpperCase(), pos.mx + 3, pos.y + 3.5);
+  pos.y += pos.LH;
+}
+
+function gleitPdfTg(m) {
+  return " (" + String(Math.round((m / 480) * 10) / 10).replace(".", ",") + " Tage)";
+}
+
+function gleitPdfRoom(pos, firma, h) {
+  if (pos.y + h > pos.bottom) gleitPdfNewPage(pos, firma);
+}
+
+function gleitPdfFind(Y, mo, em) {
+  const a = Y.P[mo] || [];
+  for (let i = 0; i < a.length; i++) {
+    if (a[i].em === em) return a[i];
+  }
+  return null;
 }
 function xmlEsc(t) {
   return String(t == null ? "" : t)
@@ -3342,7 +3618,8 @@ function xmlEsc(t) {
 }
 function xlsxSheet(rows, widths) {
   let x =
-    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols>';
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet ' +
+    'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols>';
   widths.forEach(function (w, i) {
     x += '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>';
   });
@@ -3367,6 +3644,19 @@ function xlsxSheet(rows, widths) {
   });
   return x + "</sheetData></worksheet>";
 }
+/* Formate der Lohn-Excel: 0 Text, 1 Zahl, 2 Text fett, 3 Zahl fett */
+var XLSX_STYLES_LOHN =
+  '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet ' +
+  'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz ' +
+  'val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name ' +
+  'val="Calibri"/></font></fonts><fills count="2"><fill><patternFill ' +
+  'patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders ' +
+  'count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs ' +
+  'count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf ' +
+  'numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="2" fontId="0" fillId="0" ' +
+  'borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" ' +
+  'xfId="0" applyFont="1"/><xf numFmtId="2" fontId="1" fillId="0" borderId="0" xfId="0" ' +
+  'applyNumberFormat="1" applyFont="1"/></cellXfs></styleSheet>';
 async function buildLohnXlsx(L) {
   const Z = new window.JSZip(),
     mo = L.mo;
@@ -3460,24 +3750,38 @@ async function buildLohnXlsx(L) {
   r1.push({ cells: ["Stunden dezimal (8 Std. 15 Min. = 8.25). Monat: " + MNAME[mo] + " " + L.y + "."] });
   Z.file(
     "[Content_Types].xml",
-    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types ' +
+      'xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ' +
+      'ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ' +
+      'ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ' +
+      'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override ' +
+      'PartName="/xl/worksheets/sheet1.xml" ' +
+      'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override ' +
+      'PartName="/xl/worksheets/sheet2.xml" ' +
+      'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override ' +
+      'PartName="/xl/styles.xml" ' +
+      'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'
   );
-  Z.file(
-    "_rels/.rels",
-    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'
-  );
+  Z.file("_rels/.rels", XLSX_RELS);
   Z.file(
     "xl/workbook.xml",
-    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Übersicht" sheetId="1" r:id="rId1"/><sheet name="Tage" sheetId="2" r:id="rId2"/></sheets></workbook>'
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook ' +
+      'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
+      'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet ' +
+      'name="Übersicht" sheetId="1" r:id="rId1"/><sheet name="Tage" sheetId="2" r:id="rId2"/></sheets></workbook>'
   );
   Z.file(
     "xl/_rels/workbook.xml.rels",
-    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships ' +
+      'xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" ' +
+      'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" ' +
+      'Target="worksheets/sheet1.xml"/><Relationship Id="rId2" ' +
+      'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" ' +
+      'Target="worksheets/sheet2.xml"/><Relationship Id="rId3" ' +
+      'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" ' +
+      'Target="styles.xml"/></Relationships>'
   );
-  Z.file(
-    "xl/styles.xml",
-    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="2" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="2" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/></cellXfs></styleSheet>'
-  );
+  Z.file("xl/styles.xml", XLSX_STYLES_LOHN);
   Z.file("xl/worksheets/sheet1.xml", xlsxSheet(r1, [34, 16, 14, 14, 12, 12, 12, 10, 10, 12, 16]));
   Z.file("xl/worksheets/sheet2.xml", xlsxSheet(r2, [30, 12, 16, 14, 14, 10, 10, 10, 12, 12]));
   return Z.generateAsync({
@@ -3511,413 +3815,435 @@ async function shareXlsx(blob, fn) {
   }, 4000);
 }
 function openGleit() {
+  const ctx = {};
   closeGleit();
-  let now = new Date(),
-    busy = false,
-    adm = isAdmin(),
-    mine = memberGet(),
-    meMail = String((user && user.email) || "").toLowerCase(),
-    meTemp = !!(mine && mine.rolle === "temporaer");
-  const mi = el("input", { type: "month", "aria-label": "Monat" });
-  mi.value = now.getFullYear() + "-" + pad(now.getMonth() + 1);
+  let now = new Date();
+  ctx.busy = false;
+  ctx.adm = isAdmin();
+  let mine = memberGet();
+  ctx.meMail = String((user && user.email) || "").toLowerCase();
+  ctx.meTemp = !!(mine && mine.rolle === "temporaer");
+  ctx.mi = el("input", { type: "month", "aria-label": "Monat" });
+  ctx.mi.value = now.getFullYear() + "-" + pad(now.getMonth() + 1);
   let go = el("button", { type: "button", "class": "btn primary", text: "Anzeigen" }),
     cl = el("button", { type: "button", "class": "btn", text: "Schliessen" }),
     pdfB = el("button", { type: "button", "class": "btn", text: "Monat als PDF" }),
     yB = el("button", { type: "button", "class": "btn", text: "Ganzes Jahr als PDF" }),
-    xB = el("button", { type: "button", "class": "btn", text: "Export Lohnbuchhaltung (Excel)" }),
-    selE = el("select", { "aria-label": "Mitarbeiter für das Jahres-PDF" }),
-    last = null;
-  selE.hidden = true;
-  const msg = el("div", { "class": "status", role: "status" }),
-    list = el("div", { "class": "slist", role: "list" });
-  list.style.maxHeight = "58vh";
-  yB.addEventListener("click", async function () {
-    if (!last) {
-      msg.textContent = "Bitte zuerst «Anzeigen» tippen.";
-      return;
-    }
-    const yy = last.y,
-      warn = [];
-    msg.textContent = "Das Jahr wird berechnet …";
-    yB.disabled = true;
-    try {
-      let rowsAll,
-        tmpMail = {};
-      if (adm) {
-        if (!sb || !navigator.onLine) {
-          msg.textContent = "Keine Verbindung.";
-          return;
-        }
-        const r = await sb.rpc("firma_wochen", {
-          p_von: key(mondayOf(new Date(yy, 0, 1))),
-          p_bis: key(new Date(yy, 11, 31))
-        });
-        if (r.error) {
-          msg.textContent = sharedMsg(r.error);
-          return;
-        }
-        rowsAll = r.data || [];
-        try {
-          const ml = await sb.rpc("members_list");
-          if (ml.error) throw ml.error;
-          (ml.data || []).forEach(function (x) {
-            if (x.rolle === "temporaer") tmpMail[String(x.email).toLowerCase()] = 1;
-          });
-        } catch (e) {
-          logFehler("Stundenübersicht: members_list", e);
-          warn.push("Die Mitarbeiterliste konnte nicht geladen werden: Temporäre stehen bei den Mitarbeitern.");
-        }
-      } else {
-        rowsAll = [];
-        localKeys().forEach(function (wk) {
-          const o = localWeek(wk);
-          if (o) rowsAll.push({ email: meMail || "ich", week: wk, data: o });
-        });
-        if (meTemp) tmpMail[meMail || "ich"] = 1;
-      }
-      const kx = {};
-      let kOk = false;
-      if (sb && user && navigator.onLine) {
-        try {
-          const kr = await sb.rpc("konten_list", { p_jahr: yy });
-          if (kr.error && !rpcFehlt(kr.error)) throw kr.error;
-          if (Array.isArray(kr.data))
-            kr.data.forEach(function (x) {
-              kx[String(x.email).toLowerCase()] = x;
-            });
-          kOk = true;
-        } catch (e) {
-          logFehler("Stundenübersicht: konten_list", e);
-        }
-      }
-      if (!kOk && sb && user)
-        warn.push(
-          "Die Stundenkonten (Übertrag aus dem Vorjahr) konnten nicht geladen werden: Die Salden sind ohne Übertrag."
-        );
-      await pensLoad();
-      const P = [],
-        emps = {},
-        tmps = {};
-      for (let mo = 0; mo < 12; mo++) {
-        const all = gleitCalc(rowsAll, yy, mo);
-        P.push(all);
-        all.forEach(function (o) {
-          const tgt = tmpMail[o.em] ? tmps : emps;
-          if (!tgt[o.em]) tgt[o.em] = { em: o.em, name: o.name || "" };
-          if (o.name) tgt[o.em].name = o.name;
-        });
-      }
-      function lst(m) {
-        return Object.keys(m)
-          .map(function (k) {
-            return m[k];
-          })
-          .sort(function (a, b) {
-            return String(a.name || a.em).localeCompare(String(b.name || b.em), "de");
-          });
-      }
-      const d = buildGleitYearPdf(
-        { y: yy, P: P, emps: lst(emps), tmps: lst(tmps), kx: kx },
-        (memberGet() || {}).firma || "",
-        selE.hidden ? "" : selE.value
-      );
-      if (!d) {
-        msg.textContent = "Die PDF-Bibliothek ist nicht geladen. Bitte Internet prüfen.";
-        return;
-      }
-      if (d.empty) {
-        msg.textContent = "Für dieses Jahr gibt es keine Daten.";
-        return;
-      }
-      msg.textContent = warn.join(" ");
-      msg.className = "status" + (warn.length ? " bad" : "");
-      await sharePdf(
-        d,
-        "Stundenuebersicht_" + yy + (selE.hidden || !selE.value ? "" : "_" + selE.value.split("@")[0]) + ".pdf",
-        "Stundenübersicht " + yy
-      );
-    } catch (e) {
-      msg.textContent = sharedMsg(e);
-    } finally {
-      yB.disabled = false;
-    }
+    xB = el("button", { type: "button", "class": "btn", text: "Export Lohnbuchhaltung (Excel)" });
+  ctx.selE = el("select", { "aria-label": "Mitarbeiter für das Jahres-PDF" });
+  ctx.last = null;
+  ctx.selE.hidden = true;
+  ctx.msg = el("div", { "class": "status", role: "status" });
+  ctx.list = el("div", { "class": "slist", role: "list" });
+  ctx.list.style.maxHeight = "58vh";
+  yB.addEventListener("click", function () {
+    return gleitJahrPdf(ctx, yB);
   });
-  xB.addEventListener("click", async function () {
-    if (!last) {
-      msg.textContent = "Bitte zuerst «Anzeigen» tippen.";
-      return;
-    }
-    try {
-      msg.textContent = "Excel wird erstellt …";
-      await expLoad(AB_JSZIP, function () {
-        return window.JSZip;
-      });
-      const xb = await buildLohnXlsx(last);
-      msg.textContent = "";
-      await shareXlsx(xb, "Lohn_" + last.y + "-" + pad(last.mo + 1) + ".xlsx");
-    } catch (e) {
-      msg.textContent = sharedMsg(e);
-    }
+  xB.addEventListener("click", function () {
+    return gleitExcel(ctx);
   });
-  pdfB.addEventListener("click", async function () {
-    if (!last) {
-      msg.textContent = "Bitte zuerst «Anzeigen» tippen.";
-      return;
-    }
-    const d = buildGleitPdf(last, (memberGet() || {}).firma || "");
-    if (!d) {
-      msg.textContent = "Die PDF-Bibliothek ist nicht geladen. Bitte Internet prüfen.";
-      return;
-    }
-    if (d.empty) {
-      msg.textContent = "Keine Daten für dieses PDF.";
-      return;
-    }
-    msg.textContent = "";
-    await sharePdf(d, "Stundenuebersicht_" + last.y + "-" + pad(last.mo + 1) + ".pdf", "Stundenübersicht");
+  pdfB.addEventListener("click", function () {
+    return gleitMonatPdf(ctx);
   });
   const sheet = el("div", { "class": "sheet" }, [
     el("h2", { text: "Stundenübersicht" }),
     el("p", {
-      text: adm
-        ? "Alle Mitarbeiter: Soll (8 Std./Tag) gegen Ist, Feiertage bezahlt, ab dem ersten Tag mit Daten. Bei Temporären nur die Gesamtzeit pro Monat. Alle Zahlen in Stunden (dezimal)."
-        : meTemp
+      text: ctx.adm
+        ? "Alle Mitarbeiter: Soll (8 Std./Tag) gegen Ist, Feiertage bezahlt, ab dem ersten Tag mit Daten. Bei " +
+          "Temporären nur die Gesamtzeit pro Monat. Alle Zahlen in Stunden (dezimal)."
+        : ctx.meTemp
           ? "Deine Gesamtzeit pro Monat (Stunden dezimal)."
-          : "Deine Stunden: Soll (8 Std./Tag) gegen Ist, Feiertage bezahlt, ab dem ersten Tag mit Daten. Alle Zahlen in Stunden (dezimal)."
+          : "Deine Stunden: Soll (8 Std./Tag) gegen Ist, Feiertage bezahlt, ab dem ersten Tag mit Daten. Alle " +
+            "Zahlen in Stunden (dezimal)."
     }),
-    mi,
-    el("div", { "class": "actions" }, adm ? [go, pdfB, yB, xB, cl] : [go, pdfB, yB, cl]),
-    selE,
-    msg,
-    list
+    ctx.mi,
+    el("div", { "class": "actions" }, ctx.adm ? [go, pdfB, yB, xB, cl] : [go, pdfB, yB, cl]),
+    ctx.selE,
+    ctx.msg,
+    ctx.list
   ]);
   const ov = el(
     "div",
     { "class": "overlay sites", id: "gleit", role: "dialog", "aria-modal": "true", "aria-label": "Stundenübersicht" },
     [sheet]
   );
-  function line(l, v, b) {
-    return el(
-      "div",
-      {
-        style:
-          "display:flex;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums" +
-          (b ? ";font-weight:700" : "")
-      },
-      [el("span", { text: l }), el("span", { text: v })]
-    );
-  }
-  async function load() {
-    if (busy) return;
-    const p = (mi.value || "").split("-");
-    if (p.length < 2) return;
-    const y = +p[0],
-      mo = +p[1] - 1;
-    if (adm && !sb) {
-      msg.textContent = "Bitte zuerst anmelden.";
-      return;
-    }
-    if (adm && !navigator.onLine) {
-      msg.textContent = "Keine Verbindung.";
-      return;
-    }
-    busy = true;
-    msg.textContent = "Einen Moment …";
-    last = null;
-    const warn = [];
-    try {
-      let rowsAll,
-        tmpMail = {};
-      if (adm) {
-        /* Administrator: alle Mitarbeiter der Firma */
-        const r = await sb.rpc("firma_wochen", {
-          p_von: key(mondayOf(new Date(y, 0, 1))),
-          p_bis: key(new Date(y, mo + 1, 0))
-        });
-        if (r.error) {
-          msg.textContent = sharedMsg(r.error);
-          return;
-        }
-        rowsAll = r.data || [];
-        try {
-          const ml = await sb.rpc("members_list");
-          if (ml.error) throw ml.error;
-          (ml.data || []).forEach(function (x) {
-            if (x.rolle === "temporaer") tmpMail[String(x.email).toLowerCase()] = 1;
-          });
-        } catch (e) {
-          logFehler("Stundenübersicht: members_list", e);
-          warn.push("Die Mitarbeiterliste konnte nicht geladen werden: Temporäre stehen bei den Mitarbeitern.");
-        }
-      } else {
-        /* alle anderen: nur die eigenen Stunden */
-        rowsAll = [];
-        localKeys().forEach(function (wk) {
-          const o = localWeek(wk);
-          if (o) rowsAll.push({ email: meMail || "ich", week: wk, data: o });
-        });
-        if (meTemp) tmpMail[meMail || "ich"] = 1;
-      }
-      const kx = {};
-      let kOk = false;
-      if (sb && user && navigator.onLine) {
-        try {
-          const kr = await sb.rpc("konten_list", { p_jahr: y });
-          if (kr.error && !rpcFehlt(kr.error)) throw kr.error;
-          if (Array.isArray(kr.data))
-            kr.data.forEach(function (x) {
-              kx[String(x.email).toLowerCase()] = x;
-            });
-          kOk = true;
-        } catch (e) {
-          logFehler("Stundenübersicht: konten_list", e);
-        }
-      }
-      if (!kOk && sb && user)
-        warn.push(
-          "Die Stundenkonten (Übertrag aus dem Vorjahr) konnten nicht geladen werden: Die Salden sind ohne Übertrag."
-        );
-      await pensLoad();
-      msg.textContent = warn.join(" ");
-      msg.className = "status" + (warn.length ? " bad" : "");
-      list.textContent = "";
-      const allP = gleitCalc(rowsAll, y, mo),
-        res = allP.filter(function (o) {
-          return !tmpMail[o.em];
-        }),
-        tmps = allP.filter(function (o) {
-          return tmpMail[o.em];
-        });
-      last = { y: y, mo: mo, res: res, tmps: tmps, kx: kx };
-      (function () {
-        const old = selE.value;
-        selE.textContent = "";
-        selE.appendChild(el("option", { value: "", text: "Jahres-PDF: alle Mitarbeiter" }));
-        res.forEach(function (o) {
-          selE.appendChild(el("option", { value: o.em, text: "Jahres-PDF: nur " + (o.name || o.em) }));
-        });
-        selE.value = old;
-        if (selE.value !== old) selE.value = "";
-        selE.hidden = !(adm && res.length > 1);
-      })();
-      if (!res.length && !tmps.length) list.appendChild(el("div", { "class": "status", text: "Keine Daten." }));
-      res.forEach(function (o) {
-        const c = el("div", { "class": "srow stack", role: "listitem" }, [
-          el("b", { text: o.name || o.em }),
-          el("div", { "class": "status", text: o.name ? o.em : "" })
-        ]);
-        c.appendChild(
-          el("div", {
-            "class": o.fehlt ? "status bad" : "status",
-            text: o.fehlt
-              ? "Pensum fehlt (gerechnet mit 100 %). Bitte festlegen."
-              : o.pct
-                ? "Pensum " + o.pct + " %"
-                : ""
-          })
-        );
-        if (o.has && o.lim)
-          c.appendChild(
-            el("div", {
-              "class": "status",
-              text:
-                "Gerechnet bis und mit KW " +
-                isoWeek(o.lim).w +
-                " (nur ganze Wochen, die laufende Woche zählt ab Samstag)."
-            })
-          );
-        if (!o.has) c.appendChild(el("div", { "class": "status", text: "Noch keine Daten." }));
-        else
-          [
-            ["Gearbeitet", hd(o.work)],
-            ["Absenzen (Ferien/Krank/Unfall/Frei)", hd(o.abs)],
-            ["Zuschläge", hd(o.zus)],
-            ["Feiertage bezahlt", hd(o.fth)],
-            ["Ist-Konto", hd(o.ist), 1],
-            ["Soll-Konto", hd(o.soll), 1],
-            ["Saldo Monat +/−", hdS(o.saldo), 1],
-            ["Saldo Jahr kumuliert", hdS(o.kum), 1]
-          ].forEach(function (x) {
-            c.appendChild(line(x[0], x[1], x[2]));
-          });
-        const K = kx[o.em] || {},
-          ue0 = pmin(K.ue_vorjahr),
-          us0 = pmin(K.ue_start),
-          fa = Math.round(rate(K.f_anspruch) * 480),
-          fv0 = Math.round(rate(K.f_vortrag) * 480),
-          fer = o.fer || 0;
-        function tg(m) {
-          return " (" + String(Math.round((m / 480) * 10) / 10).replace(".", ",") + " Tage)";
-        }
-        if (o.has || ue0 || us0 || fa || fv0) {
-          c.appendChild(el("div", { "class": "lbl", style: "margin-top:10px", text: "Überstunden-Konto" }));
-          const frj = o.frj || 0,
-            vjAb = Math.min(
-              frj,
-              Math.max(ue0, 0)
-            ); /* Frei / Üstd wird zuerst von den Überstunden des letzten Jahres abgezogen, der Rest von denen dieses Jahres */
-          c.appendChild(line("Überstunden letztes Jahr", hdS(ue0 - vjAb), 1));
-          c.appendChild(line("Überstunden aktuelles Jahr", hdS(us0 + (o.kum || 0) - frj + vjAb), 1));
-          if (frj) c.appendChild(line("Frei bezogen (zuerst vom letzten Jahr abgezogen)", hdS(frj)));
-          c.appendChild(el("div", { "class": "lbl", style: "margin-top:10px", text: "Ferien-Konto" }));
-          c.appendChild(line("Anspruch " + y, hdS(fa) + tg(fa)));
-          c.appendChild(line("Übertrag letztes Jahr", hdS(fv0) + tg(fv0)));
-          c.appendChild(line("Bezogen", hdS(fer) + tg(fer)));
-          c.appendChild(line("Rest Ferien", hdS(fa + fv0 - fer) + tg(fa + fv0 - fer), 1));
-        }
-        if (adm) {
-          const kb = el("button", {
-            type: "button",
-            "class": "btn",
-            style: "margin-top:10px",
-            text: "Konten bearbeiten"
-          });
-          kb.addEventListener("click", function () {
-            editKonten(o, y, K, load);
-          });
-          c.appendChild(kb);
-        }
-        if (isStaff()) {
-          const pb = el("button", {
-            type: "button",
-            "class": "btn",
-            style: "margin-top:10px",
-            text: "Pensum festlegen"
-          });
-          pb.addEventListener("click", function () {
-            openPensum(o.em);
-          });
-          c.appendChild(pb);
-        }
-        list.appendChild(c);
-      });
-      if (tmps.length) {
-        /* Temporäre: nur die Gesamtzeit im Monat, ohne Soll, Saldo und Gleitzeit */
-        list.appendChild(
-          el("div", { "class": "lbl", style: "margin-top:10px", text: "Temporäre · nur Gesamtzeit im Monat" })
-        );
-        tmps.forEach(function (o) {
-          const c = el("div", { "class": "srow stack", role: "listitem" }, [
-            el("b", { text: o.name || o.em }),
-            el("div", { "class": "status", text: o.name ? o.em : "" })
-          ]);
-          if (!o.has) c.appendChild(el("div", { "class": "status", text: "Noch keine Daten." }));
-          else c.appendChild(line("Gesamtzeit im Monat", hd(o.work), 1));
-          list.appendChild(c);
-        });
-      }
-    } catch (e) {
-      msg.textContent = sharedMsg(e);
-    } finally {
-      busy = false;
-    }
-  }
-  go.addEventListener("click", load);
-  mi.addEventListener("change", load);
+
+  go.addEventListener("click", gleitLoad.bind(null, ctx));
+  ctx.mi.addEventListener("change", gleitLoad.bind(null, ctx));
   cl.addEventListener("click", closeGleit);
   ov.addEventListener("click", function (e) {
     if (e.target === ov) closeGleit();
   });
   document.body.appendChild(ov);
-  load();
+  gleitLoad(ctx);
+}
+
+/* Ganzes Jahr als PDF */
+async function gleitJahrPdf(ctx, yB) {
+  if (!ctx.last) {
+    ctx.msg.textContent = "Bitte zuerst «Anzeigen» tippen.";
+    return;
+  }
+  const yy = ctx.last.y,
+    warn = [];
+  ctx.msg.textContent = "Das Jahr wird berechnet …";
+  yB.disabled = true;
+  try {
+    let rowsAll,
+      tmpMail = {};
+    if (ctx.adm) {
+      if (!sb || !navigator.onLine) {
+        ctx.msg.textContent = "Keine Verbindung.";
+        return;
+      }
+      const r = await sb.rpc("firma_wochen", {
+        p_von: key(mondayOf(new Date(yy, 0, 1))),
+        p_bis: key(new Date(yy, 11, 31))
+      });
+      if (r.error) {
+        ctx.msg.textContent = sharedMsg(r.error);
+        return;
+      }
+      rowsAll = r.data || [];
+      try {
+        const ml = await sb.rpc("members_list");
+        if (ml.error) throw ml.error;
+        (ml.data || []).forEach(function (x) {
+          if (x.rolle === "temporaer") tmpMail[String(x.email).toLowerCase()] = 1;
+        });
+      } catch (e) {
+        logFehler("Stundenübersicht: members_list", e);
+        warn.push("Die Mitarbeiterliste konnte nicht geladen werden: Temporäre stehen bei den Mitarbeitern.");
+      }
+    } else {
+      rowsAll = [];
+      localKeys().forEach(function (wk) {
+        const o = localWeek(wk);
+        if (o) rowsAll.push({ email: ctx.meMail || "ich", week: wk, data: o });
+      });
+      if (ctx.meTemp) tmpMail[ctx.meMail || "ich"] = 1;
+    }
+    const kx = {};
+    let kOk = false;
+    if (sb && user && navigator.onLine) {
+      try {
+        const kr = await sb.rpc("konten_list", { p_jahr: yy });
+        if (kr.error && !rpcFehlt(kr.error)) throw kr.error;
+        if (Array.isArray(kr.data))
+          kr.data.forEach(function (x) {
+            kx[String(x.email).toLowerCase()] = x;
+          });
+        kOk = true;
+      } catch (e) {
+        logFehler("Stundenübersicht: konten_list", e);
+      }
+    }
+    if (!kOk && sb && user)
+      warn.push(
+        "Die Stundenkonten (Übertrag aus dem Vorjahr) konnten nicht geladen werden: Die Salden sind ohne Übertrag."
+      );
+    await pensLoad();
+    const P = [],
+      emps = {},
+      tmps = {};
+    for (let mo = 0; mo < 12; mo++) {
+      const all = gleitCalc(rowsAll, yy, mo);
+      P.push(all);
+      all.forEach(function (o) {
+        const tgt = tmpMail[o.em] ? tmps : emps;
+        if (!tgt[o.em]) tgt[o.em] = { em: o.em, name: o.name || "" };
+        if (o.name) tgt[o.em].name = o.name;
+      });
+    }
+    function lst(m) {
+      return Object.keys(m)
+        .map(function (k) {
+          return m[k];
+        })
+        .sort(function (a, b) {
+          return String(a.name || a.em).localeCompare(String(b.name || b.em), "de");
+        });
+    }
+    const d = buildGleitYearPdf(
+      { y: yy, P: P, emps: lst(emps), tmps: lst(tmps), kx: kx },
+      (memberGet() || {}).firma || "",
+      ctx.selE.hidden ? "" : ctx.selE.value
+    );
+    if (!d) {
+      ctx.msg.textContent = "Die PDF-Bibliothek ist nicht geladen. Bitte Internet prüfen.";
+      return;
+    }
+    if (d.empty) {
+      ctx.msg.textContent = "Für dieses Jahr gibt es keine Daten.";
+      return;
+    }
+    ctx.msg.textContent = warn.join(" ");
+    ctx.msg.className = "status" + (warn.length ? " bad" : "");
+    await sharePdf(
+      d,
+      "Stundenuebersicht_" +
+        yy +
+        (ctx.selE.hidden || !ctx.selE.value ? "" : "_" + ctx.selE.value.split("@")[0]) +
+        ".pdf",
+      "Stundenübersicht " + yy
+    );
+  } catch (e) {
+    ctx.msg.textContent = sharedMsg(e);
+  } finally {
+    yB.disabled = false;
+  }
+}
+
+/* Export für die Lohnbuchhaltung (Excel) */
+async function gleitExcel(ctx) {
+  if (!ctx.last) {
+    ctx.msg.textContent = "Bitte zuerst «Anzeigen» tippen.";
+    return;
+  }
+  try {
+    ctx.msg.textContent = "Excel wird erstellt …";
+    await expLoad(AB_JSZIP, function () {
+      return window.JSZip;
+    });
+    const xb = await buildLohnXlsx(ctx.last);
+    ctx.msg.textContent = "";
+    await shareXlsx(xb, "Lohn_" + ctx.last.y + "-" + pad(ctx.last.mo + 1) + ".xlsx");
+  } catch (e) {
+    ctx.msg.textContent = sharedMsg(e);
+  }
+}
+
+/* Monat als PDF */
+async function gleitMonatPdf(ctx) {
+  if (!ctx.last) {
+    ctx.msg.textContent = "Bitte zuerst «Anzeigen» tippen.";
+    return;
+  }
+  const d = buildGleitPdf(ctx.last, (memberGet() || {}).firma || "");
+  if (!d) {
+    ctx.msg.textContent = "Die PDF-Bibliothek ist nicht geladen. Bitte Internet prüfen.";
+    return;
+  }
+  if (d.empty) {
+    ctx.msg.textContent = "Keine Daten für dieses PDF.";
+    return;
+  }
+  ctx.msg.textContent = "";
+  await sharePdf(d, "Stundenuebersicht_" + ctx.last.y + "-" + pad(ctx.last.mo + 1) + ".pdf", "Stundenübersicht");
+}
+
+function gleitLine(l, v, b) {
+  return el(
+    "div",
+    {
+      style:
+        "display:flex;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums" +
+        (b ? ";font-weight:700" : "")
+    },
+    [el("span", { text: l }), el("span", { text: v })]
+  );
+}
+
+async function gleitLoad(ctx) {
+  if (ctx.busy) return;
+  const p = (ctx.mi.value || "").split("-");
+  if (p.length < 2) return;
+  const y = +p[0],
+    mo = +p[1] - 1;
+  if (ctx.adm && !sb) {
+    ctx.msg.textContent = "Bitte zuerst anmelden.";
+    return;
+  }
+  if (ctx.adm && !navigator.onLine) {
+    ctx.msg.textContent = "Keine Verbindung.";
+    return;
+  }
+  ctx.busy = true;
+  ctx.msg.textContent = "Einen Moment …";
+  ctx.last = null;
+  const warn = [];
+  try {
+    let rowsAll,
+      tmpMail = {};
+    if (ctx.adm) {
+      /* Administrator: alle Mitarbeiter der Firma */
+      const r = await sb.rpc("firma_wochen", {
+        p_von: key(mondayOf(new Date(y, 0, 1))),
+        p_bis: key(new Date(y, mo + 1, 0))
+      });
+      if (r.error) {
+        ctx.msg.textContent = sharedMsg(r.error);
+        return;
+      }
+      rowsAll = r.data || [];
+      try {
+        const ml = await sb.rpc("members_list");
+        if (ml.error) throw ml.error;
+        (ml.data || []).forEach(function (x) {
+          if (x.rolle === "temporaer") tmpMail[String(x.email).toLowerCase()] = 1;
+        });
+      } catch (e) {
+        logFehler("Stundenübersicht: members_list", e);
+        warn.push("Die Mitarbeiterliste konnte nicht geladen werden: Temporäre stehen bei den Mitarbeitern.");
+      }
+    } else {
+      /* alle anderen: nur die eigenen Stunden */
+      rowsAll = [];
+      localKeys().forEach(function (wk) {
+        const o = localWeek(wk);
+        if (o) rowsAll.push({ email: ctx.meMail || "ich", week: wk, data: o });
+      });
+      if (ctx.meTemp) tmpMail[ctx.meMail || "ich"] = 1;
+    }
+    const kx = {};
+    let kOk = false;
+    if (sb && user && navigator.onLine) {
+      try {
+        const kr = await sb.rpc("konten_list", { p_jahr: y });
+        if (kr.error && !rpcFehlt(kr.error)) throw kr.error;
+        if (Array.isArray(kr.data))
+          kr.data.forEach(function (x) {
+            kx[String(x.email).toLowerCase()] = x;
+          });
+        kOk = true;
+      } catch (e) {
+        logFehler("Stundenübersicht: konten_list", e);
+      }
+    }
+    if (!kOk && sb && user)
+      warn.push(
+        "Die Stundenkonten (Übertrag aus dem Vorjahr) konnten nicht geladen werden: Die Salden sind ohne Übertrag."
+      );
+    await pensLoad();
+    ctx.msg.textContent = warn.join(" ");
+    ctx.msg.className = "status" + (warn.length ? " bad" : "");
+    ctx.list.textContent = "";
+    const allP = gleitCalc(rowsAll, y, mo),
+      res = allP.filter(function (o) {
+        return !tmpMail[o.em];
+      }),
+      tmps = allP.filter(function (o) {
+        return tmpMail[o.em];
+      });
+    ctx.last = { y: y, mo: mo, res: res, tmps: tmps, kx: kx };
+    (function () {
+      const old = ctx.selE.value;
+      ctx.selE.textContent = "";
+      ctx.selE.appendChild(el("option", { value: "", text: "Jahres-PDF: alle Mitarbeiter" }));
+      res.forEach(function (o) {
+        ctx.selE.appendChild(el("option", { value: o.em, text: "Jahres-PDF: nur " + (o.name || o.em) }));
+      });
+      ctx.selE.value = old;
+      if (ctx.selE.value !== old) ctx.selE.value = "";
+      ctx.selE.hidden = !(ctx.adm && res.length > 1);
+    })();
+    if (!res.length && !tmps.length)
+      ctx.list.appendChild(el("div", { "class": "status", role: "listitem", text: "Keine Daten." }));
+    res.forEach(function (o) {
+      return gleitPerson(ctx, y, kx, o);
+    });
+    if (tmps.length) {
+      /* Temporäre: nur die Gesamtzeit im Monat, ohne Soll, Saldo und Gleitzeit */
+      ctx.list.appendChild(
+        el("div", { "class": "lbl", style: "margin-top:10px", text: "Temporäre · nur Gesamtzeit im Monat" })
+      );
+      tmps.forEach(function (o) {
+        const c = el("div", { "class": "srow stack", role: "listitem" }, [
+          el("b", { text: o.name || o.em }),
+          el("div", { "class": "status", text: o.name ? o.em : "" })
+        ]);
+        if (!o.has) c.appendChild(el("div", { "class": "status", text: "Noch keine Daten." }));
+        else c.appendChild(gleitLine("Gesamtzeit im Monat", hd(o.work), 1));
+        ctx.list.appendChild(c);
+      });
+    }
+  } catch (e) {
+    ctx.msg.textContent = sharedMsg(e);
+  } finally {
+    ctx.busy = false;
+  }
+}
+
+/* Gleitzeit einer Person: Saldo, Monate, Korrekturen */
+function gleitPerson(ctx, y, kx, o) {
+  const c = el("div", { "class": "srow stack", role: "listitem" }, [
+    el("b", { text: o.name || o.em }),
+    el("div", { "class": "status", text: o.name ? o.em : "" })
+  ]);
+  c.appendChild(
+    el("div", {
+      "class": o.fehlt ? "status bad" : "status",
+      text: o.fehlt ? "Pensum fehlt (gerechnet mit 100 %). Bitte festlegen." : o.pct ? "Pensum " + o.pct + " %" : ""
+    })
+  );
+  if (o.has && o.lim)
+    c.appendChild(
+      el("div", {
+        "class": "status",
+        text:
+          "Gerechnet bis und mit KW " + isoWeek(o.lim).w + " (nur ganze Wochen, die laufende Woche zählt ab Samstag)."
+      })
+    );
+  if (!o.has) c.appendChild(el("div", { "class": "status", text: "Noch keine Daten." }));
+  else
+    [
+      ["Gearbeitet", hd(o.work)],
+      ["Absenzen (Ferien/Krank/Unfall/Frei)", hd(o.abs)],
+      ["Zuschläge", hd(o.zus)],
+      ["Feiertage bezahlt", hd(o.fth)],
+      ["Ist-Konto", hd(o.ist), 1],
+      ["Soll-Konto", hd(o.soll), 1],
+      ["Saldo Monat +/−", hdS(o.saldo), 1],
+      ["Saldo Jahr kumuliert", hdS(o.kum), 1]
+    ].forEach(function (x) {
+      c.appendChild(gleitLine(x[0], x[1], x[2]));
+    });
+  const K = kx[o.em] || {},
+    ue0 = pmin(K.ue_vorjahr),
+    us0 = pmin(K.ue_start),
+    fa = Math.round(rate(K.f_anspruch) * 480),
+    fv0 = Math.round(rate(K.f_vortrag) * 480),
+    fer = o.fer || 0;
+  function tg(m) {
+    return " (" + String(Math.round((m / 480) * 10) / 10).replace(".", ",") + " Tage)";
+  }
+  if (o.has || ue0 || us0 || fa || fv0) {
+    c.appendChild(el("div", { "class": "lbl", style: "margin-top:10px", text: "Überstunden-Konto" }));
+    const frj = o.frj || 0,
+      /* Frei / Üstd wird zuerst von den Überstunden des letzten Jahres abgezogen, der Rest von denen dieses Jahres */
+      vjAb = Math.min(frj, Math.max(ue0, 0));
+    c.appendChild(gleitLine("Überstunden letztes Jahr", hdS(ue0 - vjAb), 1));
+    c.appendChild(gleitLine("Überstunden aktuelles Jahr", hdS(us0 + (o.kum || 0) - frj + vjAb), 1));
+    if (frj) c.appendChild(gleitLine("Frei bezogen (zuerst vom letzten Jahr abgezogen)", hdS(frj)));
+    c.appendChild(el("div", { "class": "lbl", style: "margin-top:10px", text: "Ferien-Konto" }));
+    c.appendChild(gleitLine("Anspruch " + y, hdS(fa) + tg(fa)));
+    c.appendChild(gleitLine("Übertrag letztes Jahr", hdS(fv0) + tg(fv0)));
+    c.appendChild(gleitLine("Bezogen", hdS(fer) + tg(fer)));
+    c.appendChild(gleitLine("Rest Ferien", hdS(fa + fv0 - fer) + tg(fa + fv0 - fer), 1));
+  }
+  if (ctx.adm) {
+    const kb = el("button", {
+      type: "button",
+      "class": "btn",
+      style: "margin-top:10px",
+      text: "Konten bearbeiten"
+    });
+    kb.addEventListener("click", function () {
+      editKonten(o, y, K, gleitLoad.bind(null, ctx));
+    });
+    c.appendChild(kb);
+  }
+  if (isStaff()) {
+    const pb = el("button", {
+      type: "button",
+      "class": "btn",
+      style: "margin-top:10px",
+      text: "Pensum festlegen"
+    });
+    pb.addEventListener("click", function () {
+      openPensum(o.em);
+    });
+    c.appendChild(pb);
+  }
+  ctx.list.appendChild(c);
 }

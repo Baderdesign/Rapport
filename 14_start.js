@@ -67,10 +67,12 @@ var ok =
   SUPABASE_ANON_KEY.indexOf("DEIN-") < 0;
 if (!ok)
   cloudOff =
-    "Die Cloud ist noch nicht eingerichtet. Trage oben in der Datei SUPABASE_URL und SUPABASE_ANON_KEY ein. Bis dahin speichert die App nur auf diesem Gerät.";
+    "Die Cloud ist noch nicht eingerichtet. Trage oben in der Datei SUPABASE_URL und SUPABASE_ANON_KEY ein. " +
+    "Bis dahin speichert die App nur auf diesem Gerät.";
 else if (!window.supabase)
   cloudOff =
-    "Die Cloud-Bibliothek konnte nicht geladen werden (keine Verbindung?). Die App speichert vorerst nur auf diesem Gerät.";
+    "Die Cloud-Bibliothek konnte nicht geladen werden (keine Verbindung?). Die App speichert vorerst nur " +
+    "auf diesem Gerät.";
 renderAuth();
 renderBackupInfo();
 if (BADGE) {
@@ -80,10 +82,10 @@ if (BADGE) {
     });
   }
   try {
-    localStorage.setItem("wr2:ptok", BADGE);
+    localStorage.setItem("wr2:ptok", BADGE); /* für das Stempeln mit dem eigenen Handy */
   } catch (e) {
-    /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */
-  } /* für das Stempeln mit dem eigenen Handy */
+    /* Gerätespeicher gesperrt: der persönliche Link muss jedes Mal geöffnet werden */
+  }
   badgeStart();
   if (cloudOff) badgeMsg("Keine Verbindung. Bitte später nochmals öffnen.", "bad");
 } else if (!cloudOff) {
@@ -191,13 +193,17 @@ function feierIcon(dt) {
     ". " +
     mo +
     '" xmlns="http://www.w3.org/2000/svg"><defs>' +
-    '<linearGradient id="fiGo" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fbdd98"/><stop offset="1" stop-color="#eec675"/></linearGradient>' +
-    '<linearGradient id="fiNa" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0c0b3b"/><stop offset="1" stop-color="#1a103d"/></linearGradient>' +
-    '<linearGradient id="fiTx" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbe3a0"/><stop offset="1" stop-color="#d9ab4e"/></linearGradient></defs>' +
+    '<linearGradient id="fiGo" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fbdd98"/><stop ' +
+    'offset="1" stop-color="#eec675"/></linearGradient>' +
+    '<linearGradient id="fiNa" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0c0b3b"/><stop ' +
+    'offset="1" stop-color="#1a103d"/></linearGradient>' +
+    '<linearGradient id="fiTx" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbe3a0"/><stop ' +
+    'offset="1" stop-color="#d9ab4e"/></linearGradient></defs>' +
     '<image href="' +
     HERO_R +
     '" width="644" height="456"/>' +
-    '<rect x="296" y="205" width="52" height="24" fill="url(#fiGo)"/><rect x="281" y="235" width="82" height="58" fill="url(#fiNa)"/>' +
+    '<rect x="296" y="205" width="52" height="24" fill="url(#fiGo)"/><rect x="281" y="235" width="82" ' +
+    'height="58" fill="url(#fiNa)"/>' +
     '<text x="321" y="226" text-anchor="middle" font-family="' +
     f +
     '" font-weight="800" font-size="24" textLength="42" lengthAdjust="spacingAndGlyphs" fill="#10153a">' +
@@ -214,12 +220,15 @@ function feierIcon(dt) {
 }
 function bIcon(n) {
   const p = {
-    cal: '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01"/>',
+    cal:
+      '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M8 ' +
+      '14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01"/>',
     ok: '<circle cx="12" cy="12" r="9"/><path d="M7.5 12.5l3 3 6-6.5"/>',
     clk: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>'
   }[n];
   return (
-    '<svg viewBox="0 0 24 24" fill="none" stroke="#e9c25e" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<svg viewBox="0 0 24 24" fill="none" stroke="#e9c25e" stroke-width="1.7" stroke-linecap="round" ' +
+    'stroke-linejoin="round" aria-hidden="true">' +
     p +
     "</svg>"
   );

@@ -1,3 +1,6 @@
+"use strict";
+/* Wochenrapport / Bader Design: Teil 15_uebertrag (Ladereihenfolge siehe index.html) */
+
 /* ---------- Laufende Baustellen: Stunden aus den Vorjahren («Übertrag») ----------
  * Beim Jahresabschluss hakt der Administrator laufende Baustellen an. Sie bleiben erhalten, ihre Stunden des alten
  * Jahres speichert die Datenbank als Übertrag (Tabelle site_uebertrag, SQL 8_Baustellen_SQL_1_Weiterfuehren).

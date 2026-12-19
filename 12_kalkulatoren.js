@@ -1,6 +1,7 @@
 "use strict";
 /* Wochenrapport / Bader Design: Teil 12_kalkulatoren (Ladereihenfolge siehe index.html) */
-/* ---------- Kalkulator (Offerte und Rechnung): der Maler-Kalkulator als eigene Seite, Stand wird pro Firma gespeichert ---------- */
+/* ---------- Kalkulator (Offerte und Rechnung) ---------- */
+/* Der Maler-Kalkulator läuft als eigene Seite; sein Stand wird pro Firma gespeichert */
 var KK_HTML = "kalk_maler.html"; /* Rechner-Seite als eigene Datei */
 var kkTmr = null,
   kkLast = null;
@@ -119,203 +120,110 @@ function kkTot(S, d) {
   return { sub: kkR2(sub), km: km, rab: rab, net: net, mw: mw, total: total, ak: ak, off: off, sk: sk };
 }
 async function kkPdf(kind, S, sig) {
+  const pos = {};
   const J = window.jspdf && window.jspdf.jsPDF;
   if (!J) return null;
   let d = S[kind],
     isR = kind === "rechnung",
     s = S.s,
-    t = kkTot(S, d),
-    doc = new J({ orientation: "portrait", unit: "mm", format: "a4" }),
-    X = 18,
-    R = 192,
-    y = 20,
-    y0 = 20;
-  function T(x, xx, yy, o) {
-    doc.text(String(x), xx, yy, o);
-  }
-  function chk(h) {
-    if (y + h > 275) {
-      doc.addPage();
-      y = 20;
-    }
-  }
-  let lw = 0,
-    lh = 0;
-  if (s.logo) {
-    await new Promise(function (ok) {
-      const im = new Image();
-      im.onload = function () {
-        lw = im.width;
-        lh = im.height;
-        ok();
-      };
-      im.onerror = ok;
-      im.src = s.logo;
-    });
-  }
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(15);
-  T(s.firma || "", X, y);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(9.5);
-  y += 5.5;
-  doc.splitTextToSize(String(s.adresse || ""), 90).forEach(function (l) {
-    if (String(l).trim()) {
-      T(l, X, y);
-      y += 4.5;
-    }
-  });
-  if (s.tel) {
-    T("Tel. " + s.tel, X, y);
-    y += 4.5;
-  }
-  if (s.mail) {
-    T(s.mail, X, y);
-    y += 4.5;
-  }
-  if (s.mwstpflichtig && s.uid) {
-    T(s.uid, X, y);
-    y += 4.5;
-  }
-  if (s.logo && lw && lh) {
-    const h2 = Math.min(22, (60 * lh) / lw),
-      w2 = (h2 * lw) / lh;
-    try {
-      doc.addImage(s.logo, "PNG", R - w2, y0 - 5, w2, h2);
-    } catch (e) {
-      logFehler("12_kalkulatoren onload", e);
-    }
-  }
-  doc.setDrawColor(212, 175, 90);
-  doc.setLineWidth(0.9);
-  doc.line(X, y + 1, R, y + 1);
-  y += 10;
-  let ky = y;
-  doc.setFontSize(10.5);
+    t = kkTot(S, d);
+  pos.doc = new J({ orientation: "portrait", unit: "mm", format: "a4" });
+  let X = 18;
+  pos.R = 192;
+  pos.y = 20;
+  let y0 = 20;
+
+  pos.lw = 0;
+  pos.lh = 0;
+  await kkPdfAbsender(pos, s, X, y0);
+  pos.doc.setDrawColor(212, 175, 90);
+  pos.doc.setLineWidth(0.9);
+  pos.doc.line(X, pos.y + 1, pos.R, pos.y + 1);
+  pos.y += 10;
+  let ky = pos.y;
+  pos.doc.setFontSize(10.5);
   String(d.kunde || "")
     .split("\n")
     .forEach(function (l) {
       if (l.trim()) {
-        T(l, X, ky);
+        kkPdfT(pos, l, X, ky);
         ky += 5;
       }
     });
-  doc.setFontSize(9.5);
-  T((isR ? "Rechnung Nr. " : "Offerte Nr. ") + (d.nr || ""), R, y, { align: "right" });
-  T("Datum " + kkDch(d.datum), R, y + 5, { align: "right" });
-  if (!isR && d.gueltig) T("Gültig bis " + kkDch(kkPlus(d.datum, d.gueltig)), R, y + 10, { align: "right" });
-  y = Math.max(ky, y + 14) + 8;
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(18);
-  T(isR ? "Rechnung" : "Offerte", X, y);
-  y += 7;
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(10);
+  pos.doc.setFontSize(9.5);
+  kkPdfT(pos, (isR ? "Rechnung Nr. " : "Offerte Nr. ") + (d.nr || ""), pos.R, pos.y, { align: "right" });
+  kkPdfT(pos, "Datum " + kkDch(d.datum), pos.R, pos.y + 5, { align: "right" });
+  if (!isR && d.gueltig)
+    kkPdfT(pos, "Gültig bis " + kkDch(kkPlus(d.datum, d.gueltig)), pos.R, pos.y + 10, { align: "right" });
+  pos.y = Math.max(ky, pos.y + 14) + 8;
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.setFontSize(18);
+  kkPdfT(pos, isR ? "Rechnung" : "Offerte", X, pos.y);
+  pos.y += 7;
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.setFontSize(10);
   if (d.objekt) {
-    T("Objekt: " + d.objekt, X, y);
-    y += 6;
+    kkPdfT(pos, "Objekt: " + d.objekt, X, pos.y);
+    pos.y += 6;
   }
   if (isR && d.ausfuehrung) {
-    T("Ausführung: " + d.ausfuehrung, X, y);
-    y += 6;
+    kkPdfT(pos, "Ausführung: " + d.ausfuehrung, X, pos.y);
+    pos.y += 6;
   }
-  y += 2;
-  doc.setFillColor(44, 33, 102);
-  doc.rect(X, y, R - X, 7, "F");
-  doc.setTextColor(255);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(9);
-  T("Pos.", X + 2, y + 4.8);
-  T("Beschreibung", X + 14, y + 4.8);
-  T("Menge", 128, y + 4.8, { align: "right" });
-  T("Einh.", 131, y + 4.8);
-  T("Preis", 160, y + 4.8, { align: "right" });
-  T("Total", R - 2, y + 4.8, { align: "right" });
-  doc.setTextColor(0);
-  doc.setFont("helvetica", "normal");
-  y += 12;
+  pos.y += 2;
+  pos.doc.setFillColor(44, 33, 102);
+  pos.doc.rect(X, pos.y, pos.R - X, 7, "F");
+  pos.doc.setTextColor(255);
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.setFontSize(9);
+  kkPdfT(pos, "Pos.", X + 2, pos.y + 4.8);
+  kkPdfT(pos, "Beschreibung", X + 14, pos.y + 4.8);
+  kkPdfT(pos, "Menge", 128, pos.y + 4.8, { align: "right" });
+  kkPdfT(pos, "Einh.", 131, pos.y + 4.8);
+  kkPdfT(pos, "Preis", 160, pos.y + 4.8, { align: "right" });
+  kkPdfT(pos, "Total", pos.R - 2, pos.y + 4.8, { align: "right" });
+  pos.doc.setTextColor(0);
+  pos.doc.setFont("helvetica", "normal");
+  pos.y += 12;
   d.positionen.forEach(function (p, i) {
-    const lines = doc.splitTextToSize(String(p.t || ""), 74);
-    chk(lines.length * 4.6 + 4);
-    T(i + 1, X + 2, y);
-    doc.text(lines, X + 14, y);
-    T(kkQty(p.m), 128, y, { align: "right" });
-    T(p.e || "", 131, y);
-    T(kkChf(kkNum(p.p)), 160, y, { align: "right" });
-    T(kkChf(kkR2(kkNum(p.m) * kkNum(p.p))), R - 2, y, { align: "right" });
-    y += lines.length * 4.6 + 1.5;
-    doc.setDrawColor(225, 229, 234);
-    doc.setLineWidth(0.2);
-    doc.line(X, y - 2.5, R, y - 2.5);
+    const lines = pos.doc.splitTextToSize(String(p.t || ""), 74);
+    kkPdfChk(pos, lines.length * 4.6 + 4);
+    kkPdfT(pos, i + 1, X + 2, pos.y);
+    pos.doc.text(lines, X + 14, pos.y);
+    kkPdfT(pos, kkQty(p.m), 128, pos.y, { align: "right" });
+    kkPdfT(pos, p.e || "", 131, pos.y);
+    kkPdfT(pos, kkChf(kkNum(p.p)), 160, pos.y, { align: "right" });
+    kkPdfT(pos, kkChf(kkR2(kkNum(p.m) * kkNum(p.p))), pos.R - 2, pos.y, { align: "right" });
+    pos.y += lines.length * 4.6 + 1.5;
+    pos.doc.setDrawColor(225, 229, 234);
+    pos.doc.setLineWidth(0.2);
+    pos.doc.line(X, pos.y - 2.5, pos.R, pos.y - 2.5);
   });
-  chk(50);
-  y += 4;
-  doc.setFontSize(10);
-  function S2(a, b, bold) {
-    if (bold) {
-      doc.setLineWidth(0.5);
-      doc.setDrawColor(44, 33, 102);
-      doc.line(115, y - 4.5, R, y - 4.5);
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(11.5);
-    }
-    T(a, 115, y);
-    T(b, R - 2, y, { align: "right" });
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(10);
-    y += 6;
-  }
-  S2("Positionen", kkChf(t.sub));
-  if (t.km) S2("Kleinmaterial " + kkQty(s.kleinmaterial) + " %", kkChf(t.km));
-  if (t.rab) S2("Rabatt " + kkQty(d.rabatt) + " %", "− " + kkChf(t.rab));
+  kkPdfChk(pos, 50);
+  pos.y += 4;
+  pos.doc.setFontSize(10);
+
+  kkPdfS2(pos, "Positionen", kkChf(t.sub));
+  if (t.km) kkPdfS2(pos, "Kleinmaterial " + kkQty(s.kleinmaterial) + " %", kkChf(t.km));
+  if (t.rab) kkPdfS2(pos, "Rabatt " + kkQty(d.rabatt) + " %", "− " + kkChf(t.rab));
   if (s.mwstpflichtig) {
-    S2("Total exkl. MWST", kkChf(t.net));
-    S2("MWST " + kkQty(s.mwst) + " %", kkChf(t.mw));
+    kkPdfS2(pos, "Total exkl. MWST", kkChf(t.net));
+    kkPdfS2(pos, "MWST " + kkQty(s.mwst) + " %", kkChf(t.mw));
   }
-  S2("Total" + (s.mwstpflichtig ? " inkl. MWST" : "") + " CHF", kkChf(t.total), 1);
+  kkPdfS2(pos, "Total" + (s.mwstpflichtig ? " inkl. MWST" : "") + " CHF", kkChf(t.total), 1);
   if (isR && t.ak) {
-    S2("abzüglich Akonto", "− " + kkChf(t.ak));
-    S2("Zu bezahlen CHF", kkChf(t.off), 1);
+    kkPdfS2(pos, "abzüglich Akonto", "− " + kkChf(t.ak));
+    kkPdfS2(pos, "Zu bezahlen CHF", kkChf(t.off), 1);
   }
-  y += 6;
-  chk(60);
-  doc.setFontSize(9.5);
-  if (isR) {
-    T("Zahlbar innert " + kkQty(d.frist) + " Tagen, bis " + kkDch(kkPlus(d.datum, d.frist)) + ".", X, y);
-    y += 5;
-    if (kkNum(d.skonto)) {
-      T(
-        "Bei Zahlung innert " +
-          kkQty(d.skontotage) +
-          " Tagen " +
-          kkQty(d.skonto) +
-          " % Skonto (CHF " +
-          kkChf(t.sk) +
-          ").",
-        X,
-        y
-      );
-      y += 5;
-    }
-    if (s.iban) {
-      T("IBAN: " + s.iban, X, y);
-      y += 5;
-    }
-  } else {
-    T(
-      "Diese Offerte ist gültig bis " + kkDch(kkPlus(d.datum, d.gueltig)) + ". Abrechnung nach effektivem Ausmass.",
-      X,
-      y
-    );
-    y += 5;
-    T("Wir danken für Ihre Anfrage und freuen uns auf Ihren Auftrag.", X, y);
-    y += 5;
-  }
-  y += 8;
-  chk(40);
+  pos.y += 6;
+  kkPdfChk(pos, 60);
+  pos.doc.setFontSize(9.5);
+  kkPdfRechnung(pos, d, isR, s, t, X);
+  pos.y += 8;
+  kkPdfChk(pos, 40);
   let cols = [
     [sig.f, X, s.firma || "Firma", "Firma"],
-    [sig.k, R - 75, "Kunde", "Kunde"]
+    [sig.k, pos.R - 75, "Kunde", "Kunde"]
   ];
   if (isR && !sig.f && !sig.k) cols = [];
   cols.forEach(function (c) {
@@ -328,104 +236,149 @@ async function kkPdf(kind, S, sig) {
           sh = 15;
           sw = g.w ? (sh * g.w) / g.h : 40;
         }
-        doc.addImage(g.img, "PNG", c[1], y - 1, sw, sh);
+        pos.doc.addImage(g.img, "PNG", c[1], pos.y - 1, sw, sh);
       } catch (e) {
         logFehler("12_kalkulatoren S2", e);
       }
     }
-    doc.setDrawColor(0);
-    doc.setLineWidth(0.3);
-    doc.line(c[1], y + 16, c[1] + 75, y + 16);
-    doc.setFontSize(8.5);
-    T(
+    pos.doc.setDrawColor(0);
+    pos.doc.setLineWidth(0.3);
+    pos.doc.line(c[1], pos.y + 16, c[1] + 75, pos.y + 16);
+    pos.doc.setFontSize(8.5);
+    kkPdfT(
+      pos,
       g && g.name ? c[3] + ": " + g.name + (g.ts ? " · " + g.ts : "") : "Ort, Datum, Unterschrift " + c[3],
       c[1],
-      y + 20.5
+      pos.y + 20.5
     );
   });
-  return doc;
+  return pos.doc;
+}
+
+/* Absender mit Logo, Adresse, Kontakt */
+async function kkPdfAbsender(pos, s, X, y0) {
+  if (s.logo) {
+    await new Promise(function (ok) {
+      const im = new Image();
+      im.onload = function () {
+        pos.lw = im.width;
+        pos.lh = im.height;
+        ok();
+      };
+      im.onerror = ok;
+      im.src = s.logo;
+    });
+  }
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.setFontSize(15);
+  kkPdfT(pos, s.firma || "", X, pos.y);
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.setFontSize(9.5);
+  pos.y += 5.5;
+  pos.doc.splitTextToSize(String(s.adresse || ""), 90).forEach(function (l) {
+    if (String(l).trim()) {
+      kkPdfT(pos, l, X, pos.y);
+      pos.y += 4.5;
+    }
+  });
+  if (s.tel) {
+    kkPdfT(pos, "Tel. " + s.tel, X, pos.y);
+    pos.y += 4.5;
+  }
+  if (s.mail) {
+    kkPdfT(pos, s.mail, X, pos.y);
+    pos.y += 4.5;
+  }
+  if (s.mwstpflichtig && s.uid) {
+    kkPdfT(pos, s.uid, X, pos.y);
+    pos.y += 4.5;
+  }
+  if (s.logo && pos.lw && pos.lh) {
+    const h2 = Math.min(22, (60 * pos.lh) / pos.lw),
+      w2 = (h2 * pos.lw) / pos.lh;
+    try {
+      pos.doc.addImage(s.logo, "PNG", pos.R - w2, y0 - 5, w2, h2);
+    } catch (e) {
+      logFehler("12_kalkulatoren onload", e);
+    }
+  }
+}
+
+/* Rechnung: Zahlungsangaben */
+function kkPdfRechnung(pos, d, isR, s, t, X) {
+  if (isR) {
+    kkPdfT(pos, "Zahlbar innert " + kkQty(d.frist) + " Tagen, bis " + kkDch(kkPlus(d.datum, d.frist)) + ".", X, pos.y);
+    pos.y += 5;
+    if (kkNum(d.skonto)) {
+      kkPdfT(
+        pos,
+        "Bei Zahlung innert " +
+          kkQty(d.skontotage) +
+          " Tagen " +
+          kkQty(d.skonto) +
+          " % Skonto (CHF " +
+          kkChf(t.sk) +
+          ").",
+        X,
+        pos.y
+      );
+      pos.y += 5;
+    }
+    if (s.iban) {
+      kkPdfT(pos, "IBAN: " + s.iban, X, pos.y);
+      pos.y += 5;
+    }
+  } else {
+    kkPdfT(
+      pos,
+      "Diese Offerte ist gültig bis " + kkDch(kkPlus(d.datum, d.gueltig)) + ". Abrechnung nach effektivem Ausmass.",
+      X,
+      pos.y
+    );
+    pos.y += 5;
+    kkPdfT(pos, "Wir danken für Ihre Anfrage und freuen uns auf Ihren Auftrag.", X, pos.y);
+    pos.y += 5;
+  }
+}
+
+function kkPdfT(pos, x, xx, yy, o) {
+  pos.doc.text(String(x), xx, yy, o);
+}
+
+function kkPdfChk(pos, h) {
+  if (pos.y + h > 275) {
+    pos.doc.addPage();
+    pos.y = 20;
+  }
+}
+
+function kkPdfS2(pos, a, b, bold) {
+  if (bold) {
+    pos.doc.setLineWidth(0.5);
+    pos.doc.setDrawColor(44, 33, 102);
+    pos.doc.line(115, pos.y - 4.5, pos.R, pos.y - 4.5);
+    pos.doc.setFont("helvetica", "bold");
+    pos.doc.setFontSize(11.5);
+  }
+  kkPdfT(pos, a, 115, pos.y);
+  kkPdfT(pos, b, pos.R - 2, pos.y, { align: "right" });
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.setFontSize(10);
+  pos.y += 6;
 }
 function kkSend(kind, S) {
+  const ks = {};
   const old = $("kksend");
   if (old) old.remove();
   let d = S[kind],
     isR = kind === "rechnung",
-    ref = "kk-" + (d.nr || "neu"),
-    SK = "wr2:kks:" + kind + ":" + (d.nr || "neu"),
-    sig = { f: null, k: null },
-    msg = el("div", { "class": "status", role: "status" });
-  try {
-    const o = JSON.parse(lsGet(SK) || "null");
-    if (o && typeof o === "object") sig = { f: o.f || null, k: o.k || null };
-  } catch (e) {
-    /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */
-  }
-  function svS() {
-    lsSet(SK, JSON.stringify(sig));
-  }
-  function block(key, label) {
-    const box = el("div", {
-      "class": "fc",
-      style: "background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:14px;margin:12px 0"
-    });
-    function draw() {
-      box.textContent = "";
-      box.appendChild(el("b", { text: "Unterschrift " + label }));
-      const g = sig[key];
-      if (g) {
-        const im = el("img", {
-          alt: "Unterschrift",
-          style:
-            "display:block;max-width:220px;max-height:90px;background:#fff;border:1px solid var(--line);border-radius:10px;margin:8px 0;padding:4px"
-        });
-        im.src = g.img;
-        box.appendChild(im);
-        box.appendChild(el("div", { "class": "mut", text: g.name + " · " + g.ts }));
-        const rm = el("button", { type: "button", "class": "btn", text: "Entfernen", style: "margin-top:6px" });
-        rm.addEventListener("click", function () {
-          sig[key] = null;
-          svS();
-          draw();
-        });
-        box.appendChild(rm);
-        return;
-      }
-      const nm = el("input", {
-        type: "text",
-        autocomplete: "off",
-        placeholder: "Name " + label,
-        "aria-label": "Name " + label,
-        style: "width:100%;height:46px;border-radius:14px;padding:0 14px;font-size:1.05rem;margin:8px 0"
-      });
-      if (key === "f") nm.value = lsGet("wr2:name") || "";
-      const go = el("button", { type: "button", "class": "btn primary", text: "Unterschreiben", style: "width:100%" });
-      go.addEventListener("click", function () {
-        if (!nm.value.trim()) {
-          nm.focus();
-          msg.textContent = "Bitte zuerst den Namen eintragen.";
-          msg.className = "status bad";
-          return;
-        }
-        msg.textContent = "";
-        sigPad(function (r) {
-          const t = new Date();
-          sig[key] = {
-            img: r.img,
-            w: r.w,
-            h: r.h,
-            name: nm.value.trim(),
-            ts: dmy(t) + ", " + pad(t.getHours()) + ":" + pad(t.getMinutes()) + " Uhr"
-          };
-          svS();
-          draw();
-        });
-      });
-      box.appendChild(nm);
-      box.appendChild(go);
-    }
-    draw();
-    return box;
-  }
+    ref = "kk-" + (d.nr || "neu");
+  ks.SK = "wr2:kks:" + kind + ":" + (d.nr || "neu");
+  ks.sig = { f: null, k: null };
+  ks.msg = el("div", { "class": "status", role: "status" });
+  const o = lsJson(ks.SK);
+  if (o && typeof o === "object") ks.sig = { f: o.f || null, k: o.k || null };
+
   const fc = fotoGet("offerte", ref);
   const pdfB = el("button", {
       type: "button",
@@ -435,17 +388,17 @@ function kkSend(kind, S) {
     }),
     cl = el("button", { type: "button", "class": "btn", text: "Schliessen" });
   pdfB.addEventListener("click", async function () {
-    msg.textContent = "Einen Moment …";
-    msg.className = "status";
+    ks.msg.textContent = "Einen Moment …";
+    ks.msg.className = "status";
     let doc = null;
     try {
-      doc = await kkPdf(kind, S, sig);
+      doc = await kkPdf(kind, S, ks.sig);
     } catch (e) {
       logFehler("12_kalkulatoren pdfB click", e);
     }
     if (!doc) {
-      msg.textContent = "Das PDF konnte nicht erstellt werden. Bitte Internet prüfen.";
-      msg.className = "status bad";
+      ks.msg.textContent = "Das PDF konnte nicht erstellt werden. Bitte Internet prüfen.";
+      ks.msg.className = "status bad";
       return;
     }
     let fw = "";
@@ -457,8 +410,8 @@ function kkSend(kind, S) {
       logFehler("Offerte/Rechnung: Fotos ins PDF", e);
       fw = "Die Fotos konnten nicht ins PDF übernommen werden.";
     }
-    msg.textContent = fw;
-    msg.className = "status" + (fw ? " bad" : "");
+    ks.msg.textContent = fw;
+    ks.msg.className = "status" + (fw ? " bad" : "");
     await sharePdf(
       doc,
       (isR ? "Rechnung_" : "Offerte_") + String(d.nr || "neu").replace(/[^\w-]+/g, "_") + ".pdf",
@@ -468,16 +421,18 @@ function kkSend(kind, S) {
   const sheet = el("div", { "class": "sheet bil" }, [
     el("h2", { text: (isR ? "Rechnung " : "Offerte ") + (d.nr || "") + " senden" }),
     el("p", {
-      text: "Fotos und Unterschriften sind freiwillig. Das PDF öffnet danach das Teilen-Menü: per E-Mail, WhatsApp oder AirDrop senden."
+      text:
+        "Fotos und Unterschriften sind freiwillig. Das PDF öffnet danach das Teilen-Menü: per E-Mail, " +
+        "WhatsApp oder AirDrop senden."
     }),
-    block("f", "Firma"),
-    block("k", isR ? "Kunde (optional)" : "Kunde"),
+    kkSendBlock(ks, "f", "Firma"),
+    kkSendBlock(ks, "k", isR ? "Kunde (optional)" : "Kunde"),
     fc.node,
-    msg,
+    ks.msg,
     pdfB,
     el("div", { "class": "actions" }, [cl])
   ]);
-  const ov = el(
+  ks.ov = el(
     "div",
     {
       "class": "overlay sites",
@@ -489,12 +444,83 @@ function kkSend(kind, S) {
     },
     [sheet]
   );
-  function shut() {
-    ov.remove();
-  }
-  cl.addEventListener("click", shut);
-  document.body.appendChild(ov);
+
+  cl.addEventListener("click", kkSendSchliessen.bind(null, ks));
+  document.body.appendChild(ks.ov);
   fc.load();
+}
+
+function kkSendSpeichern(ks) {
+  lsSet(ks.SK, JSON.stringify(ks.sig));
+}
+
+function kkSendBlock(ks, key, label) {
+  const box = el("div", {
+    "class": "fc",
+    style: "background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:14px;margin:12px 0"
+  });
+  function draw() {
+    box.textContent = "";
+    box.appendChild(el("b", { text: "Unterschrift " + label }));
+    const g = ks.sig[key];
+    if (g) {
+      const im = el("img", {
+        alt: "Unterschrift",
+        style:
+          "display:block;max-width:220px;max-height:90px;background:#fff;border:1px solid " +
+          "var(--line);border-radius:10px;margin:8px 0;padding:4px"
+      });
+      im.src = g.img;
+      box.appendChild(im);
+      box.appendChild(el("div", { "class": "mut", text: g.name + " · " + g.ts }));
+      const rm = el("button", { type: "button", "class": "btn", text: "Entfernen", style: "margin-top:6px" });
+      rm.addEventListener("click", function () {
+        ks.sig[key] = null;
+        kkSendSpeichern(ks);
+        draw();
+      });
+      box.appendChild(rm);
+      return;
+    }
+    const nm = el("input", {
+      type: "text",
+      autocomplete: "off",
+      placeholder: "Name " + label,
+      "aria-label": "Name " + label,
+      style: "width:100%;height:46px;border-radius:14px;padding:0 14px;font-size:1.05rem;margin:8px 0"
+    });
+    if (key === "f") nm.value = lsGet("wr2:name") || "";
+    const go = el("button", { type: "button", "class": "btn primary", text: "Unterschreiben", style: "width:100%" });
+    go.addEventListener("click", function () {
+      if (!nm.value.trim()) {
+        nm.focus();
+        ks.msg.textContent = "Bitte zuerst den Namen eintragen.";
+        ks.msg.className = "status bad";
+        return;
+      }
+      ks.msg.textContent = "";
+      sigPad(function (r) {
+        const t = new Date();
+        ks.sig[key] = {
+          img: r.img,
+          w: r.w,
+          h: r.h,
+          name: nm.value.trim(),
+          ts: dmy(t) + ", " + pad(t.getHours()) + ":" + pad(t.getMinutes()) + " Uhr"
+        };
+        kkSendSpeichern(ks);
+        draw();
+      });
+    });
+    box.appendChild(nm);
+    box.appendChild(go);
+  }
+  draw();
+  return box;
+}
+
+function kkSendSchliessen(ks) {
+  ks.ov.remove();
 }
 var KALK_CACHE = {};
 /* Rechner-Seite (eigene Datei) laden. Gibt null zurück und meldet es, wenn sie nicht geladen werden kann. */
@@ -554,22 +580,18 @@ async function openNC() {
     logFehler("12_kalkulatoren openNC", e);
   }
   if (!firma) {
-    try {
-      const l = JSON.parse(lsGet("wr2:kk2:" + fm) || "null");
-      if (l && l.s)
-        firma = {
-          firma: l.s.firma,
-          adresse: l.s.adresse,
-          tel: l.s.tel,
-          mail: l.s.mail,
-          uid: l.s.uid,
-          iban: l.s.iban,
-          logo: l.s.logo,
-          mwstpflichtig: l.s.mwstpflichtig
-        };
-    } catch (e) {
-      /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */
-    }
+    const l = lsJson("wr2:kk2:" + fm);
+    if (l && l.s)
+      firma = {
+        firma: l.s.firma,
+        adresse: l.s.adresse,
+        tel: l.s.tel,
+        mail: l.s.mail,
+        uid: l.s.uid,
+        iban: l.s.iban,
+        logo: l.s.logo,
+        mwstpflichtig: l.s.mwstpflichtig
+      };
   }
   const dk = document.documentElement.getAttribute("data-theme"),
     js = function (v) {
@@ -603,7 +625,8 @@ async function openNC() {
     "div",
     {
       style:
-        "display:flex;justify-content:flex-end;padding-top:env(safe-area-inset-top,0px);background:var(--bg);border-bottom:1px solid var(--line)"
+        "display:flex;justify-content:flex-end;padding-top:env(safe-area-inset-top,0px);" +
+        "background:var(--bg);border-bottom:1px solid var(--line)"
     },
     [cl]
   );
@@ -657,22 +680,18 @@ async function openNF() {
     logFehler("12_kalkulatoren openNF", e);
   }
   if (!firma) {
-    try {
-      const l = JSON.parse(lsGet("wr2:kk2:" + fm) || "null");
-      if (l && l.s)
-        firma = {
-          firma: l.s.firma,
-          adresse: l.s.adresse,
-          tel: l.s.tel,
-          mail: l.s.mail,
-          uid: l.s.uid,
-          iban: l.s.iban,
-          logo: l.s.logo,
-          mwstpflichtig: l.s.mwstpflichtig
-        };
-    } catch (e) {
-      /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */
-    }
+    const l = lsJson("wr2:kk2:" + fm);
+    if (l && l.s)
+      firma = {
+        firma: l.s.firma,
+        adresse: l.s.adresse,
+        tel: l.s.tel,
+        mail: l.s.mail,
+        uid: l.s.uid,
+        iban: l.s.iban,
+        logo: l.s.logo,
+        mwstpflichtig: l.s.mwstpflichtig
+      };
   }
   const dk = document.documentElement.getAttribute("data-theme"),
     js = function (v) {
@@ -706,7 +725,8 @@ async function openNF() {
     "div",
     {
       style:
-        "display:flex;justify-content:flex-end;padding-top:env(safe-area-inset-top,0px);background:var(--bg);border-bottom:1px solid var(--line)"
+        "display:flex;justify-content:flex-end;padding-top:env(safe-area-inset-top,0px);" +
+        "background:var(--bg);border-bottom:1px solid var(--line)"
     },
     [cl]
   );
@@ -768,7 +788,8 @@ async function openKK() {
     "div",
     {
       style:
-        "display:flex;justify-content:flex-end;padding-top:env(safe-area-inset-top,0px);background:var(--bg);border-bottom:1px solid var(--line)"
+        "display:flex;justify-content:flex-end;padding-top:env(safe-area-inset-top,0px);" +
+        "background:var(--bg);border-bottom:1px solid var(--line)"
     },
     [cl]
   );
@@ -789,7 +810,8 @@ async function openKK() {
 }
 
 function openZugriffe() {
-  /* Betreiber-Zugriffe: Admin sieht die Zugriffe auf die eigene Firma, der Inhaber sieht alle (Protokoll aus «Inhaber_SQL_1_Protokoll») */
+  /* Betreiber-Zugriffe: Admin sieht die Zugriffe auf die eigene Firma, der Inhaber sieht alle (Protokoll aus
+     «Inhaber_SQL_1_Protokoll») */
   const ex = $("zugr");
   if (ex) ex.remove();
   const owner = isOwner(),
@@ -798,8 +820,10 @@ function openZugriffe() {
   let close = el("button", { type: "button", "class": "btn", text: "Schliessen" }),
     sel = null;
   const intro = owner
-    ? "Hier siehst du, wann du mit «Inhaber: Firma wechseln» in welcher Firma warst. Jede Firma sieht nur ihre eigenen Zugriffe, ohne deine E-Mail-Adresse."
-    : "Der Betreiber der App (Bader Design) kann zu Support-Zwecken in deine Firma wechseln. Jeder Zugriff wird hier aufgeschrieben. Nur Admin und Büro sehen diese Liste.";
+    ? "Hier siehst du, wann du mit «Inhaber: Firma wechseln» in welcher Firma warst. Jede Firma sieht nur " +
+      "ihre eigenen Zugriffe, ohne deine E-Mail-Adresse."
+    : "Der Betreiber der App (Bader Design) kann zu Support-Zwecken in deine Firma wechseln. Jeder Zugriff " +
+      "wird hier aufgeschrieben. Nur Admin und Büro sehen diese Liste.";
   const kids = [el("h2", { text: owner ? "Meine Zugriffe" : "Betreiber-Zugriffe" }), el("p", { text: intro })];
   if (owner) {
     sel = el("select", { "aria-label": "Firma" }, [el("option", { value: "", text: "Alle Firmen" })]);
@@ -911,7 +935,9 @@ function openAbos() {
   const sheet = el("div", { "class": "sheet bil" }, [
     el("h2", { text: "Inhaber: Abos" }),
     el("p", {
-      text: "Neue Firmen starten mit 14 Tagen Testphase. Gratis-Firmen sind unten markiert; ändern mit «Gratis» oder «Gratis aus». Dein eigenes Konto bleibt immer gratis."
+      text:
+        "Neue Firmen starten mit 14 Tagen Testphase. Gratis-Firmen sind unten markiert; ändern mit «Gratis» " +
+        "oder «Gratis aus». Dein eigenes Konto bleibt immer gratis."
     }),
     msg,
     list,
@@ -980,7 +1006,9 @@ function openAbos() {
             !confirm(
               "Firma «" +
                 f.name +
-                "» mit allen Baustellen, Rapporten, Regie-Rapporten, Ausmassen, Dateien und Mitarbeiter-Zuordnungen LÖSCHEN? Das kann nicht rückgängig gemacht werden. Die Wochenrapporte der Leute bleiben auf deren Geräten."
+                "» mit allen Baustellen, Rapporten, Regie-Rapporten, Ausmassen, Dateien und " +
+                "Mitarbeiter-Zuordnungen LÖSCHEN? Das kann nicht rückgängig gemacht werden. Die " +
+                "Wochenrapporte der Leute bleiben auf deren Geräten."
             )
           )
             return;

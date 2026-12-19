@@ -62,7 +62,6 @@ img {
 }
 </style></head><body>
 <title>Maler-Kalkulator</title>
-<meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="lib/fonts/fonts.css">
 <style>
 /* Layout: Werkstattblatt – Tabs oben, Eingabe-Blöcke gestapelt, Dokumentvorschau als Papierblatt am Ende */
@@ -1019,7 +1018,7 @@ textarea {
     </div>
   </div>
 
-  <div class="sheet" id="o-sheet"></div>
+  <div class="sheet" id="o-sheet" tabindex="0" role="region" aria-label="Offerte"></div>
 </section>
 
 <!-- RECHNUNG -->
@@ -1068,7 +1067,7 @@ textarea {
     </div>
   </div>
 
-  <div class="sheet" id="r-sheet"></div>
+  <div class="sheet" id="r-sheet" tabindex="0" role="region" aria-label="Rechnung"></div>
 </section>
 
 <!-- EINSTELLUNGEN -->
@@ -1947,7 +1946,7 @@ function sheetHtml(kind) {
    <div class="foot">${esc(foot)}</div>`;
 }
 
-/* ===== Diktat: Text -> Zimmer (ohne KI, nach festen Mustern) ===== */
+/* ===== Diktat: Text -> Zimmer (Auswertung nach festen Mustern) ===== */
 const V_W = {
   null: 0,
   eins: 1,

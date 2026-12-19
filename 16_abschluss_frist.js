@@ -1,3 +1,6 @@
+"use strict";
+/* Wochenrapport / Bader Design: Teil 16_abschluss_frist (Ladereihenfolge siehe index.html) */
+
 /* Jahresabschluss mit Nachfrist (SQL «10_Abschluss_SQL_1_Nachfrist»).
  * 1. Starten (ab 20. Dezember, Admin): nichts wird gelöscht; Nachfrist (15. bis 31. Januar) und laufende Baustellen.
  * 2. Nachfrist: Hinweis für alle; Admin kann das Archiv herunterladen, Nachfrist und laufende Baustellen ändern.

@@ -186,6 +186,37 @@ function expCsv(D) {
     }).join("\r\n")
   );
 }
+/* Fester Teil jeder Excel-Datei (.xlsx): Verweis auf die Arbeitsmappe */
+var XLSX_RELS =
+  '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships ' +
+  'xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" ' +
+  'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" ' +
+  'Target="xl/workbook.xml"/></Relationships>';
+/* Formate der Export-Excel: 0 Text, 1 Text fett, 2 Zahl, 3 Zahl fett */
+var XLSX_STYLES_EXPORT =
+  '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet ' +
+  'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz ' +
+  'val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name ' +
+  'val="Calibri"/></font></fonts><fills count="2"><fill><patternFill ' +
+  'patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders ' +
+  'count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs ' +
+  'count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf ' +
+  'numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" ' +
+  'borderId="0" xfId="0" applyFont="1"/><xf numFmtId="2" fontId="0" fillId="0" borderId="0" xfId="0" ' +
+  'applyNumberFormat="1"/><xf numFmtId="2" fontId="1" fillId="0" borderId="0" xfId="0" ' +
+  'applyNumberFormat="1" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" ' +
+  'xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+/* Spaltenbuchstabe für eine Excel-Zelle: 0 → A, 25 → Z, 26 → AA */
+function xlsxSpalte(n) {
+  let t = "";
+  n++;
+  while (n > 0) {
+    const m = (n - 1) % 26;
+    t = String.fromCharCode(65 + m) + t;
+    n = Math.floor((n - 1) / 26);
+  }
+  return t;
+}
 async function expXlsx(D) {
   await expLoad("lib/jszip-3.10.1/jszip.min.js", function () {
     return window.JSZip;
@@ -194,16 +225,6 @@ async function expXlsx(D) {
     return String(t == null ? "" : t).replace(/[&<>"]/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
     });
-  }
-  function col(n) {
-    let t = "";
-    n++;
-    while (n > 0) {
-      const m = (n - 1) % 26;
-      t = String.fromCharCode(65 + m) + t;
-      n = Math.floor((n - 1) / 26);
-    }
-    return t;
   }
   const sheets = [];
   function add(name, aoa, w) {
@@ -239,7 +260,8 @@ async function expXlsx(D) {
   }
   function sheetXml(sh) {
     let x =
-      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols>' +
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet ' +
+      'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols>' +
       sh.w
         .map(function (n, i) {
           return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + n + '" customWidth="1"/>';
@@ -251,7 +273,7 @@ async function expXlsx(D) {
       x += '<row r="' + (ri + 1) + '">';
       r.forEach(function (v, ci) {
         if (v === "" || v == null) return;
-        const ref = col(ci) + (ri + 1);
+        const ref = xlsxSpalte(ci) + (ri + 1);
         if (typeof v === "number") x += '<c r="' + ref + '" s="' + (bold ? 3 : 2) + '"><v>' + v + "</v></c>";
         else
           x +=
@@ -270,7 +292,13 @@ async function expXlsx(D) {
   const z = new window.JSZip();
   z.file(
     "[Content_Types].xml",
-    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types ' +
+      'xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ' +
+      'ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ' +
+      'ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ' +
+      'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override ' +
+      'PartName="/xl/styles.xml" ' +
+      'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
       sheets
         .map(function (s, i) {
           return (
@@ -282,13 +310,12 @@ async function expXlsx(D) {
         .join("") +
       "</Types>"
   );
-  z.file(
-    "_rels/.rels",
-    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'
-  );
+  z.file("_rels/.rels", XLSX_RELS);
   z.file(
     "xl/workbook.xml",
-    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' +
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook ' +
+      'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
+      'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' +
       sheets
         .map(function (s, i) {
           return '<sheet name="' + xe(s.name) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>';
@@ -298,13 +325,15 @@ async function expXlsx(D) {
   );
   z.file(
     "xl/_rels/workbook.xml.rels",
-    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships ' +
+      'xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
       sheets
         .map(function (s, i) {
           return (
             '<Relationship Id="rId' +
             (i + 1) +
-            '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' +
+            '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" ' +
+            'Target="worksheets/sheet' +
             (i + 1) +
             '.xml"/>'
           );
@@ -312,12 +341,10 @@ async function expXlsx(D) {
         .join("") +
       '<Relationship Id="rId' +
       (sheets.length + 1) +
-      '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'
+      '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" ' +
+      'Target="styles.xml"/></Relationships>'
   );
-  z.file(
-    "xl/styles.xml",
-    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="2" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="2" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'
-  );
+  z.file("xl/styles.xml", XLSX_STYLES_EXPORT);
   sheets.forEach(function (sh, i) {
     z.file("xl/worksheets/sheet" + (i + 1) + ".xml", sheetXml(sh));
   });
@@ -430,17 +457,26 @@ async function expDocx(D, firma) {
   const z = new window.JSZip();
   z.file(
     "[Content_Types].xml",
-    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types ' +
+      'xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ' +
+      'ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ' +
+      'ContentType="application/xml"/><Override PartName="/word/document.xml" ' +
+      'ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
   );
   z.file(
     "_rels/.rels",
-    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships ' +
+      'xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" ' +
+      'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" ' +
+      'Target="word/document.xml"/></Relationships>'
   );
   z.file(
     "word/document.xml",
-    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ' +
+      'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
       body +
-      '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1000" w:right="1000" w:bottom="1000" w:left="1000" w:header="500" w:footer="500" w:gutter="0"/></w:sectPr></w:body></w:document>'
+      '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1000" w:right="1000" w:bottom="1000" ' +
+      'w:left="1000" w:header="500" w:footer="500" w:gutter="0"/></w:sectPr></w:body></w:document>'
   );
   return z.generateAsync({
     type: "blob",
@@ -449,18 +485,19 @@ async function expDocx(D, firma) {
 }
 /* Export-Bereich in der Auswertung (Administrator und Büro) */
 function expBuild(getRows, getRange) {
+  const ctx = {};
   if (!isStaff()) return null;
-  const site = el("button", {
-      type: "button",
-      "class": "btn",
-      "aria-label": "Baustellen für den Export auswählen",
-      style: "width:100%;justify-content:space-between;margin:6px 0"
-    }),
-    fmt = el("select", { "aria-label": "Dateiformat" }, [
-      el("option", { value: "xlsx", text: "Excel (.xlsx)" }),
-      el("option", { value: "csv", text: "CSV (Banana, bexio u. a.)" }),
-      el("option", { value: "docx", text: "Word (.docx)" })
-    ]);
+  ctx.site = el("button", {
+    type: "button",
+    "class": "btn",
+    "aria-label": "Baustellen für den Export auswählen",
+    style: "width:100%;justify-content:space-between;margin:6px 0"
+  });
+  const fmt = el("select", { "aria-label": "Dateiformat" }, [
+    el("option", { value: "xlsx", text: "Excel (.xlsx)" }),
+    el("option", { value: "csv", text: "CSV (Banana, bexio u. a.)" }),
+    el("option", { value: "docx", text: "Word (.docx)" })
+  ]);
   const cs = el("input", { type: "checkbox", id: "expSp" }),
     cr = el("input", { type: "checkbox", id: "expRg" });
   cs.checked = true;
@@ -469,7 +506,7 @@ function expBuild(getRows, getRange) {
     msg = el("div", { "class": "status", role: "status" });
   const box = el("div", { "class": "editbox" }, [
     el("div", { "class": "lbl", text: "Export" }),
-    site,
+    ctx.site,
     fmt,
     el("label", { "for": "expSp", "class": "chk" }, [cs, el("span", { text: "Spesen" })]),
     el("label", { "for": "expRg", "class": "chk" }, [cr, el("span", { text: "Regie-Rapporte" })]),
@@ -478,222 +515,235 @@ function expBuild(getRows, getRange) {
     out
   ]);
   box.hidden = true;
-  let ALL = "*",
-    chosen = { "*": true },
-    siteList = [];
-  function sel() {
-    if (chosen["*"]) return "*";
-    return Object.keys(chosen).filter(function (k) {
-      return k !== ALL && chosen[k];
-    });
-  }
-  function lbl() {
-    const a = sel();
-    site.textContent =
-      a === "*"
-        ? "Baustellen: alle (" + siteList.length + ")"
-        : "Baustellen: " + a.length + " von " + siteList.length + " gewählt  ▾";
-    if (a === "*") site.textContent += "  ▾";
-  }
-  function openSel() {
-    const boxes = {},
-      list = el("div", {
-        style:
-          "overflow:auto;-webkit-overflow-scrolling:touch;max-height:55vh;border:1px solid var(--line);border-radius:12px;padding:4px 12px;margin:10px 0"
-      });
-    function sync() {
-      Object.keys(boxes).forEach(function (k) {
-        boxes[k].checked = !!chosen[k];
-      });
-      cnt.textContent = chosen[ALL] ? "Alle Baustellen" : sel().length + " von " + siteList.length + " gewählt";
-    }
-    var cnt = el("div", { "class": "mut", role: "status" });
-    function row(v, text, bold) {
-      const cb = el("input", {
-        type: "checkbox",
-        style: "width:24px;height:24px;accent-color:var(--accent);flex:none"
-      });
-      boxes[v] = cb;
-      cb.addEventListener("change", function () {
-        if (v === ALL) {
-          chosen = {};
-          chosen[ALL] = cb.checked;
-        } else {
-          chosen[v] = cb.checked;
-          if (cb.checked) chosen[ALL] = false;
-        }
-        sync();
-      });
-      return el(
-        "label",
-        {
-          style:
-            "display:flex;align-items:center;gap:12px;padding:11px 0;font-size:1rem;border-bottom:1px solid var(--line)" +
-            (bold ? ";font-weight:700" : "")
-        },
-        [cb, el("span", { text: text })]
-      );
-    }
-    list.appendChild(row(ALL, "Alle Baustellen", true));
-    siteList.forEach(function (x) {
-      list.appendChild(row(x.nr, x.nr + " " + x.t, false));
-    });
-    const none = el("button", { type: "button", "class": "btn", text: "Keine" }),
-      done = el("button", { type: "button", "class": "btn primary", text: "Fertig" });
-    none.addEventListener("click", function () {
-      chosen = {};
-      chosen[ALL] = false;
-      sync();
-    });
-    const sheet = el("div", { "class": "sheet" }, [
-      el("h2", { text: "Baustellen für den Export" }),
-      el("p", { text: "Kreuze die Baustellen an, die in den Export kommen sollen. Zum Suchen nach unten scrollen." }),
-      cnt,
-      list,
-      el("div", { "class": "actions" }, [done, none])
-    ]);
-    const ov = el(
-      "div",
-      {
-        "class": "overlay sites",
-        id: "expsel",
-        role: "dialog",
-        "aria-modal": "true",
-        "aria-label": "Baustellen für den Export"
-      },
-      [sheet]
-    );
-    function shut() {
-      ov.remove();
-      lbl();
-    }
-    done.addEventListener("click", shut);
-    ov.addEventListener("click", function (e) {
-      if (e.target === ov) shut();
-    });
-    document.body.appendChild(ov);
-    sync();
-  }
-  site.addEventListener("click", openSel);
+  ctx.ALL = "*";
+  ctx.chosen = { "*": true };
+  ctx.siteList = [];
+
+  ctx.site.addEventListener("click", expBuildOpenSel.bind(null, ctx));
   const api = {
     node: box,
     fill: function (res) {
       const valid = {};
-      siteList = [];
+      ctx.siteList = [];
       res.sites.forEach(function (x) {
         if (x.nr) {
           valid[x.nr] = 1;
           const info = siteByNr(x.nr);
-          siteList.push({ nr: x.nr, t: (info && info.n) || x.name || "" });
+          ctx.siteList.push({ nr: x.nr, t: (info && info.n) || x.name || "" });
         }
       });
-      const keep = chosen;
-      chosen = {};
+      const keep = ctx.chosen;
+      ctx.chosen = {};
       Object.keys(keep).forEach(function (k) {
-        if (k === ALL || valid[k]) chosen[k] = keep[k];
+        if (k === ctx.ALL || valid[k]) ctx.chosen[k] = keep[k];
       });
       if (
-        !Object.keys(chosen).some(function (k) {
-          return chosen[k];
+        !Object.keys(ctx.chosen).some(function (k) {
+          return ctx.chosen[k];
         })
       )
-        chosen[ALL] = true;
-      lbl();
+        ctx.chosen[ctx.ALL] = true;
+      expBuildLbl(ctx);
       box.hidden = false;
     }
   };
-  go.addEventListener("click", async function () {
-    if (!isStaff()) return;
-    const rg = getRange(),
-      rows = getRows();
-    if (!rows || !rg.a) {
-      msg.textContent = "Bitte zuerst «Anzeigen» tippen.";
-      msg.className = "status bad";
-      return;
-    }
-    go.disabled = true;
-    out.textContent = "";
-    msg.textContent = "Einen Moment …";
-    msg.className = "status";
-    try {
-      const pk = sel();
-      if (pk !== "*" && !pk.length) {
-        msg.textContent = "Bitte mindestens eine Baustelle ankreuzen.";
-        msg.className = "status bad";
-        go.disabled = false;
-        return;
-      }
-      let D = await expCollect(rows, rg.a, rg.b, pk, cs.checked, cr.checked),
-        blob,
-        ext = fmt.value,
-        mb = memberGet();
-      if (ext === "csv") blob = new Blob([expCsv(D)], { type: "text/csv;charset=utf-8" });
-      else if (ext === "xlsx") blob = await expXlsx(D);
-      else blob = await expDocx(D, mb && mb.firma);
-      const fn =
-        "Auswertung_" +
-        (pk === "*" ? "Alle" : pk.length === 1 ? pk[0] : "Auswahl_" + pk.length) +
-        "_" +
-        rg.a +
-        "_" +
-        rg.b +
-        "." +
-        ext;
-      msg.textContent =
-        "Fertig: " +
-        D.stunden.length +
-        " Zeilen Stunden" +
-        (D.spesen.length ? ", " + D.spesen.length + " Spesen" : "") +
-        (D.regie.length ? ", " + D.regie.length + " Regie" : "") +
-        ".";
-      msg.className = "status ok";
-      if (D.warn.length) {
-        msg.textContent +=
-          " Achtung: Die Regie-Rapporte von Baustelle " +
-          D.warn.join(", ") +
-          " konnten nicht gelesen werden und fehlen in der Datei.";
-        msg.className = "status bad";
-      }
-      const sb2 = el("button", { type: "button", "class": "btn primary", text: "Datei teilen / speichern" });
-      out.appendChild(el("div", { "class": "mut", text: fn }));
-      out.appendChild(sb2);
-      sb2.addEventListener("click", async function () {
-        let file = null;
-        try {
-          file = new File([blob], fn, { type: blob.type });
-        } catch (e) {
-          logFehler("07_export_kunden sb2 click", e);
-        }
-        if (file && navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
-          try {
-            await navigator.share({ files: [file], title: fn });
-            return;
-          } catch (e) {
-            if (e && e.name === "AbortError") return;
-          }
-        }
-        const u = URL.createObjectURL(blob),
-          l = el("a", { href: u, download: fn });
-        document.body.appendChild(l);
-        l.click();
-        l.remove();
-        setTimeout(function () {
-          URL.revokeObjectURL(u);
-        }, 20000);
-      });
-    } catch (e) {
-      msg.textContent = String((e && e.message) || e).slice(0, 200);
-      msg.className = "status bad";
-    } finally {
-      go.disabled = false;
-    }
+  go.addEventListener("click", function () {
+    return expBuildStart(getRows, getRange, ctx, fmt, cs, cr, go, out, msg);
   });
   return api;
 }
 
+/* Export erstellen: Daten laden, Datei bauen, teilen */
+async function expBuildStart(getRows, getRange, ctx, fmt, cs, cr, go, out, msg) {
+  if (!isStaff()) return;
+  const rg = getRange(),
+    rows = getRows();
+  if (!rows || !rg.a) {
+    msg.textContent = "Bitte zuerst «Anzeigen» tippen.";
+    msg.className = "status bad";
+    return;
+  }
+  go.disabled = true;
+  out.textContent = "";
+  msg.textContent = "Einen Moment …";
+  msg.className = "status";
+  try {
+    const pk = expBuildSel(ctx);
+    if (pk !== "*" && !pk.length) {
+      msg.textContent = "Bitte mindestens eine Baustelle ankreuzen.";
+      msg.className = "status bad";
+      go.disabled = false;
+      return;
+    }
+    let D = await expCollect(rows, rg.a, rg.b, pk, cs.checked, cr.checked),
+      blob,
+      ext = fmt.value,
+      mb = memberGet();
+    if (ext === "csv") blob = new Blob([expCsv(D)], { type: "text/csv;charset=utf-8" });
+    else if (ext === "xlsx") blob = await expXlsx(D);
+    else blob = await expDocx(D, mb && mb.firma);
+    const fn =
+      "Auswertung_" +
+      (pk === "*" ? "Alle" : pk.length === 1 ? pk[0] : "Auswahl_" + pk.length) +
+      "_" +
+      rg.a +
+      "_" +
+      rg.b +
+      "." +
+      ext;
+    msg.textContent =
+      "Fertig: " +
+      D.stunden.length +
+      " Zeilen Stunden" +
+      (D.spesen.length ? ", " + D.spesen.length + " Spesen" : "") +
+      (D.regie.length ? ", " + D.regie.length + " Regie" : "") +
+      ".";
+    msg.className = "status ok";
+    if (D.warn.length) {
+      msg.textContent +=
+        " Achtung: Die Regie-Rapporte von Baustelle " +
+        D.warn.join(", ") +
+        " konnten nicht gelesen werden und fehlen in der Datei.";
+      msg.className = "status bad";
+    }
+    const sb2 = el("button", { type: "button", "class": "btn primary", text: "Datei teilen / speichern" });
+    out.appendChild(el("div", { "class": "mut", text: fn }));
+    out.appendChild(sb2);
+    sb2.addEventListener("click", async function () {
+      let file = null;
+      try {
+        file = new File([blob], fn, { type: blob.type });
+      } catch (e) {
+        logFehler("07_export_kunden sb2 click", e);
+      }
+      if (file && navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+        try {
+          await navigator.share({ files: [file], title: fn });
+          return;
+        } catch (e) {
+          if (e && e.name === "AbortError") return;
+        }
+      }
+      const u = URL.createObjectURL(blob),
+        l = el("a", { href: u, download: fn });
+      document.body.appendChild(l);
+      l.click();
+      l.remove();
+      setTimeout(function () {
+        URL.revokeObjectURL(u);
+      }, 20000);
+    });
+  } catch (e) {
+    msg.textContent = String((e && e.message) || e).slice(0, 200);
+    msg.className = "status bad";
+  } finally {
+    go.disabled = false;
+  }
+}
+
+function expBuildSel(ctx) {
+  if (ctx.chosen["*"]) return "*";
+  return Object.keys(ctx.chosen).filter(function (k) {
+    return k !== ctx.ALL && ctx.chosen[k];
+  });
+}
+
+function expBuildLbl(ctx) {
+  const a = expBuildSel(ctx);
+  ctx.site.textContent =
+    a === "*"
+      ? "Baustellen: alle (" + ctx.siteList.length + ")"
+      : "Baustellen: " + a.length + " von " + ctx.siteList.length + " gewählt  ▾";
+  if (a === "*") ctx.site.textContent += "  ▾";
+}
+
+function expBuildOpenSel(ctx) {
+  const boxes = {},
+    list = el("div", {
+      style:
+        "overflow:auto;-webkit-overflow-scrolling:touch;max-height:55vh;border:1px solid " +
+        "var(--line);border-radius:12px;padding:4px 12px;margin:10px 0"
+    });
+  function sync() {
+    Object.keys(boxes).forEach(function (k) {
+      boxes[k].checked = !!ctx.chosen[k];
+    });
+    cnt.textContent = ctx.chosen[ctx.ALL]
+      ? "Alle Baustellen"
+      : expBuildSel(ctx).length + " von " + ctx.siteList.length + " gewählt";
+  }
+  var cnt = el("div", { "class": "mut", role: "status" });
+  function row(v, text, bold) {
+    const cb = el("input", {
+      type: "checkbox",
+      style: "width:24px;height:24px;accent-color:var(--accent);flex:none"
+    });
+    boxes[v] = cb;
+    cb.addEventListener("change", function () {
+      if (v === ctx.ALL) {
+        ctx.chosen = {};
+        ctx.chosen[ctx.ALL] = cb.checked;
+      } else {
+        ctx.chosen[v] = cb.checked;
+        if (cb.checked) ctx.chosen[ctx.ALL] = false;
+      }
+      sync();
+    });
+    return el(
+      "label",
+      {
+        style:
+          "display:flex;align-items:center;gap:12px;padding:11px 0;font-size:1rem;border-bottom:1px solid var(--line)" +
+          (bold ? ";font-weight:700" : "")
+      },
+      [cb, el("span", { text: text })]
+    );
+  }
+  list.appendChild(row(ctx.ALL, "Alle Baustellen", true));
+  ctx.siteList.forEach(function (x) {
+    list.appendChild(row(x.nr, x.nr + " " + x.t, false));
+  });
+  const none = el("button", { type: "button", "class": "btn", text: "Keine" }),
+    done = el("button", { type: "button", "class": "btn primary", text: "Fertig" });
+  none.addEventListener("click", function () {
+    ctx.chosen = {};
+    ctx.chosen[ctx.ALL] = false;
+    sync();
+  });
+  const sheet = el("div", { "class": "sheet" }, [
+    el("h2", { text: "Baustellen für den Export" }),
+    el("p", { text: "Kreuze die Baustellen an, die in den Export kommen sollen. Zum Suchen nach unten scrollen." }),
+    cnt,
+    list,
+    el("div", { "class": "actions" }, [done, none])
+  ]);
+  const ov = el(
+    "div",
+    {
+      "class": "overlay sites",
+      id: "expsel",
+      role: "dialog",
+      "aria-modal": "true",
+      "aria-label": "Baustellen für den Export"
+    },
+    [sheet]
+  );
+  function shut() {
+    ov.remove();
+    expBuildLbl(ctx);
+  }
+  done.addEventListener("click", shut);
+  ov.addEventListener("click", function (e) {
+    if (e.target === ov) shut();
+  });
+  document.body.appendChild(ov);
+  sync();
+}
+
 /* ---------- Auswertung pro Baustelle (nur Administratoren) ---------- */
 function bilanz(rows, von, bis) {
-  /* rows: [{email, week, data}] aus firma_wochen. Reisezeit-Abzug (max. taraFor(Tag) Min.) wird nach Arbeitszeit auf die Baustellen des Tages verteilt, damit die Summe stimmt. */
+  /* rows: [{email, week, data}] aus firma_wochen. Reisezeit-Abzug (max. taraFor(Tag) Min.) wird nach Arbeitszeit auf
+     die Baustellen des Tages verteilt, damit die Summe stimmt. */
   const sites = {},
     people = {},
     tot = { net: 0, work: 0, abs: 0, reise: 0, absBy: {} };
@@ -756,15 +806,16 @@ function closeWstat() {
   if (o) o.remove();
 }
 function openWstat() {
+  const ctx = {};
   aufraeumen();
   closeWstat();
   closeBilanz();
   closeSites();
   closeMembers();
   hideSug();
-  let mon = addDays(mondayOf(new Date()), -7),
-    busy = false;
-  const title = el("div", { style: "flex:1;text-align:center;font-weight:700;padding-top:10px" });
+  ctx.mon = addDays(mondayOf(new Date()), -7);
+  ctx.busy = false;
+  ctx.title = el("div", { style: "flex:1;text-align:center;font-weight:700;padding-top:10px" });
   const prev = el("button", {
       type: "button",
       "class": "btn",
@@ -779,16 +830,16 @@ function openWstat() {
       text: "›",
       "aria-label": "Nächste Woche"
     });
-  const info = el("div", { style: "border-radius:10px;padding:10px 12px;margin-bottom:10px", hidden: "" }),
-    list = el("div", { "class": "slist", role: "list" }),
-    msg = el("div", { "class": "status", role: "status" });
+  ctx.info = el("div", { style: "border-radius:10px;padding:10px 12px;margin-bottom:10px", hidden: "" });
+  ctx.list = el("div", { "class": "slist", role: "list" });
+  ctx.msg = el("div", { "class": "status", role: "status" });
   const close = el("button", { type: "button", "class": "btn", text: "Schliessen" });
   const sheet = el("div", { "class": "sheet" }, [
     el("h2", { text: "Wochen-Status" }),
-    el("div", { style: "display:flex;gap:8px;margin:6px 0 10px" }, [prev, title, next]),
-    info,
-    msg,
-    list,
+    el("div", { style: "display:flex;gap:8px;margin:6px 0 10px" }, [prev, ctx.title, next]),
+    ctx.info,
+    ctx.msg,
+    ctx.list,
     el("div", { "class": "actions" }, [close])
   ]);
   const ov = el(
@@ -796,146 +847,148 @@ function openWstat() {
     { "class": "overlay sites", id: "wstat", role: "dialog", "aria-modal": "true", "aria-label": "Wochen-Status" },
     [sheet]
   );
-  const COL = { ok: "#1e8e3e", warn: "#e0a800", bad: "#c62828" };
-  async function load() {
-    if (busy) return;
-    busy = true;
-    list.textContent = "";
-    info.hidden = true;
-    title.textContent = "KW " + isoWeek(mon).w + " · " + mon.getDate() + ".–" + dmy(addDays(mon, 4));
-    if (!sb || !user) {
-      msg.textContent = "Bitte zuerst anmelden.";
-      msg.className = "status bad";
-      busy = false;
-      return;
-    }
-    if (!rcOn()) {
-      msg.textContent = "Keine Verbindung. Der Wochen-Status braucht Internet.";
-      msg.className = "status bad";
-      busy = false;
-      return;
-    }
-    msg.textContent = "Einen Moment …";
-    msg.className = "status";
-    try {
-      const wk = key(mon),
-        r = await sb.rpc("firma_wochen", { p_von: key(addDays(mon, -49)), p_bis: wk });
-      if (r.error) {
-        msg.textContent = sharedMsg(r.error);
-        msg.className = "status bad";
-        return;
-      }
-      const P = {};
-      (r.data || []).forEach(function (row) {
-        const em = String(row.email || "").toLowerCase();
-        if (!em) return;
-        const p = P[em] || (P[em] = { em: em, name: "", cur: null });
-        const nm = String((row.data || {}).name || "").trim();
-        if (nm) p.name = nm;
-        if (row.week === wk) p.cur = row.data || {};
-      });
-      if (isAdmin()) {
-        try {
-          const ml = await sb.rpc("members_list");
-          if (!ml.error)
-            (ml.data || []).forEach(function (m) {
-              const em = String(m.email || "").toLowerCase();
-              if (em && m.rolle === "mitarbeiter" && !P[em]) P[em] = { em: em, name: "", cur: null };
-            });
-        } catch (e) {
-          logFehler("Wochenstatus: members_list", e);
-        }
-      }
-      const arr = Object.keys(P).map(function (k) {
-        let p = P[k],
-          nm = p.name || p.em.split("@")[0],
-          st = "bad",
-          tx = "nichts eingetragen";
-        if (p.cur) {
-          const days = deserialize(p.cur.days),
-            t = totals(days, wk).tot,
-            any = days.some(function (d) {
-              return d.some(function (e) {
-                return !isEmptyEntry(e) || e.typ;
-              });
-            });
-          if (any && p.cur.sent) {
-            st = "ok";
-            tx = "PDF verschickt " + p.cur.sent + " · " + hm(t) + " Std.";
-          } else if (any) {
-            st = "warn";
-            tx = "angefangen · " + hm(t) + " Std. · PDF fehlt";
-          }
-        }
-        return { nm: nm, st: st, tx: tx };
-      });
-      const ord = { bad: 0, warn: 1, ok: 2 };
-      arr.sort(function (a, b) {
-        return ord[a.st] - ord[b.st] || a.nm.localeCompare(b.nm);
-      });
-      msg.textContent = "";
-      list.textContent = "";
-      if (!arr.length) {
-        msg.textContent = "Noch keine Mitarbeiter mit Einträgen in den letzten Wochen.";
-        return;
-      }
-      const miss = arr.filter(function (a) {
-          return a.st !== "ok";
-        }),
-        nb = arr.filter(function (a) {
-          return a.st === "bad";
-        }).length;
-      info.hidden = false;
-      info.textContent = "";
-      info.style.background = miss.length ? "#fff4d6" : "#e3f4e8";
-      info.style.border = "1px solid " + (miss.length ? "#e0a800" : "#1e8e3e");
-      info.appendChild(
-        el("b", {
-          text: miss.length
-            ? miss.length + " von " + arr.length + " fehlen noch"
-            : "Alle " + arr.length + " sind fertig ✓"
-        })
-      );
-      if (miss.length)
-        info.appendChild(
-          el("div", {
-            "class": "mut",
-            style: "font-size:.85rem",
-            text: nb + " nichts eingetragen · " + (miss.length - nb) + " nicht verschickt"
-          })
-        );
-      arr.forEach(function (a) {
-        list.appendChild(
-          el("div", { "class": "srow", style: "display:flex;align-items:center;gap:12px;padding:12px 14px" }, [
-            el("span", { style: "width:14px;height:14px;border-radius:50%;flex:none;background:" + COL[a.st] }),
-            el("div", { style: "flex:1" }, [
-              el("b", { text: a.nm }),
-              el("div", { "class": "mut", style: "font-size:.85rem", text: a.tx })
-            ])
-          ])
-        );
-      });
-    } catch (e) {
-      msg.textContent = sharedMsg(e);
-      msg.className = "status bad";
-    } finally {
-      busy = false;
-    }
-  }
+  ctx.COL = { ok: "#1e8e3e", warn: "#e0a800", bad: "#c62828" };
+
   prev.addEventListener("click", function () {
-    mon = addDays(mon, -7);
-    load();
+    ctx.mon = addDays(ctx.mon, -7);
+    wstatLoad(ctx);
   });
   next.addEventListener("click", function () {
-    mon = addDays(mon, 7);
-    load();
+    ctx.mon = addDays(ctx.mon, 7);
+    wstatLoad(ctx);
   });
   close.addEventListener("click", closeWstat);
   ov.addEventListener("click", function (ev) {
     if (ev.target === ov) closeWstat();
   });
   document.body.appendChild(ov);
-  load();
+  wstatLoad(ctx);
+}
+
+async function wstatLoad(ctx) {
+  if (ctx.busy) return;
+  ctx.busy = true;
+  ctx.list.textContent = "";
+  ctx.info.hidden = true;
+  ctx.title.textContent = "KW " + isoWeek(ctx.mon).w + " · " + ctx.mon.getDate() + ".–" + dmy(addDays(ctx.mon, 4));
+  if (!sb || !user) {
+    ctx.msg.textContent = "Bitte zuerst anmelden.";
+    ctx.msg.className = "status bad";
+    ctx.busy = false;
+    return;
+  }
+  if (!rcOn()) {
+    ctx.msg.textContent = "Keine Verbindung. Der Wochen-Status braucht Internet.";
+    ctx.msg.className = "status bad";
+    ctx.busy = false;
+    return;
+  }
+  ctx.msg.textContent = "Einen Moment …";
+  ctx.msg.className = "status";
+  try {
+    const wk = key(ctx.mon),
+      r = await sb.rpc("firma_wochen", { p_von: key(addDays(ctx.mon, -49)), p_bis: wk });
+    if (r.error) {
+      ctx.msg.textContent = sharedMsg(r.error);
+      ctx.msg.className = "status bad";
+      return;
+    }
+    const P = {};
+    (r.data || []).forEach(function (row) {
+      const em = String(row.email || "").toLowerCase();
+      if (!em) return;
+      const p = P[em] || (P[em] = { em: em, name: "", cur: null });
+      const nm = String((row.data || {}).name || "").trim();
+      if (nm) p.name = nm;
+      if (row.week === wk) p.cur = row.data || {};
+    });
+    if (isAdmin()) {
+      try {
+        const ml = await sb.rpc("members_list");
+        if (!ml.error)
+          (ml.data || []).forEach(function (m) {
+            const em = String(m.email || "").toLowerCase();
+            if (em && m.rolle === "mitarbeiter" && !P[em]) P[em] = { em: em, name: "", cur: null };
+          });
+      } catch (e) {
+        logFehler("Wochenstatus: members_list", e);
+      }
+    }
+    const arr = Object.keys(P).map(function (k) {
+      let p = P[k],
+        nm = p.name || p.em.split("@")[0],
+        st = "bad",
+        tx = "nichts eingetragen";
+      if (p.cur) {
+        const days = deserialize(p.cur.days),
+          t = totals(days, wk).tot,
+          any = days.some(function (d) {
+            return d.some(function (e) {
+              return !isEmptyEntry(e) || e.typ;
+            });
+          });
+        if (any && p.cur.sent) {
+          st = "ok";
+          tx = "PDF verschickt " + p.cur.sent + " · " + hm(t) + " Std.";
+        } else if (any) {
+          st = "warn";
+          tx = "angefangen · " + hm(t) + " Std. · PDF fehlt";
+        }
+      }
+      return { nm: nm, st: st, tx: tx };
+    });
+    const ord = { bad: 0, warn: 1, ok: 2 };
+    arr.sort(function (a, b) {
+      return ord[a.st] - ord[b.st] || a.nm.localeCompare(b.nm);
+    });
+    ctx.msg.textContent = "";
+    ctx.list.textContent = "";
+    if (!arr.length) {
+      ctx.msg.textContent = "Noch keine Mitarbeiter mit Einträgen in den letzten Wochen.";
+      return;
+    }
+    const miss = arr.filter(function (a) {
+        return a.st !== "ok";
+      }),
+      nb = arr.filter(function (a) {
+        return a.st === "bad";
+      }).length;
+    ctx.info.hidden = false;
+    ctx.info.textContent = "";
+    ctx.info.style.background = miss.length ? "#fff4d6" : "#e3f4e8";
+    ctx.info.style.border = "1px solid " + (miss.length ? "#e0a800" : "#1e8e3e");
+    ctx.info.appendChild(
+      el("b", {
+        text: miss.length
+          ? miss.length + " von " + arr.length + " fehlen noch"
+          : "Alle " + arr.length + " sind fertig ✓"
+      })
+    );
+    if (miss.length)
+      ctx.info.appendChild(
+        el("div", {
+          "class": "mut",
+          style: "font-size:.85rem",
+          text: nb + " nichts eingetragen · " + (miss.length - nb) + " nicht verschickt"
+        })
+      );
+    arr.forEach(function (a) {
+      ctx.list.appendChild(
+        el("div", { "class": "srow", style: "display:flex;align-items:center;gap:12px;padding:12px 14px" }, [
+          el("span", { style: "width:14px;height:14px;border-radius:50%;flex:none;background:" + ctx.COL[a.st] }),
+          el("div", { style: "flex:1" }, [
+            el("b", { text: a.nm }),
+            el("div", { "class": "mut", style: "font-size:.85rem", text: a.tx })
+          ])
+        ])
+      );
+    });
+  } catch (e) {
+    ctx.msg.textContent = sharedMsg(e);
+    ctx.msg.className = "status bad";
+  } finally {
+    ctx.busy = false;
+  }
 }
 
 /* ---------- Kundenkartei (Büro / Administrator): Kunde, Adresse, Kontakt, Baustellen mit Status ---------- */
@@ -989,401 +1042,426 @@ function closeKunden() {
   if (o) o.remove();
 }
 function openKunden() {
+  const ctx = {};
   closeKunden();
   closeMenu();
   closeSites();
   closeMembers();
   closeBilanz();
   hideSug();
-  let rows = [],
-    flt = "",
-    q = "",
-    cur = null,
-    loaded = false;
-  const root = el("div", {
-      "class": "kpage",
-      id: "kunden",
-      role: "dialog",
-      "aria-modal": "true",
-      "aria-label": "Kunden"
-    }),
-    inn = el("div", { "class": "kin" });
-  root.appendChild(inn);
-  const msg = el("div", { "class": "status", role: "status" });
-  function say(t, c) {
-    msg.textContent = t || "";
-    msg.className = "status" + (c ? " " + c : "");
+  ctx.rows = [];
+  ctx.flt = "";
+  ctx.q = "";
+  ctx.cur = null;
+  ctx.loaded = false;
+  ctx.root = el("div", {
+    "class": "kpage",
+    id: "kunden",
+    role: "dialog",
+    "aria-modal": "true",
+    "aria-label": "Kunden"
+  });
+  ctx.inn = el("div", { "class": "kin" });
+  ctx.root.appendChild(ctx.inn);
+  ctx.msg = el("div", { "class": "status", role: "status" });
+
+  document.body.appendChild(ctx.root);
+  kundenDraw(ctx);
+  ctx.root.scrollTop = 0;
+  kundenLoad(ctx);
+}
+
+function kundenSay(ctx, t, c) {
+  ctx.msg.textContent = t || "";
+  ctx.msg.className = "status" + (c ? " " + c : "");
+}
+
+function kundenHead(title, backFn, backTxt) {
+  const b = el("button", { type: "button", "class": "btn", text: "‹ " + backTxt, "aria-label": backTxt });
+  b.addEventListener("click", backFn);
+  return el("div", { "class": "khead" }, [b, el("h2", { text: title })]);
+}
+
+function kundenCity(a) {
+  const m = /\d{4}\s+(.+)$/.exec(a || "");
+  return m ? m[1] : a || "";
+}
+
+function kundenMatch(ctx, r) {
+  const d = r.d,
+    t = fold(ctx.q.trim());
+  if (
+    ctx.flt &&
+    !d.bau.some(function (b) {
+      return b.status === ctx.flt;
+    })
+  )
+    return false;
+  if (!t) return true;
+  return (
+    fold(
+      d.name +
+        " " +
+        d.adresse +
+        " " +
+        d.bau
+          .map(function (b) {
+            return b.nr;
+          })
+          .join(" ")
+    ).indexOf(t) >= 0
+  );
+}
+
+async function kundenLoad(ctx) {
+  if (!sb || !user) {
+    kundenSay(ctx, "Bitte zuerst anmelden.", "bad");
+    return;
   }
-  function head(title, backFn, backTxt) {
-    const b = el("button", { type: "button", "class": "btn", text: "‹ " + backTxt, "aria-label": backTxt });
-    b.addEventListener("click", backFn);
-    return el("div", { "class": "khead" }, [b, el("h2", { text: title })]);
+  if (!rcOn()) {
+    kundenSay(ctx, "Keine Verbindung. Die Kundenkartei braucht Internet.", "bad");
+    return;
   }
-  function city(a) {
-    const m = /\d{4}\s+(.+)$/.exec(a || "");
-    return m ? m[1] : a || "";
+  kundenSay(ctx, "Einen Moment …");
+  try {
+    const r = await sb.rpc("kunden_list");
+    if (r.error) {
+      kundenSay(ctx, kMsg(r.error), "bad");
+      return;
+    }
+    ctx.rows = (r.data || []).map(function (x) {
+      return { id: x.id, d: kNorm(x.data) };
+    });
+    ctx.loaded = true;
+    kundenSay(ctx, "");
+    kundenDraw(ctx);
+  } catch (e) {
+    kundenSay(ctx, kMsg(e), "bad");
   }
-  function match(r) {
-    const d = r.d,
-      t = fold(q.trim());
-    if (
-      flt &&
-      !d.bau.some(function (b) {
-        return b.status === flt;
-      })
-    )
-      return false;
-    if (!t) return true;
-    return (
-      fold(
-        d.name +
-          " " +
-          d.adresse +
-          " " +
+}
+
+function kundenDraw(ctx) {
+  const y = ctx.root.scrollTop;
+  ctx.inn.textContent = "";
+  ctx.cur ? kundenDrawEdit(ctx) : kundenDrawList(ctx);
+  ctx.inn.appendChild(ctx.msg);
+  ctx.root.scrollTop = y;
+}
+
+function kundenDrawList(ctx) {
+  ctx.inn.appendChild(kundenHead("Kunden", closeKunden, "Zurück"));
+  const si = el("input", {
+    type: "search",
+    placeholder: "Kunde, Ort oder Baustellen-Nr. suchen",
+    value: ctx.q,
+    "aria-label": "Suchen",
+    autocomplete: "off"
+  });
+  const chips = el("div", { "class": "chips" }),
+    lst = el("div", { "class": "slist", role: "list" });
+  function cnt(k) {
+    return ctx.rows.filter(function (r) {
+      return (
+        !k ||
+        r.d.bau.some(function (b) {
+          return b.status === k;
+        })
+      );
+    }).length;
+  }
+  [
+    ["", "Alle"],
+    ["arbeit", "In Arbeit"],
+    ["fertig", "Ausgeführt"],
+    ["rechnung_offen", "Rechnung offen"],
+    ["versendet", "Versendet"]
+  ].forEach(function (c) {
+    const b = el("button", {
+      type: "button",
+      "class": "btn" + (ctx.flt === c[0] ? " primary" : ""),
+      text: c[1] + (ctx.loaded ? " (" + cnt(c[0]) + ")" : "")
+    });
+    b.setAttribute("aria-pressed", ctx.flt === c[0] ? "true" : "false");
+    b.addEventListener("click", function () {
+      ctx.flt = c[0];
+      kundenDraw(ctx);
+    });
+    chips.appendChild(b);
+  });
+  function fill() {
+    lst.textContent = "";
+    const l = ctx.rows.filter(kundenMatch.bind(null, ctx)).sort(function (a, b) {
+      return a.d.name.localeCompare(b.d.name);
+    });
+    if (!l.length) {
+      lst.appendChild(
+        el("div", {
+          "class": "srow mut",
+          role: "listitem",
+          text: ctx.loaded
+            ? ctx.rows.length
+              ? "Keine Kunden gefunden."
+              : "Noch keine Kunden. Mit «+ Neuer Kunde» anlegen."
+            : ""
+        })
+      );
+      return;
+    }
+    l.forEach(function (r) {
+      const d = r.d,
+        sub = [
+          kundenCity(d.adresse),
           d.bau
             .map(function (b) {
               return b.nr;
             })
-            .join(" ")
-      ).indexOf(t) >= 0
-    );
-  }
-  async function load() {
-    if (!sb || !user) {
-      say("Bitte zuerst anmelden.", "bad");
-      return;
-    }
-    if (!rcOn()) {
-      say("Keine Verbindung. Die Kundenkartei braucht Internet.", "bad");
-      return;
-    }
-    say("Einen Moment …");
-    try {
-      const r = await sb.rpc("kunden_list");
-      if (r.error) {
-        say(kMsg(r.error), "bad");
-        return;
-      }
-      rows = (r.data || []).map(function (x) {
-        return { id: x.id, d: kNorm(x.data) };
+            .join(", ")
+        ]
+          .filter(Boolean)
+          .join(" · ");
+      const seen = {},
+        bs = el("div", { style: "display:flex;flex-wrap:wrap;gap:5px;margin-top:5px" });
+      d.bau.forEach(function (b) {
+        if (!seen[b.status]) {
+          seen[b.status] = 1;
+          bs.appendChild(kBadge(b.status));
+        }
       });
-      loaded = true;
-      say("");
-      draw();
-    } catch (e) {
-      say(kMsg(e), "bad");
-    }
-  }
-  function draw() {
-    const y = root.scrollTop;
-    inn.textContent = "";
-    cur ? drawEdit() : drawList();
-    inn.appendChild(msg);
-    root.scrollTop = y;
-  }
-  function drawList() {
-    inn.appendChild(head("Kunden", closeKunden, "Zurück"));
-    const si = el("input", {
-      type: "search",
-      placeholder: "Kunde, Ort oder Baustellen-Nr. suchen",
-      value: q,
-      "aria-label": "Suchen",
-      autocomplete: "off"
-    });
-    const chips = el("div", { "class": "chips" }),
-      lst = el("div", { "class": "slist", role: "list" });
-    function cnt(k) {
-      return rows.filter(function (r) {
-        return (
-          !k ||
-          r.d.bau.some(function (b) {
-            return b.status === k;
-          })
-        );
-      }).length;
-    }
-    [
-      ["", "Alle"],
-      ["arbeit", "In Arbeit"],
-      ["fertig", "Ausgeführt"],
-      ["rechnung_offen", "Rechnung offen"],
-      ["versendet", "Versendet"]
-    ].forEach(function (c) {
-      const b = el("button", {
-        type: "button",
-        "class": "btn" + (flt === c[0] ? " primary" : ""),
-        text: c[1] + (loaded ? " (" + cnt(c[0]) + ")" : "")
-      });
-      b.setAttribute("aria-pressed", flt === c[0] ? "true" : "false");
-      b.addEventListener("click", function () {
-        flt = c[0];
-        draw();
-      });
-      chips.appendChild(b);
-    });
-    function fill() {
-      lst.textContent = "";
-      const l = rows.filter(match).sort(function (a, b) {
-        return a.d.name.localeCompare(b.d.name);
-      });
-      if (!l.length) {
-        lst.appendChild(
-          el("div", {
-            "class": "srow mut",
-            text: loaded
-              ? rows.length
-                ? "Keine Kunden gefunden."
-                : "Noch keine Kunden. Mit «+ Neuer Kunde» anlegen."
-              : ""
-          })
-        );
-        return;
-      }
-      l.forEach(function (r) {
-        const d = r.d,
-          sub = [
-            city(d.adresse),
-            d.bau
-              .map(function (b) {
-                return b.nr;
-              })
-              .join(", ")
-          ]
-            .filter(Boolean)
-            .join(" · ");
-        const seen = {},
-          bs = el("div", { style: "display:flex;flex-wrap:wrap;gap:5px;margin-top:5px" });
-        d.bau.forEach(function (b) {
-          if (!seen[b.status]) {
-            seen[b.status] = 1;
-            bs.appendChild(kBadge(b.status));
-          }
-        });
-        const t = el("div", { "class": "t" });
-        t.appendChild(el("b", { text: d.name || "(ohne Namen)" }));
-        if (sub) t.appendChild(el("small", { text: sub }));
-        if (bs.firstChild) t.appendChild(bs);
-        lst.appendChild(
-          tapRow(t, function () {
-            cur = { id: r.id, d: JSON.parse(JSON.stringify(r.d)) };
-            draw();
-            root.scrollTop = 0;
-          })
-        );
-      });
-    }
-    si.addEventListener("input", function () {
-      q = si.value;
-      fill();
-    });
-    const nw = el("button", { type: "button", "class": "btn primary", text: "+ Neuer Kunde" });
-    nw.addEventListener("click", function () {
-      cur = { id: "", d: kNorm({}) };
-      draw();
-      root.scrollTop = 0;
-    });
-    inn.appendChild(si);
-    inn.appendChild(chips);
-    inn.appendChild(lst);
-    inn.appendChild(nw);
-    fill();
-  }
-  function drawEdit() {
-    const d = cur.d,
-      isNew = !cur.id;
-    inn.appendChild(
-      head(
-        isNew ? "Neuer Kunde" : d.name || "Kunde",
-        function () {
-          cur = null;
-          draw();
-        },
-        "Liste"
-      )
-    );
-    const fld = function (lbl, key, ph, type) {
-      const i = el("input", {
-        type: type || "text",
-        value: d[key],
-        placeholder: ph || "",
-        "aria-label": lbl,
-        maxlength: "200",
-        autocomplete: "off"
-      });
-      i.addEventListener("input", function () {
-        d[key] = i.value;
-      });
-      return [el("div", { "class": "lbl", text: lbl }), i];
-    };
-    const card = el("div", { "class": "kcard" });
-    fld("Name", "name", "Name oder Firma")
-      .concat(
-        fld("Adresse", "adresse", "Strasse, PLZ Ort"),
-        fld("Telefon", "tel", "", "tel"),
-        fld("E-Mail", "email", "", "email")
-      )
-      .forEach(function (n) {
-        card.appendChild(n);
-      });
-    const nt = el("textarea", {
-      "aria-label": "Notiz",
-      placeholder: "Notiz (z. B. Ansprechperson)",
-      maxlength: "2000"
-    });
-    nt.value = d.notiz;
-    nt.addEventListener("input", function () {
-      d.notiz = nt.value;
-    });
-    card.appendChild(el("div", { "class": "lbl", text: "Notiz" }));
-    card.appendChild(nt);
-    inn.appendChild(card);
-    inn.appendChild(el("div", { "class": "lbl", text: "Baustellen und Status" }));
-    if (!d.bau.length) inn.appendChild(el("div", { "class": "mut", text: "Noch keine Baustelle zugeordnet." }));
-    d.bau.forEach(function (b, bi) {
-      const s = siteByNr(b.nr),
-        c = el("div", { "class": "kcard" });
-      c.appendChild(el("div", {}, [el("b", { text: b.nr }), document.createTextNode(s && s.n ? " " + s.n : "")]));
-      c.appendChild(el("div", {}, [kBadge(b.status)]));
-      if (b.ts)
-        c.appendChild(
-          el("div", { "class": "mut", style: "font-size:.85rem", text: kstOf(b.status)[1] + " seit " + b.ts })
-        );
-      const sel = el(
-        "select",
-        { "aria-label": "Status " + b.nr },
-        KST.map(function (x) {
-          return el("option", { value: x[0], text: x[1] });
+      const t = el("div", { "class": "t" });
+      t.appendChild(el("b", { text: d.name || "(ohne Namen)" }));
+      if (sub) t.appendChild(el("small", { text: sub }));
+      if (bs.firstChild) t.appendChild(bs);
+      lst.appendChild(
+        tapRow(t, function () {
+          ctx.cur = { id: r.id, d: JSON.parse(JSON.stringify(r.d)) };
+          kundenDraw(ctx);
+          ctx.root.scrollTop = 0;
         })
       );
-      sel.value = b.status;
-      sel.addEventListener("change", function () {
-        if (sel.value === b.status) return;
-        b.status = sel.value;
-        b.ts = dmy(new Date());
-        b.hist.push({ s: b.status, ts: b.ts });
-        draw();
-      });
-      c.appendChild(el("div", { "class": "lbl", text: "Status ändern" }));
-      c.appendChild(sel);
-      if (b.hist.length > 1)
-        c.appendChild(
-          el("div", {
-            "class": "mut",
-            style: "font-size:.8rem",
-            text:
-              "Verlauf: " +
-              b.hist
-                .map(function (h) {
-                  return kstOf(h.s)[1] + " " + h.ts;
-                })
-                .join(" → ")
-          })
-        );
-      const ac = el("div", { "class": "actions" }),
-        fb = el("button", { type: "button", "class": "btn", text: "Dateien ablegen" }),
-        rb = el("button", { type: "button", "class": "btn", text: "Baustelle entfernen" });
-      fb.addEventListener("click", function () {
-        openDateien();
-        const o = $("dateien"),
-          x = o && o.querySelector("select");
-        if (x) {
-          x.value = b.nr;
-          x.dispatchEvent(new Event("change"));
-        }
-      });
-      rb.addEventListener("click", function () {
-        if (!confirm("Baustelle " + b.nr + " von diesem Kunden entfernen?")) return;
-        d.bau.splice(bi, 1);
-        draw();
-      });
-      ac.appendChild(fb);
-      ac.appendChild(rb);
-      c.appendChild(ac);
-      inn.appendChild(c);
     });
-    const free = sitesList().filter(function (x) {
-      return !d.bau.some(function (b) {
-        return b.nr === x.nr;
-      });
-    });
-    if (free.length) {
-      const as = el(
-        "select",
-        { "aria-label": "Baustelle zuordnen" },
-        [el("option", { value: "", text: "Baustelle zuordnen …" })].concat(
-          free.map(function (x) {
-            return el("option", { value: x.nr, text: x.nr + " " + (x.n || "") });
-          })
-        )
-      );
-      as.addEventListener("change", function () {
-        if (!as.value) return;
-        const t = dmy(new Date());
-        d.bau.push({ nr: as.value, status: "arbeit", ts: t, hist: [{ s: "arbeit", ts: t }] });
-        draw();
-      });
-      inn.appendChild(as);
-    }
-    const sv = el("button", { type: "button", "class": "btn primary", text: "Speichern" }),
-      dl = el("button", { type: "button", "class": "btn", text: "Kunde löschen" });
-    dl.hidden = isNew;
-    sv.addEventListener("click", async function () {
-      if (!d.name.trim()) {
-        say("Bitte einen Namen eintragen.", "bad");
-        return;
-      }
-      sv.disabled = true;
-      say("Wird gespeichert …");
-      try {
-        const id = cur.id || "k" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-        const r = await sb.rpc("kunden_save", { p_id: id, p_data: d });
-        if (r.error) {
-          say(kMsg(r.error), "bad");
-          return;
-        }
-        cur = null;
-        await load();
-        toast("Kunde gespeichert ✓");
-        root.scrollTop = 0;
-      } catch (e) {
-        say(kMsg(e), "bad");
-      } finally {
-        sv.disabled = false;
-      }
-    });
-    dl.addEventListener("click", async function () {
-      if (!confirm("Kunde «" + (d.name || "") + "» löschen?")) return;
-      try {
-        const r = await sb.rpc("kunden_delete", { p_id: cur.id });
-        if (r.error) {
-          say(kMsg(r.error), "bad");
-          return;
-        }
-        cur = null;
-        await load();
-        toast("Kunde gelöscht ✓");
-      } catch (e) {
-        say(kMsg(e), "bad");
-      }
-    });
-    inn.appendChild(el("div", { "class": "actions" }, [sv, dl]));
   }
-  document.body.appendChild(root);
-  draw();
-  root.scrollTop = 0;
-  load();
+  si.addEventListener("input", function () {
+    ctx.q = si.value;
+    fill();
+  });
+  const nw = el("button", { type: "button", "class": "btn primary", text: "+ Neuer Kunde" });
+  nw.addEventListener("click", function () {
+    ctx.cur = { id: "", d: kNorm({}) };
+    kundenDraw(ctx);
+    ctx.root.scrollTop = 0;
+  });
+  ctx.inn.appendChild(si);
+  ctx.inn.appendChild(chips);
+  ctx.inn.appendChild(lst);
+  ctx.inn.appendChild(nw);
+  fill();
+}
+
+function kundenDrawEdit(ctx) {
+  const d = ctx.cur.d,
+    isNew = !ctx.cur.id;
+  ctx.inn.appendChild(
+    kundenHead(
+      isNew ? "Neuer Kunde" : d.name || "Kunde",
+      function () {
+        ctx.cur = null;
+        kundenDraw(ctx);
+      },
+      "Liste"
+    )
+  );
+  const fld = function (lbl, key, ph, type) {
+    const i = el("input", {
+      type: type || "text",
+      value: d[key],
+      placeholder: ph || "",
+      "aria-label": lbl,
+      maxlength: "200",
+      autocomplete: "off"
+    });
+    i.addEventListener("input", function () {
+      d[key] = i.value;
+    });
+    return [el("div", { "class": "lbl", text: lbl }), i];
+  };
+  const card = el("div", { "class": "kcard" });
+  fld("Name", "name", "Name oder Firma")
+    .concat(
+      fld("Adresse", "adresse", "Strasse, PLZ Ort"),
+      fld("Telefon", "tel", "", "tel"),
+      fld("E-Mail", "email", "", "email")
+    )
+    .forEach(function (n) {
+      card.appendChild(n);
+    });
+  const nt = el("textarea", {
+    "aria-label": "Notiz",
+    placeholder: "Notiz (z. B. Ansprechperson)",
+    maxlength: "2000"
+  });
+  nt.value = d.notiz;
+  nt.addEventListener("input", function () {
+    d.notiz = nt.value;
+  });
+  card.appendChild(el("div", { "class": "lbl", text: "Notiz" }));
+  card.appendChild(nt);
+  ctx.inn.appendChild(card);
+  ctx.inn.appendChild(el("div", { "class": "lbl", text: "Baustellen und Status" }));
+  if (!d.bau.length) ctx.inn.appendChild(el("div", { "class": "mut", text: "Noch keine Baustelle zugeordnet." }));
+  d.bau.forEach(function (b, bi) {
+    return kundenBaustelle(ctx, d, b, bi);
+  });
+  const free = sitesList().filter(function (x) {
+    return !d.bau.some(function (b) {
+      return b.nr === x.nr;
+    });
+  });
+  if (free.length) {
+    const as = el(
+      "select",
+      { "aria-label": "Baustelle zuordnen" },
+      [el("option", { value: "", text: "Baustelle zuordnen …" })].concat(
+        free.map(function (x) {
+          return el("option", { value: x.nr, text: x.nr + " " + (x.n || "") });
+        })
+      )
+    );
+    as.addEventListener("change", function () {
+      if (!as.value) return;
+      const t = dmy(new Date());
+      d.bau.push({ nr: as.value, status: "arbeit", ts: t, hist: [{ s: "arbeit", ts: t }] });
+      kundenDraw(ctx);
+    });
+    ctx.inn.appendChild(as);
+  }
+  const sv = el("button", { type: "button", "class": "btn primary", text: "Speichern" }),
+    dl = el("button", { type: "button", "class": "btn", text: "Kunde löschen" });
+  dl.hidden = isNew;
+  sv.addEventListener("click", function () {
+    return kundenSpeichern(ctx, d, sv);
+  });
+  dl.addEventListener("click", function () {
+    return kundenLoeschen(ctx, d);
+  });
+  ctx.inn.appendChild(el("div", { "class": "actions" }, [sv, dl]));
+}
+
+/* Eine zugeordnete Baustelle des Kunden */
+function kundenBaustelle(ctx, d, b, bi) {
+  const s = siteByNr(b.nr),
+    c = el("div", { "class": "kcard" });
+  c.appendChild(el("div", {}, [el("b", { text: b.nr }), document.createTextNode(s && s.n ? " " + s.n : "")]));
+  c.appendChild(el("div", {}, [kBadge(b.status)]));
+  if (b.ts)
+    c.appendChild(el("div", { "class": "mut", style: "font-size:.85rem", text: kstOf(b.status)[1] + " seit " + b.ts }));
+  const sel = el(
+    "select",
+    { "aria-label": "Status " + b.nr },
+    KST.map(function (x) {
+      return el("option", { value: x[0], text: x[1] });
+    })
+  );
+  sel.value = b.status;
+  sel.addEventListener("change", function () {
+    if (sel.value === b.status) return;
+    b.status = sel.value;
+    b.ts = dmy(new Date());
+    b.hist.push({ s: b.status, ts: b.ts });
+    kundenDraw(ctx);
+  });
+  c.appendChild(el("div", { "class": "lbl", text: "Status ändern" }));
+  c.appendChild(sel);
+  if (b.hist.length > 1)
+    c.appendChild(
+      el("div", {
+        "class": "mut",
+        style: "font-size:.8rem",
+        text:
+          "Verlauf: " +
+          b.hist
+            .map(function (h) {
+              return kstOf(h.s)[1] + " " + h.ts;
+            })
+            .join(" → ")
+      })
+    );
+  const ac = el("div", { "class": "actions" }),
+    fb = el("button", { type: "button", "class": "btn", text: "Dateien ablegen" }),
+    rb = el("button", { type: "button", "class": "btn", text: "Baustelle entfernen" });
+  fb.addEventListener("click", function () {
+    openDateien();
+    const o = $("dateien"),
+      x = o && o.querySelector("select");
+    if (x) {
+      x.value = b.nr;
+      x.dispatchEvent(new Event("change"));
+    }
+  });
+  rb.addEventListener("click", function () {
+    if (!confirm("Baustelle " + b.nr + " von diesem Kunden entfernen?")) return;
+    d.bau.splice(bi, 1);
+    kundenDraw(ctx);
+  });
+  ac.appendChild(fb);
+  ac.appendChild(rb);
+  c.appendChild(ac);
+  ctx.inn.appendChild(c);
+}
+
+/* Kunde speichern */
+async function kundenSpeichern(ctx, d, sv) {
+  if (!d.name.trim()) {
+    kundenSay(ctx, "Bitte einen Namen eintragen.", "bad");
+    return;
+  }
+  sv.disabled = true;
+  kundenSay(ctx, "Wird gespeichert …");
+  try {
+    const id = ctx.cur.id || "k" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const r = await sb.rpc("kunden_save", { p_id: id, p_data: d });
+    if (r.error) {
+      kundenSay(ctx, kMsg(r.error), "bad");
+      return;
+    }
+    ctx.cur = null;
+    await kundenLoad(ctx);
+    toast("Kunde gespeichert ✓");
+    ctx.root.scrollTop = 0;
+  } catch (e) {
+    kundenSay(ctx, kMsg(e), "bad");
+  } finally {
+    sv.disabled = false;
+  }
+}
+
+/* Kunde löschen (nach Rückfrage) */
+async function kundenLoeschen(ctx, d) {
+  if (!confirm("Kunde «" + (d.name || "") + "» löschen?")) return;
+  try {
+    const r = await sb.rpc("kunden_delete", { p_id: ctx.cur.id });
+    if (r.error) {
+      kundenSay(ctx, kMsg(r.error), "bad");
+      return;
+    }
+    ctx.cur = null;
+    await kundenLoad(ctx);
+    toast("Kunde gelöscht ✓");
+  } catch (e) {
+    kundenSay(ctx, kMsg(e), "bad");
+  }
 }
 
 function openBilanz() {
+  const ctx = {};
   closeBilanz();
   closeSites();
   closeMembers();
   hideSug();
-  let busy = false;
+  ctx.busy = false;
   const now = new Date(),
     y = now.getFullYear(),
     mo = now.getMonth();
-  const presets = {
+  ctx.presets = {
     monat: function () {
       return [key(new Date(y, mo, 1)), key(new Date(y, mo + 1, 0))];
     },
@@ -1397,33 +1475,33 @@ function openBilanz() {
       return [key(new Date(y, 0, 1)), key(new Date(y, 11, 31))];
     }
   };
-  const sel = el("select", { "aria-label": "Zeitraum" }, [
+  ctx.sel = el("select", { "aria-label": "Zeitraum" }, [
     el("option", { value: "monat", text: "Dieser Monat" }),
     el("option", { value: "vormonat", text: "Letzter Monat" }),
     el("option", { value: "woche4", text: "Letzte 4 Wochen" }),
     el("option", { value: "jahr", text: "Dieses Jahr" }),
     el("option", { value: "own", text: "Eigener Zeitraum" })
   ]);
-  const von = el("input", { type: "date", "aria-label": "Von" }),
-    bis = el("input", { type: "date", "aria-label": "Bis" });
+  ctx.von = el("input", { type: "date", "aria-label": "Von" });
+  ctx.bis = el("input", { type: "date", "aria-label": "Bis" });
   const go = el("button", { type: "button", "class": "btn primary", text: "Anzeigen" });
   const close = el("button", { type: "button", "class": "btn", text: "Schliessen" });
-  let msg = el("div", { "class": "status", role: "status" }),
-    head = el("div", { "class": "editbox" }),
-    list = el("div", { "class": "slist", role: "list" }),
-    lastRows = [],
-    lastA = "",
-    lastB = "";
-  list.style.maxHeight = "46vh";
-  const exp = expBuild(
+  let msg = el("div", { "class": "status", role: "status" });
+  ctx.head = el("div", { "class": "editbox" });
+  ctx.list = el("div", { "class": "slist", role: "list" });
+  ctx.lastRows = [];
+  ctx.lastA = "";
+  ctx.lastB = "";
+  ctx.list.style.maxHeight = "46vh";
+  ctx.exp = expBuild(
     function () {
-      return lastRows;
+      return ctx.lastRows;
     },
     function () {
-      return { a: lastA, b: lastB };
+      return { a: ctx.lastA, b: ctx.lastB };
     }
   );
-  const say = function (t, c) {
+  ctx.say = function (t, c) {
     msg.textContent = t || "";
     msg.className = "status" + (c ? " " + c : "");
   };
@@ -1432,14 +1510,14 @@ function openBilanz() {
     { "class": "sheet bil" },
     [
       el("h2", { text: "Auswertung pro Baustelle" }),
-      sel,
-      el("div", { "class": "range" }, [von, bis]),
+      ctx.sel,
+      el("div", { "class": "range" }, [ctx.von, ctx.bis]),
       el("div", { "class": "actions" }, [go]),
       msg,
-      head,
-      list
+      ctx.head,
+      ctx.list
     ]
-      .concat(exp ? [exp.node] : [])
+      .concat(ctx.exp ? [ctx.exp.node] : [])
       .concat([el("div", { "class": "actions" }, [close])])
   );
   const ov = el(
@@ -1447,155 +1525,163 @@ function openBilanz() {
     { "class": "overlay sites", id: "bilanz", role: "dialog", "aria-modal": "true", "aria-label": "Auswertung" },
     [sheet]
   );
-  function setPreset() {
-    const f = presets[sel.value];
-    if (f) {
-      const r = f();
-      von.value = r[0];
-      bis.value = r[1];
-    }
-  }
-  function nameOf(people, em) {
-    return people[em] || em;
-  }
-  function uebZeilen(sub, nr, ueb) {
-    const x = ueb && ueb[nr];
-    if (!x) return;
-    sub.appendChild(el("div", {}, [el("span", { text: x.label }), el("b", { text: hm(x.min) })]));
-    if (x.seit != null)
-      sub.appendChild(
-        el("div", {}, [el("span", {}, [el("b", { text: "Total seit Beginn" })]), el("b", { text: hm(x.seit) })])
-      );
-  }
-  function draw(res) {
-    if (exp) exp.fill(res);
-    head.textContent = "";
-    list.textContent = "";
-    const da = {};
-    res.sites.forEach(function (s) {
-      da[s.nr] = 1;
-    });
-    const nurUeb = Object.keys(res.ueb || {}).filter(function (nr) {
-      return !da[nr] && siteByNr(nr);
-    });
-    list.hidden = !res.sites.length && !nurUeb.length;
-    if (!res.sites.length)
-      head.appendChild(el("div", { "class": "status", text: "In diesem Zeitraum gibt es keine Einträge mit Zeiten." }));
-    res.sites.forEach(function (s) {
-      const info = siteByNr(s.nr),
-        nm = (info && info.n) || s.name || (s.nr ? "" : "Einträge ohne Nummer");
-      const t = el("div", { "class": "t" });
-      t.appendChild(el("b", { text: s.nr || "–" }));
-      t.appendChild(document.createTextNode(nm));
-      const sub = el("div", { "class": "sub" });
-      Object.keys(s.who)
-        .sort(function (p, q) {
-          return s.who[q] - s.who[p];
-        })
-        .forEach(function (e) {
-          sub.appendChild(
-            el("div", {}, [el("span", { text: nameOf(res.people, e) }), el("b", { text: hm(s.who[e]) })])
-          );
-        });
-      uebZeilen(sub, s.nr, res.ueb);
-      const rb = el("button", { type: "button", text: "Rapport" });
-      rb.addEventListener("click", function () {
-        openRapport(s.nr, lastA, lastB, lastRows);
-      });
-      const rg = el("button", { type: "button", text: "Regie" });
-      rg.addEventListener("click", function () {
-        openRegie({ nr: s.nr });
-      });
-      const fb = el("button", { type: "button", text: "Farbtöne" });
-      fb.addEventListener("click", function () {
-        openColors({ nr: s.nr });
-      });
-      const ofb = el("button", { type: "button", text: "Offerte" });
-      ofb.addEventListener("click", function () {
-        openOfferte(s.nr, nm);
-      });
-      const bx = el(
-        "div",
-        { style: "display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex:0 0 76px" },
-        s.nr ? [rb, rg, fb].concat(offCanEdit() ? [ofb] : []) : []
-      );
-      list.appendChild(
-        el("div", { "class": "srow stack", role: "listitem" }, [
-          el("div", { "class": "top" }, [t, el("div", { "class": "h", text: hm(s.net) }), bx]),
-          sub
-        ])
-      );
-    });
-    nurUeb.sort().forEach(function (nr) {
-      /* laufende Baustelle ohne Stunden im Zeitraum: Übertrag trotzdem zeigen */
-      const t = el("div", { "class": "t" }, [el("b", { text: nr }), document.createTextNode(siteByNr(nr).n || "")]),
-        sub = el("div", { "class": "sub" });
-      uebZeilen(sub, nr, res.ueb);
-      list.appendChild(
-        el("div", { "class": "srow stack", role: "listitem" }, [
-          el("div", { "class": "top" }, [t, el("div", { "class": "h", text: hm(0) })]),
-          sub
-        ])
-      );
-    });
-  }
-  async function load() {
-    if (busy) return;
-    const a = von.value,
-      b = bis.value;
-    if (!a || !b || a > b) {
-      say("Bitte einen gültigen Zeitraum wählen (Von vor Bis).", "bad");
-      return;
-    }
-    if (!sb || !user) {
-      say("Bitte zuerst anmelden.", "bad");
-      return;
-    }
-    if (!rcOn()) {
-      say("Keine Verbindung. Für die Auswertung brauchst du Internet.", "bad");
-      return;
-    }
-    busy = true;
-    say("Einen Moment …");
-    try {
-      const r = await sb.rpc("firma_wochen", { p_von: key(mondayOf(fromKey(a))), p_bis: b });
-      if (r.error) {
-        say(sharedMsg(r.error), "bad");
-        return;
-      }
-      say("");
-      lastRows = r.data || [];
-      lastA = a;
-      lastB = b;
-      const res = bilanz(lastRows, a, b),
-        UA = await uebAuswertung(res.sites, b);
-      res.ueb = UA.ueb;
-      draw(res);
-      if (UA.fehler) say(UA.fehler, "bad");
-    } catch (e) {
-      say(sharedMsg(e), "bad");
-    } finally {
-      busy = false;
-    }
-  }
-  sel.addEventListener("change", function () {
-    setPreset();
-    load();
+
+  ctx.sel.addEventListener("change", function () {
+    bilanzSetPreset(ctx);
+    bilanzLoad(ctx);
   });
-  von.addEventListener("change", function () {
-    sel.value = "own";
+  ctx.von.addEventListener("change", function () {
+    ctx.sel.value = "own";
   });
-  bis.addEventListener("change", function () {
-    sel.value = "own";
+  ctx.bis.addEventListener("change", function () {
+    ctx.sel.value = "own";
   });
-  go.addEventListener("click", load);
+  go.addEventListener("click", bilanzLoad.bind(null, ctx));
   close.addEventListener("click", closeBilanz);
   ov.addEventListener("click", function (ev) {
     if (ev.target === ov) closeBilanz();
   });
   document.body.appendChild(ov);
-  setPreset();
-  load();
+  bilanzSetPreset(ctx);
+  bilanzLoad(ctx);
+}
+
+function bilanzSetPreset(ctx) {
+  const f = ctx.presets[ctx.sel.value];
+  if (f) {
+    const r = f();
+    ctx.von.value = r[0];
+    ctx.bis.value = r[1];
+  }
+}
+
+function bilanzNameOf(people, em) {
+  return people[em] || em;
+}
+
+function bilanzUebZeilen(sub, nr, ueb) {
+  const x = ueb && ueb[nr];
+  if (!x) return;
+  sub.appendChild(el("div", {}, [el("span", { text: x.label }), el("b", { text: hm(x.min) })]));
+  if (x.seit != null)
+    sub.appendChild(
+      el("div", {}, [el("span", {}, [el("b", { text: "Total seit Beginn" })]), el("b", { text: hm(x.seit) })])
+    );
+}
+
+function bilanzDraw(ctx, res) {
+  if (ctx.exp) ctx.exp.fill(res);
+  ctx.head.textContent = "";
+  ctx.list.textContent = "";
+  const da = {};
+  res.sites.forEach(function (s) {
+    da[s.nr] = 1;
+  });
+  const nurUeb = Object.keys(res.ueb || {}).filter(function (nr) {
+    return !da[nr] && siteByNr(nr);
+  });
+  ctx.list.hidden = !res.sites.length && !nurUeb.length;
+  if (!res.sites.length)
+    ctx.head.appendChild(
+      el("div", { "class": "status", text: "In diesem Zeitraum gibt es keine Einträge mit Zeiten." })
+    );
+  res.sites.forEach(function (s) {
+    const info = siteByNr(s.nr),
+      nm = (info && info.n) || s.name || (s.nr ? "" : "Einträge ohne Nummer");
+    const t = el("div", { "class": "t" });
+    t.appendChild(el("b", { text: s.nr || "–" }));
+    t.appendChild(document.createTextNode(nm));
+    const sub = el("div", { "class": "sub" });
+    Object.keys(s.who)
+      .sort(function (p, q) {
+        return s.who[q] - s.who[p];
+      })
+      .forEach(function (e) {
+        sub.appendChild(
+          el("div", {}, [el("span", { text: bilanzNameOf(res.people, e) }), el("b", { text: hm(s.who[e]) })])
+        );
+      });
+    bilanzUebZeilen(sub, s.nr, res.ueb);
+    const rb = el("button", { type: "button", text: "Rapport" });
+    rb.addEventListener("click", function () {
+      openRapport(s.nr, ctx.lastA, ctx.lastB, ctx.lastRows);
+    });
+    const rg = el("button", { type: "button", text: "Regie" });
+    rg.addEventListener("click", function () {
+      openRegie({ nr: s.nr });
+    });
+    const fb = el("button", { type: "button", text: "Farbtöne" });
+    fb.addEventListener("click", function () {
+      openColors({ nr: s.nr });
+    });
+    const ofb = el("button", { type: "button", text: "Offerte" });
+    ofb.addEventListener("click", function () {
+      openOfferte(s.nr, nm);
+    });
+    const bx = el(
+      "div",
+      { style: "display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex:0 0 76px" },
+      s.nr ? [rb, rg, fb].concat(offCanEdit() ? [ofb] : []) : []
+    );
+    ctx.list.appendChild(
+      el("div", { "class": "srow stack", role: "listitem" }, [
+        el("div", { "class": "top" }, [t, el("div", { "class": "h", text: hm(s.net) }), bx]),
+        sub
+      ])
+    );
+  });
+  nurUeb.sort().forEach(function (nr) {
+    /* laufende Baustelle ohne Stunden im Zeitraum: Übertrag trotzdem zeigen */
+    const t = el("div", { "class": "t" }, [el("b", { text: nr }), document.createTextNode(siteByNr(nr).n || "")]),
+      sub = el("div", { "class": "sub" });
+    bilanzUebZeilen(sub, nr, res.ueb);
+    ctx.list.appendChild(
+      el("div", { "class": "srow stack", role: "listitem" }, [
+        el("div", { "class": "top" }, [t, el("div", { "class": "h", text: hm(0) })]),
+        sub
+      ])
+    );
+  });
+}
+
+async function bilanzLoad(ctx) {
+  if (ctx.busy) return;
+  const a = ctx.von.value,
+    b = ctx.bis.value;
+  if (!a || !b || a > b) {
+    ctx.say("Bitte einen gültigen Zeitraum wählen (Von vor Bis).", "bad");
+    return;
+  }
+  if (!sb || !user) {
+    ctx.say("Bitte zuerst anmelden.", "bad");
+    return;
+  }
+  if (!rcOn()) {
+    ctx.say("Keine Verbindung. Für die Auswertung brauchst du Internet.", "bad");
+    return;
+  }
+  ctx.busy = true;
+  ctx.say("Einen Moment …");
+  try {
+    const r = await sb.rpc("firma_wochen", { p_von: key(mondayOf(fromKey(a))), p_bis: b });
+    if (r.error) {
+      ctx.say(sharedMsg(r.error), "bad");
+      return;
+    }
+    ctx.say("");
+    ctx.lastRows = r.data || [];
+    ctx.lastA = a;
+    ctx.lastB = b;
+    const res = bilanz(ctx.lastRows, a, b),
+      UA = await uebAuswertung(res.sites, b);
+    res.ueb = UA.ueb;
+    bilanzDraw(ctx, res);
+    if (UA.fehler) ctx.say(UA.fehler, "bad");
+  } catch (e) {
+    ctx.say(sharedMsg(e), "bad");
+  } finally {
+    ctx.busy = false;
+  }
 }
 $("bilanzBtn").addEventListener("click", openBilanz);
 $("colorsBtn").addEventListener("click", function () {

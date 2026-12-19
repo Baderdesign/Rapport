@@ -106,7 +106,8 @@ function rowHtml(di, ri, e) {
     twHtml(p, e, "3") +
     '<button type="button" class="add tw-add" data-tw-add' +
     (e.von3 || e.bis3 ? " hidden" : "") +
-    '>+ Zeitfenster</button><label class="nacht"><input type="checkbox" class="nsw" data-k="nacht" aria-label="Nachtschicht (über Mitternacht)"' +
+    '>+ Zeitfenster</button><label class="nacht"><input type="checkbox" class="nsw" data-k="nacht" ' +
+    'aria-label="Nachtschicht (über Mitternacht)"' +
     (e.nacht ? " checked" : "") +
     '><span class="nswt"></span>Nachtschicht (über Mitternacht)</label></div>' +
     fieldInput(
@@ -139,11 +140,15 @@ function rowHtml(di, ri, e) {
       'type="text" inputmode="decimal" data-k="abs" autocomplete="off" placeholder="8"',
       e.abs
     ) +
-    '<div class="f f-del"><button type="button" class="del" data-del aria-label="Zeile entfernen">Zeile entfernen</button></div></div>'
+    '<div class="f f-del"><button type="button" class="del" data-del aria-label="Zeile entfernen">Zeile ' +
+    "entfernen</button></div></div>"
   );
 }
 var COLHEAD =
-  '<div class="cols" aria-hidden="true"><span>Baustellen-Nr.</span><span>Baustelle / Objekt</span><span>Arbeitszeit von – bis, Stunden</span><span>Pause in Min.</span><span>Total ohne Pausen</span><span>Reise hin in Min.</span><span>Reise zurück in Min.</span><span>Reisezeit Tag gesamt</span><span>Absenz in Std.</span><span></span></div>';
+  '<div class="cols" aria-hidden="true"><span>Baustellen-Nr.</span><span>Baustelle / ' +
+  "Objekt</span><span>Arbeitszeit von – bis, Stunden</span><span>Pause in Min.</span><span>Total ohne " +
+  "Pausen</span><span>Reise hin in Min.</span><span>Reise zurück in Min.</span><span>Reisezeit Tag " +
+  "gesamt</span><span>Absenz in Std.</span><span></span></div>";
 
 var OPENDAY = { wk: null, di: -1 };
 function openDayIdx(mon) {
@@ -161,13 +166,7 @@ function setOpenDay(di) {
     sec.classList.toggle("coll", i !== di);
   });
   const sec = document.querySelectorAll(".day")[di];
-  if (sec) {
-    try {
-      sec.scrollIntoView({ block: "start", behavior: "smooth" });
-    } catch (e) {
-      /* nur Bedienkomfort: ohne weiter */
-    }
-  }
+  zeigen(sec, { block: "start", behavior: "smooth" });
 }
 function daySummary(rows, ds) {
   const ty = typOf(rows);
@@ -251,7 +250,8 @@ function renderAll() {
       (absDay(rows)
         ? '<div class="absbox"><b>' +
           esc(ABS_T[rows[0].typ]) +
-          '</b><div class="f"><span>Absenz in Std.</span><input type="text" inputmode="decimal" autocomplete="off" data-ah="' +
+          '</b><div class="f"><span>Absenz in Std.</span><input type="text" inputmode="decimal" ' +
+          'autocomplete="off" data-ah="' +
           di +
           '" aria-label="Absenz in Stunden" value="' +
           esc(rows[0].abs) +
@@ -319,7 +319,8 @@ function renderAll() {
     }
   }
 }
-/* Zeiterfassung: eigene Stempelzeiten anzeigen und mit einem Tipp in den Tag übernehmen (nur wenn dem Konto ein Badge zugeordnet ist) */
+/* Zeiterfassung: eigene Stempelzeiten anzeigen und mit einem Tipp in den Tag übernehmen (nur wenn dem Konto ein Badge
+   zugeordnet ist) */
 var stMy = {},
   stMyT = {};
 var stMyTry = 0;
@@ -465,7 +466,8 @@ async function badgeLoad(wk) {
   badgeWarn(warn);
   if (SELB.ab)
     badgeMsg(
-      "Gestempelte Tage sind gesperrt. Tage ohne Stempel kannst du selbst eintragen (diese und letzte Woche). Stimmt ein gestempelter Tag nicht, bitte im Büro melden."
+      "Gestempelte Tage sind gesperrt. Tage ohne Stempel kannst du selbst eintragen (diese und letzte " +
+        "Woche). Stimmt ein gestempelter Tag nicht, bitte im Büro melden."
     );
   else
     badgeMsg(
@@ -483,182 +485,195 @@ function selbBoxes() {
   if (!SELB.ab || SELB.wk !== state.week) return;
   for (let di = 0; di < 7; di++)
     (function (di) {
-      const dk = key(addDays(fromKey(state.week), di)),
-        x = SELB.rows[dk],
-        sec = document.querySelector('.day[data-day="' + di + '"]');
-      if (!sec || sec.hidden) return;
-      const head = sec.querySelector(".dayhead");
-      if (!head) return;
-      const box = document.createElement("div");
-      box.className = "selbbox";
-      function tag(t, c) {
-        const sp = document.createElement("span");
-        sp.className = "selbtag " + c;
-        sp.textContent = t;
-        box.appendChild(sp);
-      }
-      function line(t, cls) {
-        const d = document.createElement("div");
-        if (cls) d.className = cls;
-        d.textContent = t;
-        box.appendChild(d);
-        return d;
-      }
-      function btn(t, prim, fn) {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "btn selbbtn" + (prim ? " primary" : "");
-        b.textContent = t;
-        b.addEventListener("click", fn);
-        return b;
-      }
-      if (x && !x.selbst) {
-        box.classList.add("gest");
-        tag("gestempelt · gesperrt", "g");
-        head.insertAdjacentElement("afterend", box);
-        return;
-      }
-      if (dk < SELB.ab || dk > SELB.heute) return;
-      if (x && x.selbst && !SELB.open[dk]) {
-        tag("selbst eingetragen", "s");
-        line(
-          (x.nr ? x.nr + " " : "") +
-            (x.obj || "") +
-            " · " +
-            (x.von || "") +
-            " – " +
-            (x.bis || "") +
-            " · Pause " +
-            (x.pause_man || 0) +
-            " Min."
-        );
-        const ac = document.createElement("div");
-        ac.className = "selbact";
-        ac.appendChild(
-          btn("Ändern", false, function () {
-            SELB.open[dk] = 1;
-            renderAll();
-          })
-        );
-        ac.appendChild(
-          btn("Löschen", false, async function () {
-            if (!confirm("Den selbst eingetragenen Tag löschen?")) return;
-            let r;
-            try {
-              r = await sb.rpc("st_selbst_loeschen", { p_token: BADGE, p_tag: dk });
-            } catch (e) {
-              r = { error: e };
-            }
-            if (r.error) {
-              alert(String((r.error && r.error.message) || "Löschen nicht möglich."));
-              return;
-            }
-            delete SELB.open[dk];
-            badgeLoad(state.week);
-          })
-        );
-        box.appendChild(ac);
-        head.insertAdjacentElement("afterend", box);
-        return;
-      }
-      tag(x && x.selbst ? "selbst eingetragen · ändern" : "nicht gestempelt", x && x.selbst ? "s" : "o");
-      function fld(lbl, el2) {
-        const l = document.createElement("label");
-        l.textContent = lbl;
-        l.appendChild(el2);
-        return l;
-      }
-      const sel = document.createElement("select");
-      sel.setAttribute("aria-label", "Baustelle");
-      const o0 = document.createElement("option");
-      o0.value = "";
-      o0.textContent = SELB.sites && SELB.sites.length ? "Baustelle wählen" : "Keine Baustellen gefunden";
-      sel.appendChild(o0);
-      (SELB.sites || []).forEach(function (st) {
-        const o = document.createElement("option");
-        o.value = String(st.nr);
-        o.textContent = st.nr + " · " + st.name;
-        sel.appendChild(o);
-      });
-      function tin(ph, v, lbl) {
-        const i = document.createElement("input");
-        i.type = "text";
-        i.inputMode = "decimal";
-        i.autocomplete = "off";
-        i.placeholder = ph;
-        i.value = v || "";
-        i.setAttribute("aria-label", lbl);
-        return i;
-      }
-      const iv = tin("7.00", x && x.selbst ? x.von : "", "von"),
-        ib = tin("16.30", x && x.selbst ? x.bis : "", "bis"),
-        ip = tin(
-          String(SELB.pdef || 60),
-          x && x.selbst ? String(x.pause_man || 0) : String(SELB.pdef || 60),
-          "Pause in Minuten"
-        );
-      ip.inputMode = "numeric";
-      if (x && x.selbst) sel.value = String(x.nr || "");
-      box.appendChild(fld("Baustelle", sel));
-      const gr = document.createElement("div");
-      gr.className = "selbgrid";
-      gr.appendChild(fld("von", iv));
-      gr.appendChild(fld("bis", ib));
-      gr.appendChild(fld("Pause (Min.)", ip));
-      box.appendChild(gr);
-      const msg = line("Stempelst du an diesem Tag doch noch, gilt der Stempel.", "selbmsg");
-      const ac2 = document.createElement("div");
-      ac2.className = "selbact";
-      var sv = btn(x && x.selbst ? "Änderung speichern" : "Tag eintragen", true, async function () {
-        const pz = String(ip.value).trim();
-        if (!/^\d{1,3}$/.test(pz)) {
-          msg.textContent = "Bitte die Pause in Minuten eintragen (z. B. 30).";
-          msg.className = "selbmsg bad";
-          return;
-        }
-        if (!sel.value) {
-          msg.textContent = "Bitte eine Baustelle wählen.";
-          msg.className = "selbmsg bad";
-          return;
-        }
-        sv.disabled = true;
-        msg.textContent = "Wird gespeichert …";
-        msg.className = "selbmsg";
+      return selbBoxTag(di);
+    })(di);
+}
+
+/* Selbst-Stempeln: Box für einen Tag */
+function selbBoxTag(di) {
+  const selb = {};
+  const dk = key(addDays(fromKey(state.week), di)),
+    x = SELB.rows[dk],
+    sec = document.querySelector('.day[data-day="' + di + '"]');
+  if (!sec || sec.hidden) return;
+  const head = sec.querySelector(".dayhead");
+  if (!head) return;
+  selb.box = document.createElement("div");
+  selb.box.className = "selbbox";
+
+  if (x && !x.selbst) {
+    selb.box.classList.add("gest");
+    selbMarke(selb, "gestempelt · gesperrt", "g");
+    head.insertAdjacentElement("afterend", selb.box);
+    return;
+  }
+  if (dk < SELB.ab || dk > SELB.heute) return;
+  if (x && x.selbst && !SELB.open[dk]) {
+    selbMarke(selb, "selbst eingetragen", "s");
+    selbZeile(
+      selb,
+      (x.nr ? x.nr + " " : "") +
+        (x.obj || "") +
+        " · " +
+        (x.von || "") +
+        " – " +
+        (x.bis || "") +
+        " · Pause " +
+        (x.pause_man || 0) +
+        " Min."
+    );
+    const ac = document.createElement("div");
+    ac.className = "selbact";
+    ac.appendChild(
+      selbKnopf("Ändern", false, function () {
+        SELB.open[dk] = 1;
+        renderAll();
+      })
+    );
+    ac.appendChild(
+      selbKnopf("Löschen", false, async function () {
+        if (!confirm("Den selbst eingetragenen Tag löschen?")) return;
         let r;
         try {
-          r = await sb.rpc("st_selbst_setzen", {
-            p_token: BADGE,
-            p_tag: dk,
-            p_nr: sel.value,
-            p_von: iv.value,
-            p_bis: ib.value,
-            p_pause: parseInt(pz, 10)
-          });
+          r = await sb.rpc("st_selbst_loeschen", { p_token: BADGE, p_tag: dk });
         } catch (e) {
           r = { error: e };
         }
-        sv.disabled = false;
         if (r.error) {
-          msg.textContent = String(
-            (r.error && r.error.message) || "Speichern nicht möglich. Bitte nochmals versuchen."
-          );
-          msg.className = "selbmsg bad";
+          alert(String((r.error && r.error.message) || "Löschen nicht möglich."));
           return;
         }
         delete SELB.open[dk];
         badgeLoad(state.week);
+      })
+    );
+    selb.box.appendChild(ac);
+    head.insertAdjacentElement("afterend", selb.box);
+    return;
+  }
+  selbMarke(selb, x && x.selbst ? "selbst eingetragen · ändern" : "nicht gestempelt", x && x.selbst ? "s" : "o");
+
+  const sel = document.createElement("select");
+  sel.setAttribute("aria-label", "Baustelle");
+  const o0 = document.createElement("option");
+  o0.value = "";
+  o0.textContent = SELB.sites && SELB.sites.length ? "Baustelle wählen" : "Keine Baustellen gefunden";
+  sel.appendChild(o0);
+  (SELB.sites || []).forEach(function (st) {
+    const o = document.createElement("option");
+    o.value = String(st.nr);
+    o.textContent = st.nr + " · " + st.name;
+    sel.appendChild(o);
+  });
+
+  const iv = selbZeitFeld("7.00", x && x.selbst ? x.von : "", "von"),
+    ib = selbZeitFeld("16.30", x && x.selbst ? x.bis : "", "bis"),
+    ip = selbZeitFeld(
+      String(SELB.pdef || 60),
+      x && x.selbst ? String(x.pause_man || 0) : String(SELB.pdef || 60),
+      "Pause in Minuten"
+    );
+  ip.inputMode = "numeric";
+  if (x && x.selbst) sel.value = String(x.nr || "");
+  selb.box.appendChild(selbFeld("Baustelle", sel));
+  const gr = document.createElement("div");
+  gr.className = "selbgrid";
+  gr.appendChild(selbFeld("von", iv));
+  gr.appendChild(selbFeld("bis", ib));
+  gr.appendChild(selbFeld("Pause (Min.)", ip));
+  selb.box.appendChild(gr);
+  const msg = selbZeile(selb, "Stempelst du an diesem Tag doch noch, gilt der Stempel.", "selbmsg");
+  const ac2 = document.createElement("div");
+  ac2.className = "selbact";
+  var sv = selbKnopf(x && x.selbst ? "Änderung speichern" : "Tag eintragen", true, async function () {
+    const pz = String(ip.value).trim();
+    if (!/^\d{1,3}$/.test(pz)) {
+      msg.textContent = "Bitte die Pause in Minuten eintragen (z. B. 30).";
+      msg.className = "selbmsg bad";
+      return;
+    }
+    if (!sel.value) {
+      msg.textContent = "Bitte eine Baustelle wählen.";
+      msg.className = "selbmsg bad";
+      return;
+    }
+    sv.disabled = true;
+    msg.textContent = "Wird gespeichert …";
+    msg.className = "selbmsg";
+    let r;
+    try {
+      r = await sb.rpc("st_selbst_setzen", {
+        p_token: BADGE,
+        p_tag: dk,
+        p_nr: sel.value,
+        p_von: iv.value,
+        p_bis: ib.value,
+        p_pause: parseInt(pz, 10)
       });
-      ac2.appendChild(sv);
-      if (x && x.selbst)
-        ac2.appendChild(
-          btn("Abbrechen", false, function () {
-            delete SELB.open[dk];
-            renderAll();
-          })
-        );
-      box.appendChild(ac2);
-      head.insertAdjacentElement("afterend", box);
-    })(di);
+    } catch (e) {
+      r = { error: e };
+    }
+    sv.disabled = false;
+    if (r.error) {
+      msg.textContent = String((r.error && r.error.message) || "Speichern nicht möglich. Bitte nochmals versuchen.");
+      msg.className = "selbmsg bad";
+      return;
+    }
+    delete SELB.open[dk];
+    badgeLoad(state.week);
+  });
+  ac2.appendChild(sv);
+  if (x && x.selbst)
+    ac2.appendChild(
+      selbKnopf("Abbrechen", false, function () {
+        delete SELB.open[dk];
+        renderAll();
+      })
+    );
+  selb.box.appendChild(ac2);
+  head.insertAdjacentElement("afterend", selb.box);
+}
+
+function selbMarke(selb, t, c) {
+  const sp = document.createElement("span");
+  sp.className = "selbtag " + c;
+  sp.textContent = t;
+  selb.box.appendChild(sp);
+}
+
+function selbZeile(selb, t, cls) {
+  const d = document.createElement("div");
+  if (cls) d.className = cls;
+  d.textContent = t;
+  selb.box.appendChild(d);
+  return d;
+}
+
+function selbKnopf(t, prim, fn) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "btn selbbtn" + (prim ? " primary" : "");
+  b.textContent = t;
+  b.addEventListener("click", fn);
+  return b;
+}
+
+function selbFeld(lbl, el2) {
+  const l = document.createElement("label");
+  l.textContent = lbl;
+  l.appendChild(el2);
+  return l;
+}
+
+function selbZeitFeld(ph, v, lbl) {
+  const i = document.createElement("input");
+  i.type = "text";
+  i.inputMode = "decimal";
+  i.autocomplete = "off";
+  i.placeholder = ph;
+  i.value = v || "";
+  i.setAttribute("aria-label", lbl);
+  return i;
 }
 function badgeStart() {
   document.body.classList.add("badge");
@@ -1148,94 +1163,48 @@ $("picker").addEventListener("change", function (e) {
 
 /* ---------- PDF (Layout wie das Excel-Formular, A4 quer) ---------- */
 function buildPdf(st, prev) {
-  st = st || state;
+  const pos = {};
+  pos.st = st || state;
   const J = window.jspdf && window.jspdf.jsPDF;
   if (!J) return null;
-  const doc = prev || new J({ orientation: "landscape", unit: "mm", format: "a4" });
-  if (prev) doc.addPage();
+  pos.doc = prev || new J({ orientation: "landscape", unit: "mm", format: "a4" });
+  if (prev) pos.doc.addPage();
   const mx = 10,
-    W = 262,
-    KW = 14,
-    rel = [58, 62, 170, 135, 57, 57, 57, 57, 57, 43];
+    W = 262;
+  pos.KW = 14;
+  const rel = [58, 62, 170, 135, 57, 57, 57, 57, 57, 43];
   const sum = rel.reduce(function (a, b) {
-      return a + b;
-    }, 0),
-    cw = rel.map(function (r) {
-      return (r / sum) * W;
-    });
-  let cx = [],
-    acc = mx;
-  cw.forEach(function (w) {
-    cx.push(acc);
+    return a + b;
+  }, 0);
+  pos.cw = rel.map(function (r) {
+    return (r / sum) * W;
+  });
+  pos.cx = [];
+  let acc = mx;
+  pos.cw.forEach(function (w) {
+    pos.cx.push(acc);
     acc += w;
   });
-  const mon = fromKey(st.week),
-    fri = addDays(mon, wLastOff(st.days)),
+  const mon = fromKey(pos.st.week),
+    fri = addDays(mon, wLastOff(pos.st.days)),
     iso = isoWeek(mon);
-  const pdIdx = [0, 1, 2, 3, 4].concat(dayUsed(st.days[5]) ? [5] : [], dayUsed(st.days[6]) ? [6] : []),
+  const pdIdx = [0, 1, 2, 3, 4].concat(dayUsed(pos.st.days[5]) ? [5] : [], dayUsed(pos.st.days[6]) ? [6] : []),
     lastDi = pdIdx[pdIdx.length - 1];
-  const kx = mx + W,
-    bottom = 200,
+  pos.kx = mx + W;
+  const bottom = 200,
     tableTop = 33;
 
-  /* Zeilenbedarf: pro Tag eine Beschriftungszeile, dazu je Baustelle 1 Zeile (2 mit zweiter Textzeile), mindestens 5 Zeilen wie im Formular */
-  function erows(e) {
-    return e.obj2 ? 2 : 1;
-  }
-  function startOf(rows) {
-    return !absDay(rows) && typOf(rows) ? 1 : 0;
-  } /* die erste Baustelle steht gleich auf der Zeile mit dem Wochentag; nur bei «Frei / Üstd» steht dort der Hinweis, dann beginnt sie eine Zeile tiefer */
-  function need(rows, di) {
-    let n = startOf(rows);
-    rows.forEach(function (e) {
-      n += erows(e);
-    });
-    return Math.max(di >= 5 ? 3 : 5, n);
-  }
+  /* die erste Baustelle steht gleich auf der Zeile mit dem Wochentag; nur bei «Frei / Üstd» steht dort der Hinweis,
+     dann beginnt sie eine Zeile tiefer */
+
   let totalRows = 3;
   pdIdx.forEach(function (i) {
-    totalRows += need(st.days[i], i);
+    totalRows += wochePdfNeed(pos.st.days[i], i);
   });
-  let rh = Math.max(3.9, Math.min(4.9, (bottom - tableTop - 24) / totalRows));
-  const fk = Math.max(0.8, Math.min(1, rh / 4.9));
+  pos.rh = Math.max(3.9, Math.min(4.9, (bottom - tableTop - 24) / totalRows));
+  pos.fk = Math.max(0.8, Math.min(1, pos.rh / 4.9));
 
-  function cell(i, y, h) {
-    doc.setLineWidth(0.15);
-    doc.rect(cx[i], y, cw[i], h);
-  }
-  function txt(i, y, s, size, bold, align) {
-    doc.setFont("helvetica", bold ? "bold" : "normal");
-    doc.setFontSize((size || 7) * fk);
-    let str = String(s);
-    if (i === 3 && doc.getTextWidth) {
-      let sz = (size || 7) * fk,
-        g = 0;
-      while (g++ < 16 && sz > 4.6 && doc.getTextWidth(str) > cw[i] - 1.6) {
-        sz -= 0.1;
-        doc.setFontSize(sz);
-      }
-    } /* lange Zeiteinträge: Schrift kleiner statt abgeschnitten */
-    str = doc.splitTextToSize(str, cw[i] - 1.6)[0] || "";
-    const by = y + rh * 0.7;
-    if (align === "r") doc.text(str, cx[i] + cw[i] - 1, by, { align: "right" });
-    else if (align === "c") doc.text(str, cx[i] + cw[i] / 2, by, { align: "center" });
-    else doc.text(str, cx[i] + 1, by);
-  }
-  function ktxt(y, s, size, bold) {
-    doc.setFont("helvetica", bold ? "bold" : "normal");
-    doc.setFontSize(size * fk);
-    doc.text(String(s), kx + KW / 2, y + rh * 0.7, { align: "center" });
-  }
-  function kcell(y, h) {
-    doc.setLineWidth(0.15);
-    doc.rect(kx, y, KW, h);
-  }
-  function khead(y, s) {
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(7 * fk);
-    doc.text(String(s), kx + KW / 2, y + rh * 0.7, { align: "center" });
-  }
-  const head = [
+  pos.head = [
     [
       "Datum",
       "Baustellen",
@@ -1251,150 +1220,71 @@ function buildPdf(st, prev) {
     ["", "Nummer", "", "und inkl. Reisezeit", "Mittag", "ohne Pausen", "Hin", "Zurück", "Reisezeit", "in Std."],
     ["", "", "", "von ............ bis", "in Min.", "", "in Min.", "in Min.", "Tag in Min.", ""]
   ];
-  function drawHead(y0) {
-    head.forEach(function (r, ri) {
-      r.forEach(function (s, i) {
-        cell(i, y0 + ri * rh, rh);
-        if (s) txt(i, y0 + ri * rh, s, 7);
-      });
-    });
-    ["Total", "pro Tag", "Std./Min"].forEach(function (s, ri) {
-      kcell(y0 + ri * rh, rh);
-      khead(y0 + ri * rh, s);
-    });
-  }
 
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(14);
-  doc.text("Wochenrapport", mx, 14);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(9);
-  doc.setLineWidth(0.2);
-  doc.text("Name:", mx, 21);
-  doc.line(cx[2], 22, cx[5], 22);
-  doc.text(st.name || "", cx[2] + 1, 20.8);
-  doc.text("Datum:", mx, 28.5);
-  doc.text("vom:", cx[1], 28.5);
-  doc.line(cx[2], 29.5, cx[5], 29.5);
-  doc.text(dmy(mon), cx[2] + 1, 28.3);
-  doc.text("bis", cx[3], 28.5);
-  doc.text(dmy(fri), cx[3] + 7, 28.3);
-  doc.setFontSize(7);
-  doc.text("KW " + iso.w, cx[5] - 14, 28.3);
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.setFontSize(14);
+  pos.doc.text("Wochenrapport", mx, 14);
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.setFontSize(9);
+  pos.doc.setLineWidth(0.2);
+  pos.doc.text("Name:", mx, 21);
+  pos.doc.line(pos.cx[2], 22, pos.cx[5], 22);
+  pos.doc.text(pos.st.name || "", pos.cx[2] + 1, 20.8);
+  pos.doc.text("Datum:", mx, 28.5);
+  pos.doc.text("vom:", pos.cx[1], 28.5);
+  pos.doc.line(pos.cx[2], 29.5, pos.cx[5], 29.5);
+  pos.doc.text(dmy(mon), pos.cx[2] + 1, 28.3);
+  pos.doc.text("bis", pos.cx[3], 28.5);
+  pos.doc.text(dmy(fri), pos.cx[3] + 7, 28.3);
+  pos.doc.setFontSize(7);
+  pos.doc.text("KW " + iso.w, pos.cx[5] - 14, 28.3);
 
-  drawHead(tableTop);
-  let y = tableTop + 3 * rh;
+  wochePdfDrawHead(pos, tableTop);
+  pos.y = tableTop + 3 * pos.rh;
   pdIdx.forEach(function (di) {
-    const rows = st.days[di],
-      n = need(rows, di),
-      h = n * rh,
-      limit = bottom - (di === lastDi ? 22 : 0);
-    if (y + h > limit) {
-      doc.addPage();
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(10);
-      doc.text("Wochenrapport " + (st.name || "") + "   " + dmy(mon) + " - " + dmy(fri) + "   (Fortsetzung)", mx, 11);
-      y = 15;
-      drawHead(y);
-      y += 3 * rh;
-    }
-    for (let r = 0; r < n; r++) {
-      for (let i = 0; i < 10; i++) cell(i, y + r * rh, rh);
-      kcell(y + r * rh, rh);
-    }
-    txt(0, y, DAYS[di], 8);
-    if (!absDay(rows) && typOf(rows)) txt(2, y, ABS_T[typOf(rows)], 7.5);
-    let ds = dayStats(rows, key(addDays(mon, di))),
-      ry = startOf(rows);
-    txt(0, y + rh, dayLbl(mon, di), 8, false, "r");
-    if (ds.gross || ds.work) ktxt(y + rh, hm(ds.net), 8, false);
-    const ef = effs(rows);
-    rows.forEach(function (e, k) {
-      const c = calcRow(e, ef[k]),
-        y1 = y + ry * rh,
-        y2 = y1 + rh;
-      if (e.nr) txt(1, y1, e.nr, 7.5, false, "c");
-      if (e.obj) txt(2, y1, e.obj, 7.5);
-      if (e.obj2) txt(2, y2, e.obj2, 7.5);
-      if (c.hasTime) {
-        txt(
-          3,
-          y1,
-          c.wins.length > 1
-            ? c.wins
-                .map(function (x) {
-                  return fmtT(x.a) + "-" + fmtT(x.b);
-                })
-                .join(" + ") +
-                " = " +
-                hm(c.gross)
-            : fmtT(c.von) + " Uhr bis " + fmtT(c.bis) + " Uhr = " + hm(c.gross),
-          c.wins.length > 1 ? 6.5 : 7.5,
-          false,
-          "c"
-        );
-        txt(5, y1, hm(c.work), 7.5, false, "c");
-      }
-      if (num(e.pause)) txt(4, y1, Math.round(num(e.pause)), 7.5, false, "c");
-      if (c.hin) txt(6, y1, Math.round(c.hin), 7.5, false, "c");
-      if (c.zur) txt(7, y1, Math.round(c.zur), 7.5, false, "c");
-      if (c.abs) txt(9, y1, fmtAbs(c.abs), 7.5, false, "c");
-      ry += erows(e);
-    });
-    if (ds.reise)
-      txt(
-        8,
-        y + (n - 1) * rh,
-        Math.round(ds.reise),
-        7.5,
-        true,
-        "c"
-      ); /* Reisezeit des ganzen Tages, am Ende des Tagesblocks */
-    doc.setLineWidth(0.5);
-    doc.line(cx[0], y, kx + KW, y);
-    y += h;
+    return wochePdfTag(pos, mx, mon, fri, lastDi, bottom, di);
   });
-  const t = totals(st.days, mon),
-    th = rh + 0.6;
-  for (let k = 0; k < 10; k++) cell(k, y, th);
-  kcell(y, th);
-  doc.setLineWidth(0.5);
-  doc.rect(mx, y, W + KW, th);
-  rh = th;
-  txt(0, y, "Total", 8.5, true);
-  if (t.abs) txt(9, y, fmtAbs(t.abs), 8, true, "c");
-  ktxt(y, hm(t.tot), 8.5, true);
-  let vy = y + th + 12,
-    spW = st.sp && spMode() !== "keine" ? spWeekOf(st.sp) : 0;
+  const t = totals(pos.st.days, mon),
+    th = pos.rh + 0.6;
+  for (let k = 0; k < 10; k++) wochePdfCell(pos, k, pos.y, th);
+  wochePdfKcell(pos, pos.y, th);
+  pos.doc.setLineWidth(0.5);
+  pos.doc.rect(mx, pos.y, W + pos.KW, th);
+  pos.rh = th;
+  wochePdfTxt(pos, 0, pos.y, "Total", 8.5, true);
+  if (t.abs) wochePdfTxt(pos, 9, pos.y, fmtAbs(t.abs), 8, true, "c");
+  wochePdfKtxt(pos, pos.y, hm(t.tot), 8.5, true);
+  let vy = pos.y + th + 12,
+    spW = pos.st.sp && spMode() !== "keine" ? spWeekOf(pos.st.sp) : 0;
   if (spW > 0) {
     const pt = [];
     DAYS.forEach(function (dn, i) {
-      const q = spSumOf(st.sp, i);
+      const q = spSumOf(pos.st.sp, i);
       if (q > 0) pt.push(dn.slice(0, 2) + " " + spChf(q));
     });
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(8.5);
-    doc.text(
+    pos.doc.setFont("helvetica", "normal");
+    pos.doc.setFontSize(8.5);
+    pos.doc.text(
       (spMode() === "pauschal" ? "Zusätzliche Spesen: " : "Spesen: ") +
         pt.join(" · ") +
         "  –  Total CHF " +
         spChf(spW) +
         (window.__belegSep ? "  (Belege im separaten PDF Spesenbelege)" : "  (Belege siehe letzte Seite)"),
       mx,
-      y + th + 6
+      pos.y + th + 6
     );
     vy += 4;
   }
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(9);
-  doc.text("Visum Mitarbeiter:", cx[3], vy);
-  doc.line(cx[3] + 28, vy + 0.5, cx[6] - 4, vy + 0.5);
-  doc.text("Visum Vorgesetzter", cx[6], vy);
-  doc.line(cx[6] + 29, vy + 0.5, mx + W, vy + 0.5);
-  const sgn = sigNorm(st.sig);
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.setFontSize(9);
+  pos.doc.text("Visum Mitarbeiter:", pos.cx[3], vy);
+  pos.doc.line(pos.cx[3] + 28, vy + 0.5, pos.cx[6] - 4, vy + 0.5);
+  pos.doc.text("Visum Vorgesetzter", pos.cx[6], vy);
+  pos.doc.line(pos.cx[6] + 29, vy + 0.5, mx + W, vy + 0.5);
+  const sgn = sigNorm(pos.st.sig);
   [
-    [sgn.m, cx[3] + 28, cx[6] - 4],
-    [sgn.v, cx[6] + 29, mx + W]
+    [sgn.m, pos.cx[3] + 28, pos.cx[6] - 4],
+    [sgn.v, pos.cx[6] + 29, mx + W]
   ].forEach(function (z) {
     const g = z[0];
     if (!g) return;
@@ -1406,15 +1296,165 @@ function buildPdf(st, prev) {
         sw = mw;
         sh = g.w ? (sw * g.h) / g.w : 8;
       }
-      doc.addImage(g.img, "PNG", z[1] + 1, vy + 0.5 - sh, sw, sh);
+      pos.doc.addImage(g.img, "PNG", z[1] + 1, vy + 0.5 - sh, sw, sh);
     } catch (e) {
       logFehler("03_darstellung_pdf drawHead", e);
     }
   });
-  return doc;
+  return pos.doc;
 }
 
-/* ---------- PDF ausliefern: Teilen-Menü (Handy), Download der Claude-Ansicht, sonst Vorschau ---------- */
+/* Ein Tag im Wochenrapport-PDF */
+function wochePdfTag(pos, mx, mon, fri, lastDi, bottom, di) {
+  const rows = pos.st.days[di],
+    n = wochePdfNeed(rows, di),
+    h = n * pos.rh,
+    limit = bottom - (di === lastDi ? 22 : 0);
+  if (pos.y + h > limit) {
+    pos.doc.addPage();
+    pos.doc.setFont("helvetica", "bold");
+    pos.doc.setFontSize(10);
+    pos.doc.text(
+      "Wochenrapport " + (pos.st.name || "") + "   " + dmy(mon) + " - " + dmy(fri) + "   (Fortsetzung)",
+      mx,
+      11
+    );
+    pos.y = 15;
+    wochePdfDrawHead(pos, pos.y);
+    pos.y += 3 * pos.rh;
+  }
+  for (let r = 0; r < n; r++) {
+    for (let i = 0; i < 10; i++) wochePdfCell(pos, i, pos.y + r * pos.rh, pos.rh);
+    wochePdfKcell(pos, pos.y + r * pos.rh, pos.rh);
+  }
+  wochePdfTxt(pos, 0, pos.y, DAYS[di], 8);
+  if (!absDay(rows) && typOf(rows)) wochePdfTxt(pos, 2, pos.y, ABS_T[typOf(rows)], 7.5);
+  let ds = dayStats(rows, key(addDays(mon, di))),
+    ry = wochePdfStartOf(rows);
+  wochePdfTxt(pos, 0, pos.y + pos.rh, dayLbl(mon, di), 8, false, "r");
+  if (ds.gross || ds.work) wochePdfKtxt(pos, pos.y + pos.rh, hm(ds.net), 8, false);
+  const ef = effs(rows);
+  rows.forEach(function (e, k) {
+    const c = calcRow(e, ef[k]),
+      y1 = pos.y + ry * pos.rh,
+      y2 = y1 + pos.rh;
+    if (e.nr) wochePdfTxt(pos, 1, y1, e.nr, 7.5, false, "c");
+    if (e.obj) wochePdfTxt(pos, 2, y1, e.obj, 7.5);
+    if (e.obj2) wochePdfTxt(pos, 2, y2, e.obj2, 7.5);
+    if (c.hasTime) {
+      wochePdfTxt(
+        pos,
+        3,
+        y1,
+        c.wins.length > 1
+          ? c.wins
+              .map(function (x) {
+                return fmtT(x.a) + "-" + fmtT(x.b);
+              })
+              .join(" + ") +
+              " = " +
+              hm(c.gross)
+          : fmtT(c.von) + " Uhr bis " + fmtT(c.bis) + " Uhr = " + hm(c.gross),
+        c.wins.length > 1 ? 6.5 : 7.5,
+        false,
+        "c"
+      );
+      wochePdfTxt(pos, 5, y1, hm(c.work), 7.5, false, "c");
+    }
+    if (num(e.pause)) wochePdfTxt(pos, 4, y1, Math.round(num(e.pause)), 7.5, false, "c");
+    if (c.hin) wochePdfTxt(pos, 6, y1, Math.round(c.hin), 7.5, false, "c");
+    if (c.zur) wochePdfTxt(pos, 7, y1, Math.round(c.zur), 7.5, false, "c");
+    if (c.abs) wochePdfTxt(pos, 9, y1, fmtAbs(c.abs), 7.5, false, "c");
+    ry += wochePdfErows(e);
+  });
+  if (ds.reise)
+    wochePdfTxt(
+      pos,
+      8,
+      pos.y + (n - 1) * pos.rh,
+      Math.round(ds.reise),
+      7.5,
+      true,
+      "c"
+    ); /* Reisezeit des ganzen Tages, am Ende des Tagesblocks */
+  pos.doc.setLineWidth(0.5);
+  pos.doc.line(pos.cx[0], pos.y, pos.kx + pos.KW, pos.y);
+  pos.y += h;
+}
+
+/* Zeilenbedarf: pro Tag eine Beschriftungszeile, dazu je Baustelle 1 Zeile (2 mit zweiter Textzeile), mindestens 5
+   Zeilen wie im Formular */
+function wochePdfErows(e) {
+  return e.obj2 ? 2 : 1;
+}
+
+function wochePdfStartOf(rows) {
+  return !absDay(rows) && typOf(rows) ? 1 : 0;
+}
+
+function wochePdfNeed(rows, di) {
+  let n = wochePdfStartOf(rows);
+  rows.forEach(function (e) {
+    n += wochePdfErows(e);
+  });
+  return Math.max(di >= 5 ? 3 : 5, n);
+}
+
+function wochePdfCell(pos, i, y, h) {
+  pos.doc.setLineWidth(0.15);
+  pos.doc.rect(pos.cx[i], y, pos.cw[i], h);
+}
+
+function wochePdfTxt(pos, i, y, s, size, bold, align) {
+  pos.doc.setFont("helvetica", bold ? "bold" : "normal");
+  pos.doc.setFontSize((size || 7) * pos.fk);
+  let str = String(s);
+  if (i === 3 && pos.doc.getTextWidth) {
+    let sz = (size || 7) * pos.fk,
+      g = 0;
+    while (g++ < 16 && sz > 4.6 && pos.doc.getTextWidth(str) > pos.cw[i] - 1.6) {
+      sz -= 0.1;
+      pos.doc.setFontSize(sz);
+    }
+  } /* lange Zeiteinträge: Schrift kleiner statt abgeschnitten */
+  str = pos.doc.splitTextToSize(str, pos.cw[i] - 1.6)[0] || "";
+  const by = y + pos.rh * 0.7;
+  if (align === "r") pos.doc.text(str, pos.cx[i] + pos.cw[i] - 1, by, { align: "right" });
+  else if (align === "c") pos.doc.text(str, pos.cx[i] + pos.cw[i] / 2, by, { align: "center" });
+  else pos.doc.text(str, pos.cx[i] + 1, by);
+}
+
+function wochePdfKtxt(pos, y, s, size, bold) {
+  pos.doc.setFont("helvetica", bold ? "bold" : "normal");
+  pos.doc.setFontSize(size * pos.fk);
+  pos.doc.text(String(s), pos.kx + pos.KW / 2, y + pos.rh * 0.7, { align: "center" });
+}
+
+function wochePdfKcell(pos, y, h) {
+  pos.doc.setLineWidth(0.15);
+  pos.doc.rect(pos.kx, y, pos.KW, h);
+}
+
+function wochePdfKhead(pos, y, s) {
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.setFontSize(7 * pos.fk);
+  pos.doc.text(String(s), pos.kx + pos.KW / 2, y + pos.rh * 0.7, { align: "center" });
+}
+
+function wochePdfDrawHead(pos, y0) {
+  pos.head.forEach(function (r, ri) {
+    r.forEach(function (s, i) {
+      wochePdfCell(pos, i, y0 + ri * pos.rh, pos.rh);
+      if (s) wochePdfTxt(pos, i, y0 + ri * pos.rh, s, 7);
+    });
+  });
+  ["Total", "pro Tag", "Std./Min"].forEach(function (s, ri) {
+    wochePdfKcell(pos, y0 + ri * pos.rh, pos.rh);
+    wochePdfKhead(pos, y0 + ri * pos.rh, s);
+  });
+}
+
+/* ---------- PDF ausliefern: auf dem Handy über das Teilen-Menü, sonst Vorschau mit Download ---------- */
 function isMobile() {
   const ua = navigator.userAgent || "";
   return /iPhone|iPad|iPod|Android/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -1422,20 +1462,8 @@ function isMobile() {
 function closeSheet() {
   const o = $("sheet");
   if (o) {
-    if (o.dataset.url) {
-      try {
-        URL.revokeObjectURL(o.dataset.url);
-      } catch (e) {
-        /* nur Bedienkomfort: ohne weiter */
-      }
-    }
-    if (o.dataset.url2) {
-      try {
-        URL.revokeObjectURL(o.dataset.url2);
-      } catch (e) {
-        /* nur Bedienkomfort: ohne weiter */
-      }
-    }
+    urlFrei(o.dataset.url);
+    urlFrei(o.dataset.url2);
     o.remove();
   }
 }
@@ -1517,11 +1545,13 @@ function showFallback(blob, doc, fn, file, label, extra) {
     el("p", {
       text:
         (extra
-          ? "Zum Mailen tippe auf «Nochmals teilen»: Gmail oder Mail hängt dann beide PDFs an. Oder öffne jedes PDF einzeln. "
+          ? "Zum Mailen tippe auf «Nochmals teilen»: Gmail oder Mail hängt dann beide PDFs an. Oder öffne " +
+            "jedes PDF einzeln. "
           : "") +
         "Tippe auf «" +
         label +
-        " öffnen», dann unten auf das Teilen-Symbol. Dort wählst du Gmail oder Mail (das PDF hängt dann an der E-Mail) oder «In Dateien sichern». " +
+        " öffnen», dann unten auf das Teilen-Symbol. Dort wählst du Gmail oder Mail (das PDF hängt dann an " +
+        "der E-Mail) oder «In Dateien sichern». " +
         fn +
         (extra ? " und " + extra.fn : "")
     }),
@@ -1572,7 +1602,9 @@ function askSent(wk) {
   const sheet = el("div", { "class": "sheet" }, [
     el("h2", { text: "Hast du den Rapport gesendet?" }),
     el("p", {
-      text: "Das Handy meldet manchmal «abgebrochen», auch wenn die Nachricht gesendet wurde, zum Beispiel bei WhatsApp."
+      text:
+        "Das Handy meldet manchmal «abgebrochen», auch wenn die Nachricht gesendet wurde, zum Beispiel " +
+        "bei WhatsApp."
     }),
     el("div", { "class": "actions", style: "margin-top:14px" }, [yes, no])
   ]);
@@ -1607,10 +1639,12 @@ async function deliver(blob, doc, fn, saved, wkSent, extra) {
     (!navigator.canShare || navigator.canShare({ files: shFiles }))
   ) {
     try {
+      /* Mit Titel: nur so bietet iOS die GMX-App an (GMX zeigt den Titel als zusätzliches Objekt, das sich in der
+         Vorschau abwählen lässt). Ohne Text: Mail-Apps machen daraus sonst einen zweiten Anhang. */
       await navigator.share({
         files: shFiles,
         title: fn.replace(/\.pdf$/, "")
-      }); /* mit Titel: nur so bietet iOS die GMX-App an (GMX zeigt den Titel als zusätzliches Objekt, das sich in der Vorschau abwählen lässt) */ /* ohne Text: Mail-Apps machen daraus sonst einen zweiten Anhang */
+      });
       markSent(wkSent);
       await saved;
       setStatus(
@@ -1784,7 +1818,8 @@ function pdfGo() {
   if (belegErr) {
     saved.then(function () {
       setStatus(
-        "Die Belegfotos konnten nicht ins PDF eingefügt werden, das PDF wurde deshalb nicht erstellt. Bitte nochmals tippen. Die Woche ist gespeichert.",
+        "Die Belegfotos konnten nicht ins PDF eingefügt werden, das PDF wurde deshalb nicht erstellt. Bitte " +
+          "nochmals tippen. Die Woche ist gespeichert.",
         "bad"
       );
       btn.disabled = false;

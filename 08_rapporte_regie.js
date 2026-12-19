@@ -4,12 +4,8 @@
 var RP = "wr2:reports",
   RO = "wr2:rout";
 function rpGet() {
-  try {
-    const o = JSON.parse(lsGet(RP) || "null");
-    if (o && o.s) return o;
-  } catch (e) {
-    /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */
-  }
+  const o = lsJson(RP);
+  if (o && o.s) return o;
   return { s: {} };
 }
 function rpSet(o) {
@@ -186,6 +182,7 @@ function tapRow(t, fn) {
   return r;
 }
 function openReport(pre) {
+  const ctx = {};
   closeReport();
   closeMenu();
   closeSites();
@@ -194,60 +191,34 @@ function openReport(pre) {
   hideSug();
   fotoReset("rapport");
   pre = pre || {};
-  const inp = el("input", {
+  ctx.inp = el("input", {
     type: "text",
     placeholder: "Baustelle: Nummer oder Name tippen",
     autocomplete: "off",
     "aria-label": "Baustelle"
   });
-  const dl = el("div", { "class": "slist pick", role: "list" });
-  dl.hidden = true;
-  function suggest() {
-    const q = inp.value.trim(),
-      items = sitesFind(q, 40);
-    dl.textContent = "";
-    dl.scrollTop = 0;
-    if (q && siteByNr(curNr()) && items.length === 1 && items[0].nr === curNr()) {
-      dl.hidden = true;
-      fitBox(inp, dl);
-      return;
-    }
-    dl.hidden = !items.length;
-    fitBox(inp, dl);
-    items.forEach(function (x) {
-      const t = el("div", { "class": "t" });
-      t.appendChild(el("b", { text: x.nr }));
-      t.appendChild(document.createTextNode(x.n || ""));
-      dl.appendChild(
-        tapRow(t, function () {
-          inp.value = x.nr;
-          dl.hidden = true;
-          fitBox(inp, dl);
-          refresh();
-        })
-      );
-    });
-    arrows(dl);
-  }
-  const nm = el("div", { "class": "status" });
-  const dt = el("input", { type: "date", "aria-label": "Datum" });
-  dt.value = pre.day || key(new Date());
-  const hrs = el("div", { "class": "editbox" });
-  const ta = el("textarea", {
+  ctx.dl = el("div", { "class": "slist pick", role: "list" });
+  ctx.dl.hidden = true;
+
+  ctx.nm = el("div", { "class": "status" });
+  ctx.dt = el("input", { type: "date", "aria-label": "Datum" });
+  ctx.dt.value = pre.day || key(new Date());
+  ctx.hrs = el("div", { "class": "editbox" });
+  ctx.ta = el("textarea", {
     "class": "bulk",
     placeholder: "z. B. Bodenplatte betoniert, Schalung gestellt …",
     "aria-label": "Art der ausgeführten Arbeiten",
     maxlength: "5000"
   });
-  let rOn = false,
-    rBtn = el("button", { type: "button", "class": "btn", "aria-pressed": "false", text: "Regie" });
-  const rTa = el("textarea", {
+  ctx.rOn = false;
+  ctx.rBtn = el("button", { type: "button", "class": "btn", "aria-pressed": "false", text: "Regie" });
+  ctx.rTa = el("textarea", {
     "class": "bulk",
     placeholder: "Regie: was wurde in Regie gearbeitet …",
     "aria-label": "Regie-Arbeiten",
     maxlength: "2500"
   });
-  const rStd = el("input", {
+  ctx.rStd = el("input", {
     type: "text",
     inputmode: "decimal",
     placeholder: "Regie-Stunden (z. B. 1.30)",
@@ -255,238 +226,68 @@ function openReport(pre) {
     "aria-label": "Regie-Stunden",
     style: "max-width:12em"
   });
-  let rWho = el("div", { "class": "slist", role: "group", "aria-label": "Wer hat in Regie gearbeitet" }),
-    rWhoL = el("div", {
-      "class": "lbl",
-      text: "Wer hat in Regie gearbeitet und wie viele Stunden? (Std.Min, leer = ganzer Tag)"
-    }),
-    rPers = null,
-    rSel = {},
-    rPre = false;
-  rWho.style.maxHeight = "190px";
-  rWho.style.overflow = "auto";
-  rWho.hidden = true;
-  rWhoL.hidden = true;
-  const rBox = el("div", { "class": "editbox", style: "border:2px solid var(--accent,#272062)" }, [
+  ctx.rWho = el("div", { "class": "slist", role: "group", "aria-label": "Wer hat in Regie gearbeitet" });
+  ctx.rWhoL = el("div", {
+    "class": "lbl",
+    text: "Wer hat in Regie gearbeitet und wie viele Stunden? (Std.Min, leer = ganzer Tag)"
+  });
+  ctx.rPers = null;
+  ctx.rSel = {};
+  ctx.rPre = false;
+  ctx.rWho.style.maxHeight = "190px";
+  ctx.rWho.style.overflow = "auto";
+  ctx.rWho.hidden = true;
+  ctx.rWhoL.hidden = true;
+  ctx.rBox = el("div", { "class": "editbox", style: "border:2px solid var(--accent,#272062)" }, [
     el("div", { "class": "lbl", text: "Regie (wird im Rapport mit R markiert)" }),
-    rTa,
-    rStd,
-    rWhoL,
-    rWho
+    ctx.rTa,
+    ctx.rStd,
+    ctx.rWhoL,
+    ctx.rWho
   ]);
-  rBox.hidden = true;
-  const meMail = String((user && user.email) || "").toLowerCase();
-  function drawWho() {
-    rWho.textContent = "";
-    const list = (rPers || []).slice();
-    Object.keys(rSel).forEach(function (e) {
-      if (
-        !list.some(function (p) {
-          return p.email === e;
-        })
-      )
-        list.push({ email: e, name: "" });
-    });
-    rWho.hidden = rWhoL.hidden = !list.length;
-    rStd.hidden = !!(rPers && rPers.length);
-    list.sort(function (p, q) {
-      return (
-        (p.email === meMail ? -1 : 0) - (q.email === meMail ? -1 : 0) ||
-        (p.name || p.email).localeCompare(q.name || q.email, "de")
-      );
-    });
-    list.forEach(function (p) {
-      const cb = el("input", { type: "checkbox" });
-      cb.checked = !!rSel[p.email];
-      const hi = el("input", {
-        type: "text",
-        inputmode: "decimal",
-        placeholder: "Std. z. B. 3.30",
-        autocomplete: "off",
-        "aria-label": "Regie-Stunden von " + (p.name || p.email),
-        style: "width:8.5em;margin-left:auto"
-      });
-      hi.value = rSel[p.email] ? rSel[p.email].s : "";
-      hi.hidden = !cb.checked;
-      hi.addEventListener("input", function () {
-        if (rSel[p.email]) rSel[p.email].s = hi.value;
-      });
-      cb.addEventListener("change", function () {
-        if (cb.checked) rSel[p.email] = { s: hi.value };
-        else delete rSel[p.email];
-        hi.hidden = !cb.checked;
-        if (cb.checked) hi.focus();
-      });
-      rWho.appendChild(
-        el("div", { "class": "srow", style: "display:flex;align-items:center;gap:10px" }, [
-          el("label", { style: "display:flex;align-items:center;gap:10px;cursor:pointer;flex:1;min-width:0" }, [
-            cb,
-            el("span", { text: (p.name || p.email) + (p.email === meMail ? " (ich)" : "") })
-          ]),
-          hi
-        ])
-      );
-    });
-  }
-  async function loadWho() {
-    const nr0 = curNr(),
-      day0 = dt.value;
-    if (rPers || !nr0 || !day0 || !sb || !user || !navigator.onLine) {
-      drawWho();
-      return;
-    }
-    let got = [];
-    try {
-      const r = await sb.rpc("firma_personen_tag", { p_nr: nr0, p_day: day0 });
-      got = r.error
-        ? []
-        : (r.data || []).map(function (x) {
-            return { email: String(x.email || "").toLowerCase(), name: String(x.name || "").trim() };
-          });
-    } catch (e) {
-      got = [];
-    }
-    if (nr0 !== curNr() || day0 !== dt.value) return;
-    rPers = got;
-    if (
-      rPre &&
-      got.some(function (p) {
-        return p.email === meMail;
-      })
-    ) {
-      rSel[meMail] = { s: "" };
-      rPre = false;
-    }
-    drawWho();
-  }
-  const lblN = el("div", { "class": "lbl", text: "Baustellenrapport (ohne Regie)" });
-  lblN.hidden = true;
-  function setR(on) {
-    rOn = !!on;
-    rBtn.setAttribute("aria-pressed", String(rOn));
-    rBtn.textContent = (rOn ? "✓ " : "") + "Regie";
-    rBtn.className = "btn" + (rOn ? " primary" : "");
-    rBox.hidden = !rOn;
-    lblN.hidden = !rOn;
-    if (rOn) loadWho();
-  }
-  rBtn.addEventListener("click", function () {
-    setR(!rOn);
-    if (rOn) rTa.focus();
+  ctx.rBox.hidden = true;
+  ctx.meMail = String((user && user.email) || "").toLowerCase();
+
+  ctx.lblN = el("div", { "class": "lbl", text: "Baustellenrapport (ohne Regie)" });
+  ctx.lblN.hidden = true;
+
+  ctx.rBtn.addEventListener("click", function () {
+    reportSetR(ctx, !ctx.rOn);
+    if (ctx.rOn) ctx.rTa.focus();
   });
   const save = el("button", { type: "button", "class": "btn primary", text: "Rapport speichern" });
   const close = el("button", { type: "button", "class": "btn", text: "Schliessen" });
   const msg = el("div", { "class": "status", role: "status" });
-  const mine = el("div", { "class": "slist", role: "list" }),
-    dbox = el("div", {}),
-    fbox = el("div", {});
+  ctx.mine = el("div", { "class": "slist", role: "list" });
+  ctx.dbox = el("div", {});
+  ctx.fbox = el("div", {});
   const say = function (t, c) {
     msg.textContent = t || "";
     msg.className = "status" + (c ? " " + c : "");
   };
-  function curNr() {
-    const v = inp.value.trim();
-    const m = /^(\S+)/.exec(v);
-    return m ? m[1] : "";
-  }
-  function refresh() {
-    const nr = curNr(),
-      info = nr ? siteByNr(nr) : null;
-    nm.textContent = nr
-      ? info
-        ? (info.n || "") + (info.n2 ? " · " + info.n2 : "")
-        : "Diese Nummer steht nicht in der Baustellen-Liste."
-      : "";
-    hrs.textContent = "";
-    if (nr && dt.value) {
-      persist(true);
-      const wk = key(mondayOf(fromKey(dt.value))),
-        o = localWeek(wk);
-      const h = siteHours(o ? [{ email: "ich", week: wk, data: o }] : [], nr, dt.value, dt.value),
-        v = (h.days[dt.value] || {}).ich || 0;
-      hrs.appendChild(el("div", {}, [el("span", { "class": "lbl", text: "Deine Stunden (aus dem Wochenrapport)" })]));
-      hrs.appendChild(el("div", { "class": "big", text: v ? hm(v) : "–" }));
-      if (!v)
-        hrs.appendChild(
-          el("div", {
-            "class": "status",
-            text: "Für diese Baustelle und diesen Tag stehen noch keine Zeiten im Wochenrapport."
-          })
-        );
-    }
-    const cur = rpParse(rpGet().s[nr + "|" + dt.value]);
-    ta.value = cur.text || "";
-    rTa.value = cur.rtext || "";
-    rStd.value = cur.std || "";
-    rSel = {};
-    rPers = null;
-    rPre = !cur.r;
-    if (cur.r)
-      cur.who.forEach(function (e) {
-        if (e) rSel[e] = { s: (cur.whS && cur.whS[e]) || "" };
-      });
-    setR(cur.r);
-    drawWho();
-    dateienLoad(nr, "rapport", dbox);
-    fbox.textContent = "";
-    if (nr && dt.value && user) {
-      const fcr = fotoGet("rapport", String(user.email || "").toLowerCase() + "|" + nr + "|" + dt.value, {
-        head: "Fotos zum Rapport",
-        btn: "📷 Foto hinzufügen"
-      });
-      fbox.appendChild(fcr.node);
-      fcr.load();
-    }
-  }
-  function drawMine() {
-    mine.textContent = "";
-    const s = rpGet().s,
-      ks = Object.keys(s)
-        .sort(function (a, b) {
-          return a.split("|")[1] < b.split("|")[1] ? 1 : -1;
-        })
-        .slice(0, 15);
-    mine.hidden = !ks.length;
-    ks.forEach(function (k) {
-      const p = k.split("|"),
-        info = siteByNr(p[0]);
-      const t = el("div", { "class": "t" });
-      t.appendChild(el("b", { text: p[0] }));
-      t.appendChild(document.createTextNode((info && info.n) || ""));
-      const pr = rpParse(s[k]);
-      t.appendChild(
-        el("small", { text: dmy(fromKey(p[1])) + " · " + (pr.r ? "R · " : "") + (pr.text || pr.rtext).slice(0, 70) })
-      );
-      mine.appendChild(
-        tapRow(t, function () {
-          inp.value = p[0];
-          dt.value = p[1];
-          refresh();
-          window.scrollTo(0, 0);
-        })
-      );
-    });
-  }
+
   const sheet = el("div", { "class": "sheet bil" }, [
     el("h2", { text: "Baustellenrapport" }),
     el("p", {
-      text: "Wähle die Baustelle und den Tag. Deine Stunden kommen automatisch aus deinem Wochenrapport. Du schreibst nur, was gearbeitet wurde. Es reicht, wenn einer von euch schreibt."
+      text:
+        "Wähle die Baustelle und den Tag. Deine Stunden kommen automatisch aus deinem Wochenrapport. Du " +
+        "schreibst nur, was gearbeitet wurde. Es reicht, wenn einer von euch schreibt."
     }),
-    inp,
-    dl,
-    nm,
-    dt,
-    el("div", { "class": "actions" }, [rBtn]),
-    hrs,
-    rBox,
-    lblN,
-    ta,
-    fbox,
+    ctx.inp,
+    ctx.dl,
+    ctx.nm,
+    ctx.dt,
+    el("div", { "class": "actions" }, [ctx.rBtn]),
+    ctx.hrs,
+    ctx.rBox,
+    ctx.lblN,
+    ctx.ta,
+    ctx.fbox,
     el("div", { "class": "actions" }, [save]),
     msg,
-    dbox,
+    ctx.dbox,
     el("div", { "class": "lbl", text: "Meine letzten Rapporte" }),
-    mine,
+    ctx.mine,
     el("div", { "class": "actions" }, [close])
   ]);
   const ov = el(
@@ -494,99 +295,313 @@ function openReport(pre) {
     { "class": "overlay sites", id: "report", role: "dialog", "aria-modal": "true", "aria-label": "Baustellenrapport" },
     [sheet]
   );
-  inp.addEventListener("input", function () {
-    suggest();
-    if (siteByNr(curNr())) refresh();
+  ctx.inp.addEventListener("input", function () {
+    reportSuggest(ctx);
+    if (siteByNr(reportCurNr(ctx))) reportRefresh(ctx);
     else {
-      nm.textContent = "";
-      hrs.textContent = "";
+      ctx.nm.textContent = "";
+      ctx.hrs.textContent = "";
     }
   });
-  inp.addEventListener("focus", function () {
-    dl._f = 0;
-    suggest();
+  ctx.inp.addEventListener("focus", function () {
+    ctx.dl._f = 0;
+    reportSuggest(ctx);
   });
-  dt.addEventListener("change", refresh);
-  save.addEventListener("click", async function () {
-    let nr = curNr(),
-      day = dt.value,
-      who = [],
-      badH = "";
-    if (rOn && rPers && rPers.length)
-      Object.keys(rSel).forEach(function (e) {
-        const sv = String(rSel[e].s || "")
-          .trim()
-          .replace(",", ".");
-        if (sv && !tmin(sv)) badH = e;
-        who.push(sv ? e + ":" + sv : e);
-      });
-    if (badH) {
-      say("Bitte die Regie-Stunden als Std.Min eingeben, z. B. 3.30 für 3 Std. 30 Min.", "bad");
-      return;
-    }
-    const body = rpPack(rOn, rStd.hidden ? "" : rStd.value, rTa.value, ta.value, who);
-    if (isDemo()) {
-      say(DEMO_MSG, "bad");
-      return;
-    }
-    if (!nr) {
-      say("Bitte die Baustelle wählen.", "bad");
-      return;
-    }
-    if (!day) {
-      say("Bitte das Datum wählen.", "bad");
-      return;
-    }
-    const o = rpGet();
-    if (body) o.s[nr + "|" + day] = body;
-    else delete o.s[nr + "|" + day];
-    rpSet(o);
-    drawMine();
-    const q = roGet().filter(function (x) {
-      return !(x.nr === nr && x.day === day);
-    });
-    q.push({ nr: nr, day: day, body: body });
-    lsSet(RO, JSON.stringify(q));
-    if (!sb || !user || !navigator.onLine) {
-      closeReport();
-      toast("Rapport auf dem Handy gespeichert. Wird gesendet, sobald du online bist.");
-      return;
-    }
-    try {
-      const r = await sb.rpc("report_save", { p_nr: nr, p_day: day, p_body: body });
-      if (r.error) {
-        say(rpMsg(r.error) + " Der Rapport bleibt auf dem Handy gespeichert.", "bad");
-        return;
-      }
-      lsSet(
-        RO,
-        JSON.stringify(
-          roGet().filter(function (x) {
-            return !(x.nr === nr && x.day === day);
-          })
-        )
-      );
-      closeReport();
-      toast(
-        body ? (rpParse(body).r ? "Rapport mit Regie gespeichert ✓" : "Rapport gespeichert ✓") : "Rapport gelöscht ✓"
-      );
-    } catch (e) {
-      say(rpMsg(e) + " Der Rapport bleibt auf dem Handy gespeichert.", "bad");
-    }
+  ctx.dt.addEventListener("change", reportRefresh.bind(null, ctx));
+  save.addEventListener("click", function () {
+    return reportSpeichern(ctx, say);
   });
   close.addEventListener("click", closeReport);
   ov.addEventListener("click", function (ev) {
     if (ev.target === ov) closeReport();
   });
   document.body.appendChild(ov);
-  if (pre.nr) inp.value = pre.nr;
-  refresh();
-  drawMine();
+  if (pre.nr) ctx.inp.value = pre.nr;
+  reportRefresh(ctx);
+  reportDrawMine(ctx);
   rpPull().then(function () {
     if ($("report")) {
-      drawMine();
-      if (!ta.value && !rTa.value) refresh();
+      reportDrawMine(ctx);
+      if (!ctx.ta.value && !ctx.rTa.value) reportRefresh(ctx);
     }
+  });
+}
+
+/* Rapport speichern */
+async function reportSpeichern(ctx, say) {
+  let nr = reportCurNr(ctx),
+    day = ctx.dt.value,
+    who = [],
+    badH = "";
+  if (ctx.rOn && ctx.rPers && ctx.rPers.length)
+    Object.keys(ctx.rSel).forEach(function (e) {
+      const sv = String(ctx.rSel[e].s || "")
+        .trim()
+        .replace(",", ".");
+      if (sv && !tmin(sv)) badH = e;
+      who.push(sv ? e + ":" + sv : e);
+    });
+  if (badH) {
+    say("Bitte die Regie-Stunden als Std.Min eingeben, z. B. 3.30 für 3 Std. 30 Min.", "bad");
+    return;
+  }
+  const body = rpPack(ctx.rOn, ctx.rStd.hidden ? "" : ctx.rStd.value, ctx.rTa.value, ctx.ta.value, who);
+  if (isDemo()) {
+    say(DEMO_MSG, "bad");
+    return;
+  }
+  if (!nr) {
+    say("Bitte die Baustelle wählen.", "bad");
+    return;
+  }
+  if (!day) {
+    say("Bitte das Datum wählen.", "bad");
+    return;
+  }
+  const o = rpGet();
+  if (body) o.s[nr + "|" + day] = body;
+  else delete o.s[nr + "|" + day];
+  rpSet(o);
+  reportDrawMine(ctx);
+  const q = roGet().filter(function (x) {
+    return !(x.nr === nr && x.day === day);
+  });
+  q.push({ nr: nr, day: day, body: body });
+  lsSet(RO, JSON.stringify(q));
+  if (!sb || !user || !navigator.onLine) {
+    closeReport();
+    toast("Rapport auf dem Handy gespeichert. Wird gesendet, sobald du online bist.");
+    return;
+  }
+  try {
+    const r = await sb.rpc("report_save", { p_nr: nr, p_day: day, p_body: body });
+    if (r.error) {
+      say(rpMsg(r.error) + " Der Rapport bleibt auf dem Handy gespeichert.", "bad");
+      return;
+    }
+    lsSet(
+      RO,
+      JSON.stringify(
+        roGet().filter(function (x) {
+          return !(x.nr === nr && x.day === day);
+        })
+      )
+    );
+    closeReport();
+    toast(
+      body ? (rpParse(body).r ? "Rapport mit Regie gespeichert ✓" : "Rapport gespeichert ✓") : "Rapport gelöscht ✓"
+    );
+  } catch (e) {
+    say(rpMsg(e) + " Der Rapport bleibt auf dem Handy gespeichert.", "bad");
+  }
+}
+
+function reportSuggest(ctx) {
+  const q = ctx.inp.value.trim(),
+    items = sitesFind(q, 40);
+  ctx.dl.textContent = "";
+  ctx.dl.scrollTop = 0;
+  if (q && siteByNr(reportCurNr(ctx)) && items.length === 1 && items[0].nr === reportCurNr(ctx)) {
+    ctx.dl.hidden = true;
+    fitBox(ctx.inp, ctx.dl);
+    return;
+  }
+  ctx.dl.hidden = !items.length;
+  fitBox(ctx.inp, ctx.dl);
+  items.forEach(function (x) {
+    const t = el("div", { "class": "t" });
+    t.appendChild(el("b", { text: x.nr }));
+    t.appendChild(document.createTextNode(x.n || ""));
+    ctx.dl.appendChild(
+      tapRow(t, function () {
+        ctx.inp.value = x.nr;
+        ctx.dl.hidden = true;
+        fitBox(ctx.inp, ctx.dl);
+        reportRefresh(ctx);
+      })
+    );
+  });
+  arrows(ctx.dl);
+}
+
+function reportDrawWho(ctx) {
+  ctx.rWho.textContent = "";
+  const list = (ctx.rPers || []).slice();
+  Object.keys(ctx.rSel).forEach(function (e) {
+    if (
+      !list.some(function (p) {
+        return p.email === e;
+      })
+    )
+      list.push({ email: e, name: "" });
+  });
+  ctx.rWho.hidden = ctx.rWhoL.hidden = !list.length;
+  ctx.rStd.hidden = !!(ctx.rPers && ctx.rPers.length);
+  list.sort(function (p, q) {
+    return (
+      (p.email === ctx.meMail ? -1 : 0) - (q.email === ctx.meMail ? -1 : 0) ||
+      (p.name || p.email).localeCompare(q.name || q.email, "de")
+    );
+  });
+  list.forEach(function (p) {
+    const cb = el("input", { type: "checkbox" });
+    cb.checked = !!ctx.rSel[p.email];
+    const hi = el("input", {
+      type: "text",
+      inputmode: "decimal",
+      placeholder: "Std. z. B. 3.30",
+      autocomplete: "off",
+      "aria-label": "Regie-Stunden von " + (p.name || p.email),
+      style: "width:8.5em;margin-left:auto"
+    });
+    hi.value = ctx.rSel[p.email] ? ctx.rSel[p.email].s : "";
+    hi.hidden = !cb.checked;
+    hi.addEventListener("input", function () {
+      if (ctx.rSel[p.email]) ctx.rSel[p.email].s = hi.value;
+    });
+    cb.addEventListener("change", function () {
+      if (cb.checked) ctx.rSel[p.email] = { s: hi.value };
+      else delete ctx.rSel[p.email];
+      hi.hidden = !cb.checked;
+      if (cb.checked) hi.focus();
+    });
+    ctx.rWho.appendChild(
+      el("div", { "class": "srow", style: "display:flex;align-items:center;gap:10px" }, [
+        el("label", { style: "display:flex;align-items:center;gap:10px;cursor:pointer;flex:1;min-width:0" }, [
+          cb,
+          el("span", { text: (p.name || p.email) + (p.email === ctx.meMail ? " (ich)" : "") })
+        ]),
+        hi
+      ])
+    );
+  });
+}
+
+async function reportLoadWho(ctx) {
+  const nr0 = reportCurNr(ctx),
+    day0 = ctx.dt.value;
+  if (ctx.rPers || !nr0 || !day0 || !sb || !user || !navigator.onLine) {
+    reportDrawWho(ctx);
+    return;
+  }
+  let got = [];
+  try {
+    const r = await sb.rpc("firma_personen_tag", { p_nr: nr0, p_day: day0 });
+    got = r.error
+      ? []
+      : (r.data || []).map(function (x) {
+          return { email: String(x.email || "").toLowerCase(), name: String(x.name || "").trim() };
+        });
+  } catch (e) {
+    got = [];
+  }
+  if (nr0 !== reportCurNr(ctx) || day0 !== ctx.dt.value) return;
+  ctx.rPers = got;
+  if (
+    ctx.rPre &&
+    got.some(function (p) {
+      return p.email === ctx.meMail;
+    })
+  ) {
+    ctx.rSel[ctx.meMail] = { s: "" };
+    ctx.rPre = false;
+  }
+  reportDrawWho(ctx);
+}
+
+function reportSetR(ctx, on) {
+  ctx.rOn = !!on;
+  ctx.rBtn.setAttribute("aria-pressed", String(ctx.rOn));
+  ctx.rBtn.textContent = (ctx.rOn ? "✓ " : "") + "Regie";
+  ctx.rBtn.className = "btn" + (ctx.rOn ? " primary" : "");
+  ctx.rBox.hidden = !ctx.rOn;
+  ctx.lblN.hidden = !ctx.rOn;
+  if (ctx.rOn) reportLoadWho(ctx);
+}
+
+function reportCurNr(ctx) {
+  const v = ctx.inp.value.trim();
+  const m = /^(\S+)/.exec(v);
+  return m ? m[1] : "";
+}
+
+function reportRefresh(ctx) {
+  const nr = reportCurNr(ctx),
+    info = nr ? siteByNr(nr) : null;
+  ctx.nm.textContent = nr
+    ? info
+      ? (info.n || "") + (info.n2 ? " · " + info.n2 : "")
+      : "Diese Nummer steht nicht in der Baustellen-Liste."
+    : "";
+  ctx.hrs.textContent = "";
+  if (nr && ctx.dt.value) {
+    persist(true);
+    const wk = key(mondayOf(fromKey(ctx.dt.value))),
+      o = localWeek(wk);
+    const h = siteHours(o ? [{ email: "ich", week: wk, data: o }] : [], nr, ctx.dt.value, ctx.dt.value),
+      v = (h.days[ctx.dt.value] || {}).ich || 0;
+    ctx.hrs.appendChild(el("div", {}, [el("span", { "class": "lbl", text: "Deine Stunden (aus dem Wochenrapport)" })]));
+    ctx.hrs.appendChild(el("div", { "class": "big", text: v ? hm(v) : "–" }));
+    if (!v)
+      ctx.hrs.appendChild(
+        el("div", {
+          "class": "status",
+          text: "Für diese Baustelle und diesen Tag stehen noch keine Zeiten im Wochenrapport."
+        })
+      );
+  }
+  const cur = rpParse(rpGet().s[nr + "|" + ctx.dt.value]);
+  ctx.ta.value = cur.text || "";
+  ctx.rTa.value = cur.rtext || "";
+  ctx.rStd.value = cur.std || "";
+  ctx.rSel = {};
+  ctx.rPers = null;
+  ctx.rPre = !cur.r;
+  if (cur.r)
+    cur.who.forEach(function (e) {
+      if (e) ctx.rSel[e] = { s: (cur.whS && cur.whS[e]) || "" };
+    });
+  reportSetR(ctx, cur.r);
+  reportDrawWho(ctx);
+  dateienLoad(nr, "rapport", ctx.dbox);
+  ctx.fbox.textContent = "";
+  if (nr && ctx.dt.value && user) {
+    const fcr = fotoGet("rapport", String(user.email || "").toLowerCase() + "|" + nr + "|" + ctx.dt.value, {
+      head: "Fotos zum Rapport",
+      btn: "📷 Foto hinzufügen"
+    });
+    ctx.fbox.appendChild(fcr.node);
+    fcr.load();
+  }
+}
+
+function reportDrawMine(ctx) {
+  ctx.mine.textContent = "";
+  const s = rpGet().s,
+    ks = Object.keys(s)
+      .sort(function (a, b) {
+        return a.split("|")[1] < b.split("|")[1] ? 1 : -1;
+      })
+      .slice(0, 15);
+  ctx.mine.hidden = !ks.length;
+  ks.forEach(function (k) {
+    const p = k.split("|"),
+      info = siteByNr(p[0]);
+    const t = el("div", { "class": "t" });
+    t.appendChild(el("b", { text: p[0] }));
+    t.appendChild(document.createTextNode((info && info.n) || ""));
+    const pr = rpParse(s[k]);
+    t.appendChild(
+      el("small", { text: dmy(fromKey(p[1])) + " · " + (pr.r ? "R · " : "") + (pr.text || pr.rtext).slice(0, 70) })
+    );
+    ctx.mine.appendChild(
+      tapRow(t, function () {
+        ctx.inp.value = p[0];
+        ctx.dt.value = p[1];
+        reportRefresh(ctx);
+        window.scrollTo(0, 0);
+      })
+    );
   });
 }
 
@@ -621,6 +636,7 @@ async function stPull(a, b) {
 }
 /* Admin: Rapport einer Baustelle mit allen Stunden und Texten */
 function rpBuild(nr, a, b, wochen, reps, stamps) {
+  const acc = {};
   const h = siteHours(wochen, nr, a, b),
     people = h.people,
     days = {},
@@ -668,11 +684,27 @@ function rpBuild(nr, a, b, wochen, reps, stamps) {
   const cols = Object.keys(who).sort(function (p, q) {
     return (people[p] || p).localeCompare(people[q] || q, "de");
   });
-  let tot = {},
-    sum = 0;
+  let tot = {};
+  acc.sum = 0;
   cols.forEach(function (e) {
     tot[e] = 0;
   });
+  const list = rpBuildListe(acc, h, days, texts, cols, tot);
+  return {
+    rows: list,
+    cols: cols,
+    people: people,
+    tot: tot,
+    sum: acc.sum,
+    fehlt: fehlt,
+    hasR: list.some(function (d) {
+      return d.regie;
+    })
+  };
+}
+
+/* Tage mit Stunden pro Person, Regie und Rapporten */
+function rpBuildListe(acc, h, days, texts, cols, tot) {
   const list = Object.keys(days)
     .sort()
     .map(function (dk) {
@@ -682,7 +714,7 @@ function rpBuild(nr, a, b, wochen, reps, stamps) {
         tt += hd[e] || 0;
         tot[e] += hd[e] || 0;
       });
-      sum += tt;
+      acc.sum += tt;
       const seen = {},
         tx = (texts[dk] || []).filter(function (x) {
           const kk =
@@ -731,7 +763,8 @@ function rpBuild(nr, a, b, wochen, reps, stamps) {
         });
         return { r: r, items: items, hours: hh, sum: ss };
       }
-      /* Regie-Einträge: 1. genannte Stunden je Person, 2. genannte Personen ohne Stunden (Rest), 3. Eintrag ohne Personen gehört dem Schreiber */
+      /* Regie-Einträge: 1. genannte Stunden je Person, 2. genannte Personen ohne Stunden (Rest), 3. Eintrag ohne
+         Personen gehört dem Schreiber */
       const rb = rg.map(function (x) {
         return { r: true, items: [x], hours: {}, sum: 0 };
       });
@@ -770,17 +803,7 @@ function rpBuild(nr, a, b, wochen, reps, stamps) {
         })
       };
     });
-  return {
-    rows: list,
-    cols: cols,
-    people: people,
-    tot: tot,
-    sum: sum,
-    fehlt: fehlt,
-    hasR: list.some(function (d) {
-      return d.regie;
-    })
-  };
+  return list;
 }
 function rpName(res, em) {
   return res.people[em] || em;
@@ -801,120 +824,33 @@ function rpTextOf(res, d) {
     .join("\n");
 }
 function buildRapportPdf(nr, a, b, res) {
+  const pos = {};
   const J = window.jspdf && window.jspdf.jsPDF;
   if (!J) return null;
-  const doc = new J({ orientation: "landscape", unit: "mm", format: "a4" });
-  let info = siteByNr(nr),
-    m = memberGet(),
-    firma = (m && m.firma) || "",
-    mx = 10,
-    tw = 277,
-    top = 12,
-    bottom = 196,
-    y = 0;
-  const nc = res.cols.length,
-    cwP = Math.max(10, Math.min(16, 110 / Math.max(1, nc))),
-    cwD = 20,
-    cwG = 14,
-    cwR = res.hasR ? 6 : 0,
-    cwT = tw - cwD - cwR - cwG - cwP * nc;
-  const x0 = [mx, mx + cwD + cwR, mx + cwD + cwR + cwT],
-    xR = mx + cwD;
-  const xs = [];
-  for (let i = 0; i < nc; i++) xs.push(x0[2] + i * cwP);
-  const xg = x0[2] + nc * cwP;
-  function head(first) {
-    y = top;
-    if (first) {
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(15);
-      doc.text("Baustellenrapport" + (firma ? " " + firma : ""), mx, y + 5);
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(10);
-      doc.text("Baustelle: " + nr + (info && info.n ? "  " + info.n : ""), mx, y + 11);
-      doc.text("Zeitraum: " + dmy(fromKey(a)) + " – " + dmy(fromKey(b)), mx, y + 16.5);
-      y += 21;
-      if (info && info.f) {
-        doc.setFont("helvetica", "bold");
-        doc.setFontSize(9);
-        doc.text("Farbtöne und Hersteller", mx, y + 1);
-        doc.setFont("helvetica", "normal");
-        const fl = doc.splitTextToSize(String(info.f), tw);
-        fl.slice(0, 12).forEach(function (t, k) {
-          doc.text(t, mx, y + 5.5 + k * 4);
-        });
-        y += 7 + Math.min(fl.length, 12) * 4;
-      }
-      if (res.ueb) {
-        doc.setFont("helvetica", "bold");
-        doc.setFontSize(9);
-        doc.text(res.ueb.label + ": " + hm(res.ueb.min) + " Std.Min", mx, y + 1);
-        doc.setFont("helvetica", "normal");
-        const ul = doc.splitTextToSize(
-          res.ueb.wer
-            .map(function (x) {
-              return x.n + " " + hm(x.m);
-            })
-            .join(" · "),
-          tw
-        );
-        ul.slice(0, 4).forEach(function (t, k) {
-          doc.text(t, mx, y + 5.5 + k * 4);
-        });
-        y += 7 + Math.min(ul.length, 4) * 4;
-      }
-    }
-    const nms = res.cols.map(function (e) {
-      const t = String(rpName(res, e));
-      return t.length > 26 ? t.slice(0, 25) + "." : t;
-    });
-    const hh = Math.min(
-      48,
-      Math.max(
-        18,
-        nms.reduce(function (m, t) {
-          return Math.max(m, t.length);
-        }, 0) *
-          1.75 +
-          5
-      )
-    );
-    doc.setFillColor(230, 230, 230);
-    doc.setLineWidth(0.15);
-    doc.rect(mx, y, tw, hh, "F");
-    doc.rect(mx, y, tw, hh);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(8.5);
-    doc.text("Datum", x0[0] + 2, y + hh - 2.6);
-    doc.text("Art der ausgeführten Arbeiten", x0[1] + 2, y + hh - 2.6);
-    if (cwR) {
-      doc.text("R", xR + cwR / 2, y + hh - 2.6, { align: "center" });
-      doc.line(xR, y, xR, y + hh);
-    }
-    nms.forEach(function (t, k) {
-      doc.text(t, xs[k] + cwP / 2 + 1.5, y + hh - 2, { angle: 90 });
-      doc.line(xs[k], y, xs[k], y + hh);
-    });
-    doc.text("Gesamt", xg + cwG / 2 + 1.5, y + hh - 2, { angle: 90 });
-    doc.line(x0[1], y, x0[1], y + hh);
-    doc.line(x0[2], y, x0[2], y + hh);
-    doc.line(xg, y, xg, y + hh);
-    y += hh;
-  }
-  function cell(h, vals) {
-    doc.setLineWidth(0.15);
-    doc.rect(mx, y, tw, h);
-    doc.line(x0[1], y, x0[1], y + h);
-    doc.line(x0[2], y, x0[2], y + h);
-    if (cwR) doc.line(xR, y, xR, y + h);
-    xs.forEach(function (x) {
-      doc.line(x, y, x, y + h);
-    });
-    doc.line(xg, y, xg, y + h);
-  }
-  head(true);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(9);
+  pos.doc = new J({ orientation: "landscape", unit: "mm", format: "a4" });
+  pos.info = siteByNr(nr);
+  let m = memberGet();
+  pos.firma = (m && m.firma) || "";
+  pos.mx = 10;
+  pos.tw = 277;
+  pos.top = 12;
+  let bottom = 196;
+  pos.y = 0;
+  const nc = res.cols.length;
+  pos.cwP = Math.max(10, Math.min(16, 110 / Math.max(1, nc)));
+  const cwD = 20;
+  pos.cwG = 14;
+  pos.cwR = res.hasR ? 6 : 0;
+  const cwT = pos.tw - cwD - pos.cwR - pos.cwG - pos.cwP * nc;
+  pos.x0 = [pos.mx, pos.mx + cwD + pos.cwR, pos.mx + cwD + pos.cwR + cwT];
+  pos.xR = pos.mx + cwD;
+  pos.xs = [];
+  for (let i = 0; i < nc; i++) pos.xs.push(pos.x0[2] + i * pos.cwP);
+  pos.xg = pos.x0[2] + nc * pos.cwP;
+
+  rapportPdfKopf(pos, nr, a, b, res, true);
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.setFontSize(9);
   res.rows.forEach(function (d) {
     d.blocks.forEach(function (bk, bi) {
       bk.text = bk.items
@@ -922,88 +858,181 @@ function buildRapportPdf(nr, a, b, res) {
           return rpItemText(res, d, x);
         })
         .join("\n");
-      const lines = doc.splitTextToSize(bk.text || "", cwT - 4),
+      const lines = pos.doc.splitTextToSize(bk.text || "", cwT - 4),
         h = Math.max(7, 2.6 + lines.length * 4 + 1.2);
-      if (y + h > bottom) {
-        doc.addPage();
-        head(false);
-        doc.setFont("helvetica", "normal");
-        doc.setFontSize(9);
+      if (pos.y + h > bottom) {
+        pos.doc.addPage();
+        rapportPdfKopf(pos, nr, a, b, res, false);
+        pos.doc.setFont("helvetica", "normal");
+        pos.doc.setFontSize(9);
       }
-      cell(h);
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(9);
-      doc.text(dm(fromKey(d.day)) + String(fromKey(d.day).getFullYear()).slice(2), x0[0] + 2, y + 4.8);
-      if (bk.r && cwR) {
+      rapportPdfZelle(pos, h);
+      pos.doc.setFont("helvetica", "normal");
+      pos.doc.setFontSize(9);
+      pos.doc.text(dm(fromKey(d.day)) + String(fromKey(d.day).getFullYear()).slice(2), pos.x0[0] + 2, pos.y + 4.8);
+      if (bk.r && pos.cwR) {
         const snt = !!d.rSent;
-        doc.setFont("helvetica", "bold");
-        doc.text("R", xR + (snt ? 1.9 : cwR / 2), y + 4.8, { align: "center" });
-        doc.setFont("helvetica", "normal");
+        pos.doc.setFont("helvetica", "bold");
+        pos.doc.text("R", pos.xR + (snt ? 1.9 : pos.cwR / 2), pos.y + 4.8, { align: "center" });
+        pos.doc.setFont("helvetica", "normal");
         if (snt) {
-          doc.setLineWidth(0.4);
-          doc.line(xR + 3.5, y + 3.6, xR + 4.2, y + 4.5);
-          doc.line(xR + 4.2, y + 4.5, xR + 5.5, y + 2.4);
-          doc.setLineWidth(0.15);
+          pos.doc.setLineWidth(0.4);
+          pos.doc.line(pos.xR + 3.5, pos.y + 3.6, pos.xR + 4.2, pos.y + 4.5);
+          pos.doc.line(pos.xR + 4.2, pos.y + 4.5, pos.xR + 5.5, pos.y + 2.4);
+          pos.doc.setLineWidth(0.15);
         }
       }
       lines.forEach(function (t, k) {
-        doc.text(t, x0[1] + 2, y + 4.8 + k * 4);
+        pos.doc.text(t, pos.x0[1] + 2, pos.y + 4.8 + k * 4);
       });
       res.cols.forEach(function (e, k) {
         if (res.fehlt && res.fehlt[d.day + "|" + e]) {
           if (bi === 0) {
-            doc.setFontSize(7);
-            doc.text("fehlt", xs[k] + cwP / 2, y + 4.8, { align: "center" });
-            doc.setFontSize(9);
+            pos.doc.setFontSize(7);
+            pos.doc.text("fehlt", pos.xs[k] + pos.cwP / 2, pos.y + 4.8, { align: "center" });
+            pos.doc.setFontSize(9);
           }
-        } else if (bk.hours[e]) doc.text(hm(bk.hours[e]), xs[k] + cwP / 2, y + 4.8, { align: "center" });
+        } else if (bk.hours[e])
+          pos.doc.text(hm(bk.hours[e]), pos.xs[k] + pos.cwP / 2, pos.y + 4.8, { align: "center" });
       });
-      doc.text(bk.sum ? hm(bk.sum) : "", xg + cwG / 2, y + 4.8, { align: "center" });
-      y += h;
+      pos.doc.text(bk.sum ? hm(bk.sum) : "", pos.xg + pos.cwG / 2, pos.y + 4.8, { align: "center" });
+      pos.y += h;
     });
   });
-  if (y + 8 > bottom) {
-    doc.addPage();
-    head(false);
+  if (pos.y + 8 > bottom) {
+    pos.doc.addPage();
+    rapportPdfKopf(pos, nr, a, b, res, false);
   }
-  doc.setFillColor(240, 240, 240);
-  doc.rect(mx, y, tw, 8, "F");
-  cell(8);
-  doc.setFont("helvetica", "bold");
-  doc.text("Gesamt", x0[0] + 2, y + 5.2);
+  pos.doc.setFillColor(240, 240, 240);
+  pos.doc.rect(pos.mx, pos.y, pos.tw, 8, "F");
+  rapportPdfZelle(pos, 8);
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.text("Gesamt", pos.x0[0] + 2, pos.y + 5.2);
   res.cols.forEach(function (e, k) {
-    doc.text(hm(res.tot[e]), xs[k] + cwP / 2, y + 5.2, { align: "center" });
+    pos.doc.text(hm(res.tot[e]), pos.xs[k] + pos.cwP / 2, pos.y + 5.2, { align: "center" });
   });
-  doc.text(hm(res.sum), xg + cwG / 2, y + 5.2, { align: "center" });
+  pos.doc.text(hm(res.sum), pos.xg + pos.cwG / 2, pos.y + 5.2, { align: "center" });
   if (res.ueb && res.ueb.seit != null) {
-    y += 8;
-    if (y + 8 > bottom) {
-      doc.addPage();
-      head(false);
+    pos.y += 8;
+    if (pos.y + 8 > bottom) {
+      pos.doc.addPage();
+      rapportPdfKopf(pos, nr, a, b, res, false);
     }
-    doc.setFillColor(240, 240, 240);
-    doc.rect(mx, y, tw, 8, "F");
-    doc.setLineWidth(0.15);
-    doc.rect(mx, y, tw, 8);
-    doc.setFont("helvetica", "bold");
-    doc.text("Total seit Beginn (inkl. " + res.ueb.label + ")", x0[0] + 2, y + 5.2);
-    doc.text(hm(res.ueb.seit), xg + cwG / 2, y + 5.2, { align: "center" });
+    pos.doc.setFillColor(240, 240, 240);
+    pos.doc.rect(pos.mx, pos.y, pos.tw, 8, "F");
+    pos.doc.setLineWidth(0.15);
+    pos.doc.rect(pos.mx, pos.y, pos.tw, 8);
+    pos.doc.setFont("helvetica", "bold");
+    pos.doc.text("Total seit Beginn (inkl. " + res.ueb.label + ")", pos.x0[0] + 2, pos.y + 5.2);
+    pos.doc.text(hm(res.ueb.seit), pos.xg + pos.cwG / 2, pos.y + 5.2, { align: "center" });
   }
-  const n = doc.getNumberOfPages ? doc.getNumberOfPages() : 1;
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(8);
+  const n = pos.doc.getNumberOfPages ? pos.doc.getNumberOfPages() : 1;
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.setFontSize(8);
   for (let p = 1; p <= n; p++) {
-    if (doc.setPage) doc.setPage(p);
-    doc.text("Stunden inkl. Abzug der Reisezeit (Wochenrapport)", mx, 204);
-    doc.text("Seite " + p + " / " + n, mx + tw, 204, { align: "right" });
+    if (pos.doc.setPage) pos.doc.setPage(p);
+    pos.doc.text("Stunden inkl. Abzug der Reisezeit (Wochenrapport)", pos.mx, 204);
+    pos.doc.text("Seite " + p + " / " + n, pos.mx + pos.tw, 204, { align: "right" });
   }
-  return doc;
+  return pos.doc;
+}
+
+function rapportPdfKopf(pos, nr, a, b, res, first) {
+  pos.y = pos.top;
+  if (first) {
+    pos.doc.setFont("helvetica", "bold");
+    pos.doc.setFontSize(15);
+    pos.doc.text("Baustellenrapport" + (pos.firma ? " " + pos.firma : ""), pos.mx, pos.y + 5);
+    pos.doc.setFont("helvetica", "normal");
+    pos.doc.setFontSize(10);
+    pos.doc.text("Baustelle: " + nr + (pos.info && pos.info.n ? "  " + pos.info.n : ""), pos.mx, pos.y + 11);
+    pos.doc.text("Zeitraum: " + dmy(fromKey(a)) + " – " + dmy(fromKey(b)), pos.mx, pos.y + 16.5);
+    pos.y += 21;
+    if (pos.info && pos.info.f) {
+      pos.doc.setFont("helvetica", "bold");
+      pos.doc.setFontSize(9);
+      pos.doc.text("Farbtöne und Hersteller", pos.mx, pos.y + 1);
+      pos.doc.setFont("helvetica", "normal");
+      const fl = pos.doc.splitTextToSize(String(pos.info.f), pos.tw);
+      fl.slice(0, 12).forEach(function (t, k) {
+        pos.doc.text(t, pos.mx, pos.y + 5.5 + k * 4);
+      });
+      pos.y += 7 + Math.min(fl.length, 12) * 4;
+    }
+    if (res.ueb) {
+      pos.doc.setFont("helvetica", "bold");
+      pos.doc.setFontSize(9);
+      pos.doc.text(res.ueb.label + ": " + hm(res.ueb.min) + " Std.Min", pos.mx, pos.y + 1);
+      pos.doc.setFont("helvetica", "normal");
+      const ul = pos.doc.splitTextToSize(
+        res.ueb.wer
+          .map(function (x) {
+            return x.n + " " + hm(x.m);
+          })
+          .join(" · "),
+        pos.tw
+      );
+      ul.slice(0, 4).forEach(function (t, k) {
+        pos.doc.text(t, pos.mx, pos.y + 5.5 + k * 4);
+      });
+      pos.y += 7 + Math.min(ul.length, 4) * 4;
+    }
+  }
+  const nms = res.cols.map(function (e) {
+    const t = String(rpName(res, e));
+    return t.length > 26 ? t.slice(0, 25) + "." : t;
+  });
+  const hh = Math.min(
+    48,
+    Math.max(
+      18,
+      nms.reduce(function (m, t) {
+        return Math.max(m, t.length);
+      }, 0) *
+        1.75 +
+        5
+    )
+  );
+  pos.doc.setFillColor(230, 230, 230);
+  pos.doc.setLineWidth(0.15);
+  pos.doc.rect(pos.mx, pos.y, pos.tw, hh, "F");
+  pos.doc.rect(pos.mx, pos.y, pos.tw, hh);
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.setFontSize(8.5);
+  pos.doc.text("Datum", pos.x0[0] + 2, pos.y + hh - 2.6);
+  pos.doc.text("Art der ausgeführten Arbeiten", pos.x0[1] + 2, pos.y + hh - 2.6);
+  if (pos.cwR) {
+    pos.doc.text("R", pos.xR + pos.cwR / 2, pos.y + hh - 2.6, { align: "center" });
+    pos.doc.line(pos.xR, pos.y, pos.xR, pos.y + hh);
+  }
+  nms.forEach(function (t, k) {
+    pos.doc.text(t, pos.xs[k] + pos.cwP / 2 + 1.5, pos.y + hh - 2, { angle: 90 });
+    pos.doc.line(pos.xs[k], pos.y, pos.xs[k], pos.y + hh);
+  });
+  pos.doc.text("Gesamt", pos.xg + pos.cwG / 2 + 1.5, pos.y + hh - 2, { angle: 90 });
+  pos.doc.line(pos.x0[1], pos.y, pos.x0[1], pos.y + hh);
+  pos.doc.line(pos.x0[2], pos.y, pos.x0[2], pos.y + hh);
+  pos.doc.line(pos.xg, pos.y, pos.xg, pos.y + hh);
+  pos.y += hh;
+}
+
+function rapportPdfZelle(pos, h, vals) {
+  pos.doc.setLineWidth(0.15);
+  pos.doc.rect(pos.mx, pos.y, pos.tw, h);
+  pos.doc.line(pos.x0[1], pos.y, pos.x0[1], pos.y + h);
+  pos.doc.line(pos.x0[2], pos.y, pos.x0[2], pos.y + h);
+  if (pos.cwR) pos.doc.line(pos.xR, pos.y, pos.xR, pos.y + h);
+  pos.xs.forEach(function (x) {
+    pos.doc.line(x, pos.y, x, pos.y + h);
+  });
+  pos.doc.line(pos.xg, pos.y, pos.xg, pos.y + h);
 }
 function closeRapport() {
   const o = $("rapport");
   if (o) o.remove();
 }
 async function openRapport(nr, a, b, wochen) {
+  const ctx = {};
   closeRapport();
   const msg = el("div", { "class": "status", role: "status", text: "Einen Moment …" }),
     body = el("div", { "class": "slist", role: "list" });
@@ -1012,11 +1041,11 @@ async function openRapport(nr, a, b, wochen) {
   const pdf = el("button", { type: "button", "class": "btn primary", text: "Rapport als PDF" }),
     close = el("button", { type: "button", "class": "btn", text: "Schliessen" });
   const ubx = el("div", { "class": "editbox", hidden: "" });
-  let info = siteByNr(nr),
-    res = null,
-    rFotos = [],
-    rFotosOk = false,
-    rFehlt = 0;
+  let info = siteByNr(nr);
+  ctx.res = null;
+  let rFotos = [];
+  ctx.rFotosOk = false;
+  ctx.rFehlt = 0;
   const sheet = el("div", { "class": "sheet bil" }, [
     el("h2", { text: "Rapport " + nr }),
     el("p", { text: ((info && info.n) || "") + " · " + dmy(fromKey(a)) + " – " + dmy(fromKey(b)) }),
@@ -1040,62 +1069,8 @@ async function openRapport(nr, a, b, wochen) {
   ov.addEventListener("click", function (ev) {
     if (ev.target === ov) closeRapport();
   });
-  pdf.addEventListener("click", async function () {
-    if (!res) return;
-    if (!rFotosOk && navigator.onLine) {
-      msg.textContent = "Die Fotos werden noch geladen. Bitte kurz warten und nochmals tippen.";
-      msg.className = "status warn";
-      return;
-    }
-    let doc = null,
-      fw = fotoHinweis({ fehlt: rFehlt });
-    try {
-      doc = buildRapportPdf(nr, a, b, res);
-    } catch (e) {
-      logFehler("Baustellenrapport: PDF", e);
-    }
-    if (doc && rFotos.length) {
-      try {
-        fotoPdf(
-          doc,
-          rFotos,
-          "Rapport " + nr + " · " + ((info && info.n) || "") + " · " + dmy(fromKey(a)) + " – " + dmy(fromKey(b))
-        );
-      } catch (e) {
-        logFehler("Baustellenrapport: Fotos ins PDF", e);
-        fw = "Die Fotos konnten nicht ins PDF übernommen werden.";
-      }
-    }
-    if (!doc) {
-      msg.textContent = "Das PDF konnte nicht erstellt werden.";
-      msg.className = "status bad";
-      return;
-    }
-    if (fw) {
-      msg.textContent = fw;
-      msg.className = "status bad";
-    }
-    if (isDemo()) {
-      demoPdf(doc, "Baustellenrapport");
-      return;
-    }
-    let fn = "Baustellenrapport_" + nr + "_" + a + "_" + b + ".pdf",
-      blob = doc.output("blob"),
-      file = null;
-    try {
-      file = new File([blob], fn, { type: "application/pdf" });
-    } catch (e) {
-      logFehler("08_rapporte_regie pdf click", e);
-    }
-    if (isMobile() && file && navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
-      try {
-        await navigator.share({ files: [file], title: fn.replace(/\.pdf$/, "") });
-        return;
-      } catch (e) {
-        if (e && e.name === "AbortError") return;
-      }
-    }
-    showFallback(blob, doc, fn, file, "Baustellenrapport");
+  pdf.addEventListener("click", function () {
+    return rapportPdf(nr, a, b, ctx, msg, info, rFotos);
   });
   document.body.appendChild(ov);
   try {
@@ -1105,25 +1080,25 @@ async function openRapport(nr, a, b, wochen) {
       msg.className = "status bad";
       return;
     }
-    res = rpBuild(nr, a, b, wochen, r.data || [], await stPull(a, b));
+    ctx.res = rpBuild(nr, a, b, wochen, r.data || [], await stPull(a, b));
     msg.textContent = "";
     const UR = await uebRapport(nr, b);
-    res.ueb = UR && UR.label ? UR : null;
-    if (res.ueb) {
+    ctx.res.ueb = UR && UR.label ? UR : null;
+    if (ctx.res.ueb) {
       ubx.hidden = false;
-      ubx.appendChild(el("div", {}, [el("b", { text: res.ueb.label + ": " + hm(res.ueb.min) + " Std.Min" })]));
+      ubx.appendChild(el("div", {}, [el("b", { text: ctx.res.ueb.label + ": " + hm(ctx.res.ueb.min) + " Std.Min" })]));
       ubx.appendChild(
         el("div", {
           "class": "status",
-          text: res.ueb.wer
+          text: ctx.res.ueb.wer
             .map(function (x) {
               return x.n + " " + hm(x.m);
             })
             .join(" · ")
         })
       );
-      if (res.ueb.seit != null)
-        ubx.appendChild(el("div", {}, [el("b", { text: "Total seit Beginn: " + hm(res.ueb.seit) + " Std.Min" })]));
+      if (ctx.res.ueb.seit != null)
+        ubx.appendChild(el("div", {}, [el("b", { text: "Total seit Beginn: " + hm(ctx.res.ueb.seit) + " Std.Min" })]));
     }
     if (UR && UR.fehler) {
       msg.textContent = UR.fehler;
@@ -1138,7 +1113,7 @@ async function openRapport(nr, a, b, wochen) {
           const dd = rgNorm(x.data);
           if ((dd.sent || rgSentGet(nr, x.nr)) && dd.montag) mons.push(dd.montag);
         });
-        res.rows.forEach(function (d) {
+        ctx.res.rows.forEach(function (d) {
           d.rSent = mons.some(function (m) {
             return d.day >= m && d.day <= key(addDays(fromKey(m), 6));
           });
@@ -1147,101 +1122,166 @@ async function openRapport(nr, a, b, wochen) {
     } catch (e) {
       logFehler("08_rapporte_regie pdf click", e);
     }
-    (async function () {
-      try {
-        const fl = await sb.rpc("foto_list_site", { p_kind: "rapport", p_site: nr });
-        if (!fl.error && Array.isArray(fl.data)) {
-          for (let q = 0; q < fl.data.length; q++) {
-            const x = fl.data[q],
-              pr = String(x.ref).split("|");
-            if (pr[2] < a || pr[2] > b) continue;
-            try {
-              const g = await fotoHole(x.id);
-              if (g.error) throw g.error;
-              if (g.data && g.data[0])
-                rFotos.push({
-                  day: pr[2],
-                  data: g.data[0].data,
-                  w: g.data[0].w,
-                  h: g.data[0].h,
-                  created: null,
-                  note:
-                    dmy(fromKey(pr[2])) +
-                    " · " +
-                    (res.people && res.people[pr[0]] ? res.people[pr[0]] : pr[0]) +
-                    (x.note ? " · " + x.note : "")
-                });
-            } catch (e) {
-              rFehlt++;
-              logFehler("Baustellenrapport: Foto laden", e);
-            }
-          }
-          rFotos.sort(function (p1, p2) {
-            return p1.day < p2.day ? -1 : p1.day > p2.day ? 1 : 0;
-          });
-        } else if (fl.error) {
-          rFehlt = -1;
-          logFehler("Baustellenrapport: foto_list_site", fl.error);
-        }
-      } catch (e) {
-        rFehlt = -1;
-        logFehler("Baustellenrapport: Fotos", e);
-      }
-      rFotosOk = true;
+    (function () {
+      return rapportFotos(nr, a, b, ctx, rFotos);
     })();
-    body.hidden = !res.rows.length;
-    if (!res.rows.length) {
+    body.hidden = !ctx.res.rows.length;
+    if (!ctx.res.rows.length) {
       msg.textContent = "Für diese Baustelle gibt es im Zeitraum keine Stunden und keine Rapporte.";
       return;
     }
-    res.rows.forEach(function (d) {
-      const t = el("div", { "class": "t" });
-      t.appendChild(el("b", { text: dmy(fromKey(d.day)) }));
-      const tx = rpTextOf(res, d);
-      t.appendChild(
-        tx
-          ? el("div", { style: "white-space:pre-wrap", text: tx })
-          : el("small", { text: "Kein Rapporttext geschrieben" })
-      );
-      const sub = el("div", { "class": "sub" });
-      res.cols.forEach(function (e) {
-        if (d.hours[e] && !(res.fehlt && res.fehlt[d.day + "|" + e]))
-          sub.appendChild(
-            el("div", {}, [
-              el("span", { text: rpName(res, e) + (d.rset && d.rset[e] ? " (R)" : "") }),
-              el("b", { text: hm(d.hours[e]) })
-            ])
-          );
-        else if (res.fehlt && res.fehlt[d.day + "|" + e])
-          sub.appendChild(
-            el("div", {}, [
-              el("span", { text: rpName(res, e) }),
-              el("b", { style: "color:#9b1c1c", text: "Feierabend fehlt" })
-            ])
-          );
-      });
-      t.appendChild(sub);
-      body.appendChild(
-        el("div", { "class": "srow", role: "listitem" }, [t, el("div", { "class": "h", text: hm(d.sum) })])
-      );
+    ctx.res.rows.forEach(function (d) {
+      return rapportTag(ctx, body, d);
     });
     body.appendChild(
       el("div", { "class": "srow", role: "listitem" }, [
         el("div", { "class": "t" }, [el("b", { text: "Gesamt" })]),
-        el("div", { "class": "h", text: hm(res.sum) })
+        el("div", { "class": "h", text: hm(ctx.res.sum) })
       ])
     );
-    if (res.ueb && res.ueb.seit != null)
+    if (ctx.res.ueb && ctx.res.ueb.seit != null)
       body.appendChild(
         el("div", { "class": "srow", role: "listitem" }, [
           el("div", { "class": "t" }, [el("b", { text: "Total seit Beginn" })]),
-          el("div", { "class": "h", text: hm(res.ueb.seit) })
+          el("div", { "class": "h", text: hm(ctx.res.ueb.seit) })
         ])
       );
   } catch (e) {
     msg.textContent = rpMsg(e);
     msg.className = "status bad";
   }
+}
+
+/* Baustellenrapport als PDF */
+async function rapportPdf(nr, a, b, ctx, msg, info, rFotos) {
+  if (!ctx.res) return;
+  if (!ctx.rFotosOk && navigator.onLine) {
+    msg.textContent = "Die Fotos werden noch geladen. Bitte kurz warten und nochmals tippen.";
+    msg.className = "status warn";
+    return;
+  }
+  let doc = null,
+    fw = fotoHinweis({ fehlt: ctx.rFehlt });
+  try {
+    doc = buildRapportPdf(nr, a, b, ctx.res);
+  } catch (e) {
+    logFehler("Baustellenrapport: PDF", e);
+  }
+  if (doc && rFotos.length) {
+    try {
+      fotoPdf(
+        doc,
+        rFotos,
+        "Rapport " + nr + " · " + ((info && info.n) || "") + " · " + dmy(fromKey(a)) + " – " + dmy(fromKey(b))
+      );
+    } catch (e) {
+      logFehler("Baustellenrapport: Fotos ins PDF", e);
+      fw = "Die Fotos konnten nicht ins PDF übernommen werden.";
+    }
+  }
+  if (!doc) {
+    msg.textContent = "Das PDF konnte nicht erstellt werden.";
+    msg.className = "status bad";
+    return;
+  }
+  if (fw) {
+    msg.textContent = fw;
+    msg.className = "status bad";
+  }
+  if (isDemo()) {
+    demoPdf(doc, "Baustellenrapport");
+    return;
+  }
+  let fn = "Baustellenrapport_" + nr + "_" + a + "_" + b + ".pdf",
+    blob = doc.output("blob"),
+    file = null;
+  try {
+    file = new File([blob], fn, { type: "application/pdf" });
+  } catch (e) {
+    logFehler("08_rapporte_regie pdf click", e);
+  }
+  if (isMobile() && file && navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+    try {
+      await navigator.share({ files: [file], title: fn.replace(/\.pdf$/, "") });
+      return;
+    } catch (e) {
+      if (e && e.name === "AbortError") return;
+    }
+  }
+  showFallback(blob, doc, fn, file, "Baustellenrapport");
+}
+
+/* Fotos aus den Wochenrapporten im gewählten Zeitraum */
+async function rapportFotos(nr, a, b, ctx, rFotos) {
+  try {
+    const fl = await sb.rpc("foto_list_site", { p_kind: "rapport", p_site: nr });
+    if (!fl.error && Array.isArray(fl.data)) {
+      for (let q = 0; q < fl.data.length; q++) {
+        const x = fl.data[q],
+          pr = String(x.ref).split("|");
+        if (pr[2] < a || pr[2] > b) continue;
+        try {
+          const g = await fotoHole(x.id);
+          if (g.error) throw g.error;
+          if (g.data && g.data[0])
+            rFotos.push({
+              day: pr[2],
+              data: g.data[0].data,
+              w: g.data[0].w,
+              h: g.data[0].h,
+              created: null,
+              note:
+                dmy(fromKey(pr[2])) +
+                " · " +
+                (ctx.res.people && ctx.res.people[pr[0]] ? ctx.res.people[pr[0]] : pr[0]) +
+                (x.note ? " · " + x.note : "")
+            });
+        } catch (e) {
+          ctx.rFehlt++;
+          logFehler("Baustellenrapport: Foto laden", e);
+        }
+      }
+      rFotos.sort(function (p1, p2) {
+        return p1.day < p2.day ? -1 : p1.day > p2.day ? 1 : 0;
+      });
+    } else if (fl.error) {
+      ctx.rFehlt = -1;
+      logFehler("Baustellenrapport: foto_list_site", fl.error);
+    }
+  } catch (e) {
+    ctx.rFehlt = -1;
+    logFehler("Baustellenrapport: Fotos", e);
+  }
+  ctx.rFotosOk = true;
+}
+
+/* Ein Tag mit Stunden pro Person */
+function rapportTag(ctx, body, d) {
+  const t = el("div", { "class": "t" });
+  t.appendChild(el("b", { text: dmy(fromKey(d.day)) }));
+  const tx = rpTextOf(ctx.res, d);
+  t.appendChild(
+    tx ? el("div", { style: "white-space:pre-wrap", text: tx }) : el("small", { text: "Kein Rapporttext geschrieben" })
+  );
+  const sub = el("div", { "class": "sub" });
+  ctx.res.cols.forEach(function (e) {
+    if (d.hours[e] && !(ctx.res.fehlt && ctx.res.fehlt[d.day + "|" + e]))
+      sub.appendChild(
+        el("div", {}, [
+          el("span", { text: rpName(ctx.res, e) + (d.rset && d.rset[e] ? " (R)" : "") }),
+          el("b", { text: hm(d.hours[e]) })
+        ])
+      );
+    else if (ctx.res.fehlt && ctx.res.fehlt[d.day + "|" + e])
+      sub.appendChild(
+        el("div", {}, [
+          el("span", { text: rpName(ctx.res, e) }),
+          el("b", { style: "color:#9b1c1c", text: "Feierabend fehlt" })
+        ])
+      );
+  });
+  t.appendChild(sub);
+  body.appendChild(el("div", { "class": "srow", role: "listitem" }, [t, el("div", { "class": "h", text: hm(d.sum) })]));
 }
 
 /* ---------- Farbtöne und Hersteller (Mitarbeiter lesen, Administratoren schreiben bei der Baustelle) ---------- */
@@ -1528,20 +1568,22 @@ function rgBlank() {
 }
 /* ---------- Unterschrift mit dem Finger (Vollbild, Handy quer halten) ---------- */
 function sigPad(done) {
-  let strokes = [],
-    cur = null,
-    rot = false,
-    ref = null,
-    K = 1,
-    OX = 0,
-    OY = 0,
-    old = $("sigpad");
+  const pad = { fit: fit };
+  pad.strokes = [];
+  pad.cur = null;
+  pad.rot = false;
+  pad.ref = null;
+  pad.K = 1;
+  pad.OX = 0;
+  pad.OY = 0;
+  let old = $("sigpad");
   if (old) old.remove();
-  const cv = el("canvas", { style: "display:block;touch-action:none;background:#fff;width:100%;height:100%" }),
-    ctx = cv.getContext("2d");
-  const hint = el("div", {
+  pad.cv = el("canvas", { style: "display:block;touch-action:none;background:#fff;width:100%;height:100%" });
+  pad.ctx = pad.cv.getContext("2d");
+  pad.hint = el("div", {
     style:
-      "position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;color:#9a9aa5;font-size:1.1rem;pointer-events:none",
+      "position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;color:#9a9aa5;" +
+      "font-size:1.1rem;pointer-events:none",
     text: "Hier mit dem Finger unterschreiben"
   });
   const title = el("div", {
@@ -1552,212 +1594,228 @@ function sigPad(done) {
     "div",
     {
       style:
-        "position:relative;flex:1;border:2px dashed #b9bcc8;margin:0 12px;border-radius:12px;overflow:hidden;background:#fff"
+        "position:relative;flex:1;border:2px dashed #b9bcc8;margin:0 " +
+        "12px;border-radius:12px;overflow:hidden;background:#fff"
     },
-    [cv, hint]
+    [pad.cv, pad.hint]
   );
   const bClear = el("button", { type: "button", "class": "btn", text: "Löschen" }),
     bRot = el("button", { type: "button", "class": "btn", text: "↻ Quer drehen" }),
     bCancel = el("button", { type: "button", "class": "btn", text: "Abbrechen" }),
     bOk = el("button", { type: "button", "class": "btn primary", text: "Fertig" });
   const bar = el("div", { "class": "actions", style: "padding:10px 12px;margin:0" }, [bOk, bClear, bRot, bCancel]);
-  const wrap = el(
+  pad.wrap = el(
     "div",
     {
       style:
-        "position:fixed;inset:0;z-index:200;background:#fff;color:#14213d;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)"
+        "position:fixed;inset:0;z-index:200;background:#fff;color:#14213d;display:flex;" +
+        "flex-direction:column;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)"
     },
     [title, area, bar]
   );
-  wrap.id = "sigpad";
-  wrap.setAttribute("role", "dialog");
-  wrap.setAttribute("aria-modal", "true");
-  wrap.setAttribute("aria-label", "Unterschrift");
+  pad.wrap.id = "sigpad";
+  pad.wrap.setAttribute("role", "dialog");
+  pad.wrap.setAttribute("aria-modal", "true");
+  pad.wrap.setAttribute("aria-label", "Unterschrift");
   function fit() {
     const land = window.innerWidth > window.innerHeight;
-    bRot.hidden = land && !rot;
-    if (rot) {
-      wrap.style.cssText =
-        "position:fixed;top:0;left:100vw;width:100vh;height:100vw;transform-origin:0 0;transform:rotate(90deg);z-index:200;background:#fff;color:#14213d;display:flex;flex-direction:column";
+    bRot.hidden = land && !pad.rot;
+    if (pad.rot) {
+      pad.wrap.style.cssText =
+        "position:fixed;top:0;left:100vw;width:100vh;height:100vw;transform-origin:0 " +
+        "0;transform:rotate(90deg);z-index:200;background:#fff;color:#14213d;display:flex;flex-direction:column";
     } else
-      wrap.style.cssText =
-        "position:fixed;inset:0;z-index:200;background:#fff;color:#14213d;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)";
+      pad.wrap.style.cssText =
+        "position:fixed;inset:0;z-index:200;background:#fff;color:#14213d;display:flex;" +
+        "flex-direction:column;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)";
     const r = area.getBoundingClientRect(),
-      w = rot ? r.height : r.width,
-      h = rot ? r.width : r.height,
+      w = pad.rot ? r.height : r.width,
+      h = pad.rot ? r.width : r.height,
       dpr = window.devicePixelRatio || 1;
-    cv._w = Math.max(50, w);
-    cv._h = Math.max(50, h);
-    cv.width = Math.round(cv._w * dpr);
-    cv.height = Math.round(cv._h * dpr);
-    if (ref) {
-      K = Math.min(cv._w / ref.w, cv._h / ref.h);
-      OX = (cv._w - ref.w * K) / 2;
-      OY = (cv._h - ref.h * K) / 2;
+    pad.cv._w = Math.max(50, w);
+    pad.cv._h = Math.max(50, h);
+    pad.cv.width = Math.round(pad.cv._w * dpr);
+    pad.cv.height = Math.round(pad.cv._h * dpr);
+    if (pad.ref) {
+      pad.K = Math.min(pad.cv._w / pad.ref.w, pad.cv._h / pad.ref.h);
+      pad.OX = (pad.cv._w - pad.ref.w * pad.K) / 2;
+      pad.OY = (pad.cv._h - pad.ref.h * pad.K) / 2;
     } else {
-      K = 1;
-      OX = 0;
-      OY = 0;
+      pad.K = 1;
+      pad.OX = 0;
+      pad.OY = 0;
     }
-    redraw();
+    sigPadRedraw(pad);
   }
-  function redraw() {
-    const dpr = cv.width / cv._w;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, cv._w, cv._h);
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.strokeStyle = "#14213d";
-    ctx.lineWidth = Math.max(2, 4.5 * K);
-    strokes.forEach(function (st) {
-      ctx.beginPath();
-      st.forEach(function (q, i) {
-        const x = OX + q[0] * K,
-          y = OY + q[1] * K;
-        if (i) ctx.lineTo(x, y);
-        else {
-          ctx.moveTo(x, y);
-          ctx.lineTo(x + 0.01, y + 0.01);
-        }
-      });
-      ctx.stroke();
-    });
-    hint.hidden = !!strokes.length;
-  }
-  function pt(e) {
-    let r = cv.getBoundingClientRect(),
-      x,
-      y;
-    if (rot) {
-      x = e.clientY - r.top;
-      y = r.right - e.clientX;
-    } else {
-      x = e.clientX - r.left;
-      y = e.clientY - r.top;
-    }
-    x = Math.min(cv._w, Math.max(0, x));
-    y = Math.min(cv._h, Math.max(0, y));
-    if (!ref) {
-      ref = { w: cv._w, h: cv._h };
-      K = 1;
-      OX = 0;
-      OY = 0;
-    }
-    return [(x - OX) / K, (y - OY) / K];
-  }
-  cv.addEventListener("pointerdown", function (e) {
+
+  pad.cv.addEventListener("pointerdown", function (e) {
     e.preventDefault();
     try {
-      cv.setPointerCapture(e.pointerId);
+      pad.cv.setPointerCapture(e.pointerId);
     } catch (x) {
-      /* nur Bedienkomfort: ohne weiter */
+      /* Zeiger schon losgelassen: die Unterschrift geht auch ohne Erfassung */
     }
-    cur = [pt(e)];
-    strokes.push(cur);
-    redraw();
+    pad.cur = [sigPadPt(pad, e)];
+    pad.strokes.push(pad.cur);
+    sigPadRedraw(pad);
   });
-  cv.addEventListener("pointermove", function (e) {
-    if (!cur) return;
+  pad.cv.addEventListener("pointermove", function (e) {
+    if (!pad.cur) return;
     e.preventDefault();
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
     (evs.length ? evs : [e]).forEach(function (q) {
-      cur.push(pt(q));
+      pad.cur.push(sigPadPt(pad, q));
     });
-    redraw();
+    sigPadRedraw(pad);
   });
-  function up() {
-    cur = null;
-  }
-  cv.addEventListener("pointerup", up);
-  cv.addEventListener("pointercancel", up);
+
+  pad.cv.addEventListener("pointerup", sigPadUp.bind(null, pad));
+  pad.cv.addEventListener("pointercancel", sigPadUp.bind(null, pad));
   bClear.addEventListener("click", function () {
-    strokes = [];
-    ref = null;
-    fit();
+    pad.strokes = [];
+    pad.ref = null;
+    pad.fit();
   });
   bRot.addEventListener("click", function () {
-    rot = !rot;
-    fit();
+    pad.rot = !pad.rot;
+    pad.fit();
   });
-  function shut() {
-    window.removeEventListener("resize", fit);
-    window.removeEventListener("orientationchange", fit);
-    wrap.remove();
-  }
-  bCancel.addEventListener("click", shut);
+
+  bCancel.addEventListener("click", sigPadShut.bind(null, pad));
   bOk.addEventListener("click", function () {
-    if (!strokes.length) {
-      hint.textContent = "Bitte zuerst unterschreiben.";
-      hint.hidden = false;
-      hint.style.color = "#b00020";
-      return;
-    }
-    let x0 = Infinity,
-      y0 = Infinity,
-      x1 = -Infinity,
-      y1 = -Infinity;
-    strokes.forEach(function (st) {
-      st.forEach(function (q) {
-        x0 = Math.min(x0, q[0]);
-        y0 = Math.min(y0, q[1]);
-        x1 = Math.max(x1, q[0]);
-        y1 = Math.max(y1, q[1]);
-      });
-    });
-    const pw = x1 - x0,
-      ph = y1 - y0,
-      m = 8,
-      sc = Math.min(1, 560 / Math.max(10, pw + 2 * m)),
-      W = Math.max(20, Math.round((pw + 2 * m) * sc)),
-      H = Math.max(20, Math.round((ph + 2 * m) * sc));
-    let out = null;
-    for (let k = 0; k < 4; k++) {
-      var f = Math.pow(0.8, k),
-        ow = Math.max(20, Math.round(W * f)),
-        oh = Math.max(20, Math.round(H * f)),
-        c2 = document.createElement("canvas");
-      c2.width = ow;
-      c2.height = oh;
-      var g = c2.getContext("2d");
-      g.lineCap = "round";
-      g.lineJoin = "round";
-      g.strokeStyle = "#14213d";
-      g.lineWidth = Math.max(2, 7 * sc * f);
-      strokes.forEach(function (st) {
-        g.beginPath();
-        st.forEach(function (q, i) {
-          const x = (q[0] - x0 + m) * sc * f,
-            y = (q[1] - y0 + m) * sc * f;
-          if (i) g.lineTo(x, y);
-          else {
-            g.moveTo(x, y);
-            g.lineTo(x + 0.01, y + 0.01);
-          }
-        });
-        g.stroke();
-      });
-      const url = c2.toDataURL("image/png");
-      if (url.length < 30000) {
-        out = { img: url, w: ow, h: oh };
-        break;
-      }
-    }
-    if (!out) {
-      hint.textContent = "Die Unterschrift ist zu gross. Bitte einfacher und kleiner unterschreiben.";
-      hint.hidden = false;
-      hint.style.color = "#b00020";
-      return;
-    }
-    shut();
-    done(out);
+    return sigPadUebernehmen(done, pad);
   });
-  window.addEventListener("resize", fit);
+  window.addEventListener("resize", pad.fit);
   window.addEventListener("orientationchange", function () {
-    setTimeout(fit, 250);
+    setTimeout(pad.fit, 250);
   });
-  document.body.appendChild(wrap);
-  fit();
-  setTimeout(fit, 300);
+  document.body.appendChild(pad.wrap);
+  pad.fit();
+  setTimeout(pad.fit, 300);
+}
+
+/* Unterschrift übernehmen: zuschneiden, drehen, zurückgeben */
+function sigPadUebernehmen(done, pad) {
+  if (!pad.strokes.length) {
+    pad.hint.textContent = "Bitte zuerst unterschreiben.";
+    pad.hint.hidden = false;
+    pad.hint.style.color = "#b00020";
+    return;
+  }
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
+  pad.strokes.forEach(function (st) {
+    st.forEach(function (q) {
+      x0 = Math.min(x0, q[0]);
+      y0 = Math.min(y0, q[1]);
+      x1 = Math.max(x1, q[0]);
+      y1 = Math.max(y1, q[1]);
+    });
+  });
+  const pw = x1 - x0,
+    ph = y1 - y0,
+    m = 8,
+    sc = Math.min(1, 560 / Math.max(10, pw + 2 * m)),
+    W = Math.max(20, Math.round((pw + 2 * m) * sc)),
+    H = Math.max(20, Math.round((ph + 2 * m) * sc));
+  let out = null;
+  for (let k = 0; k < 4; k++) {
+    var f = Math.pow(0.8, k),
+      ow = Math.max(20, Math.round(W * f)),
+      oh = Math.max(20, Math.round(H * f)),
+      c2 = document.createElement("canvas");
+    c2.width = ow;
+    c2.height = oh;
+    var g = c2.getContext("2d");
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    g.strokeStyle = "#14213d";
+    g.lineWidth = Math.max(2, 7 * sc * f);
+    pad.strokes.forEach(function (st) {
+      g.beginPath();
+      st.forEach(function (q, i) {
+        const x = (q[0] - x0 + m) * sc * f,
+          y = (q[1] - y0 + m) * sc * f;
+        if (i) g.lineTo(x, y);
+        else {
+          g.moveTo(x, y);
+          g.lineTo(x + 0.01, y + 0.01);
+        }
+      });
+      g.stroke();
+    });
+    const url = c2.toDataURL("image/png");
+    if (url.length < 30000) {
+      out = { img: url, w: ow, h: oh };
+      break;
+    }
+  }
+  if (!out) {
+    pad.hint.textContent = "Die Unterschrift ist zu gross. Bitte einfacher und kleiner unterschreiben.";
+    pad.hint.hidden = false;
+    pad.hint.style.color = "#b00020";
+    return;
+  }
+  sigPadShut(pad);
+  done(out);
+}
+
+function sigPadRedraw(pad) {
+  const dpr = pad.cv.width / pad.cv._w;
+  pad.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  pad.ctx.clearRect(0, 0, pad.cv._w, pad.cv._h);
+  pad.ctx.lineCap = "round";
+  pad.ctx.lineJoin = "round";
+  pad.ctx.strokeStyle = "#14213d";
+  pad.ctx.lineWidth = Math.max(2, 4.5 * pad.K);
+  pad.strokes.forEach(function (st) {
+    pad.ctx.beginPath();
+    st.forEach(function (q, i) {
+      const x = pad.OX + q[0] * pad.K,
+        y = pad.OY + q[1] * pad.K;
+      if (i) pad.ctx.lineTo(x, y);
+      else {
+        pad.ctx.moveTo(x, y);
+        pad.ctx.lineTo(x + 0.01, y + 0.01);
+      }
+    });
+    pad.ctx.stroke();
+  });
+  pad.hint.hidden = !!pad.strokes.length;
+}
+
+function sigPadPt(pad, e) {
+  let r = pad.cv.getBoundingClientRect(),
+    x,
+    y;
+  if (pad.rot) {
+    x = e.clientY - r.top;
+    y = r.right - e.clientX;
+  } else {
+    x = e.clientX - r.left;
+    y = e.clientY - r.top;
+  }
+  x = Math.min(pad.cv._w, Math.max(0, x));
+  y = Math.min(pad.cv._h, Math.max(0, y));
+  if (!pad.ref) {
+    pad.ref = { w: pad.cv._w, h: pad.cv._h };
+    pad.K = 1;
+    pad.OX = 0;
+    pad.OY = 0;
+  }
+  return [(x - pad.OX) / pad.K, (y - pad.OY) / pad.K];
+}
+
+function sigPadUp(pad) {
+  pad.cur = null;
+}
+
+function sigPadShut(pad) {
+  window.removeEventListener("resize", pad.fit);
+  window.removeEventListener("orientationchange", pad.fit);
+  pad.wrap.remove();
 }
 function sigNorm(o) {
   const r = { m: null, v: null };
@@ -1881,12 +1939,8 @@ function rgSentGet(site, nr) {
 }
 function rgSentSet(site, nr, on) {
   if (!nr) return;
-  try {
-    if (on) lsSet(rgSentKey(site, nr), dm(new Date()) + pad(new Date().getFullYear() % 100));
-    else localStorage.removeItem(rgSentKey(site, nr));
-  } catch (e) {
-    /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */
-  }
+  if (on) lsSet(rgSentKey(site, nr), dm(new Date()) + pad(new Date().getFullYear() % 100));
+  else lsDel(rgSentKey(site, nr));
 }
 function rgSum(h) {
   let s = 0;
@@ -1908,150 +1962,81 @@ function rgDayHead(montag) {
   });
 }
 function buildRegiePdf(nr, d) {
+  const pos = {};
   const J = window.jspdf && window.jspdf.jsPDF;
   if (!J) return null;
-  const doc = new J({ orientation: "portrait", unit: "mm", format: "a4" });
+  pos.doc = new J({ orientation: "portrait", unit: "mm", format: "a4" });
   const mx = 15,
     f = 0.256,
     cw = [178, 48, 60, 60, 60, 60, 60, 58, 58, 60].map(function (v) {
       return v * f;
     });
   let tw = cw.reduce(function (a, b) {
-      return a + b;
-    }, 0),
-    rh = 4.9,
-    y = 14,
-    top = 14,
-    bottom = 284,
-    cx = [mx];
+    return a + b;
+  }, 0);
+  pos.rh = 4.9;
+  pos.y = 14;
+  pos.top = 14;
+  pos.bottom = 284;
+  pos.cx = [mx];
   cw.forEach(function (w, i) {
-    cx.push(cx[i] + w);
+    pos.cx.push(pos.cx[i] + w);
   });
-  function chk(h) {
-    if (y + h > bottom) {
-      doc.addPage();
-      y = top;
-    }
-  }
-  function cell(i, j, txt, o) {
-    /* Zelle von Spalte i bis j */
-    o = o || {};
-    const w = cx[j + 1] - cx[i];
-    doc.setLineWidth(0.3);
-    if (o.fill) {
-      doc.setFillColor(222, 224, 232);
-      doc.rect(cx[i], y, w, rh, "FD");
-    } else doc.rect(cx[i], y, w, rh);
-    if (txt) {
-      doc.setFont("helvetica", o.bold ? "bold" : "normal");
-      doc.setFontSize(8.5);
-      const t = String(txt);
-      if (o.right) doc.text(t, cx[j + 1] - 1.2, y + 3.6, { align: "right" });
-      else doc.text(t, cx[i] + 1.2, y + 3.6);
-    }
-  }
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(17);
-  doc.text("Taglohn-Rapport", 105, y + 12, { align: "center" });
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(9);
-  doc.text("Nr." + (String(d.rnr || "").trim() || nr), 196, y + 7, { align: "right" });
-  doc.setFontSize(9);
-  y += 20;
-  doc.text("Datum:", 78, y);
-  doc.text(String(d.datum || ""), 100, y);
-  doc.text("Auftraggeber:", 78, y + 4.2);
-  doc.text(String(d.auftraggeber || ""), 100, y + 4.2);
-  doc.text("Baustelle:", 78, y + 8.4);
-  doc.text(String(d.baustelle || ""), 100, y + 8.4);
-  y += 20;
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(9);
-  doc.text("Ausgeführte Arbeiten:", mx, y);
-  doc.setLineWidth(0.6);
-  doc.line(mx, y + 2, mx + tw, y + 2);
-  y += 6.5;
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(9);
+
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.setFontSize(17);
+  pos.doc.text("Taglohn-Rapport", 105, pos.y + 12, { align: "center" });
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.setFontSize(9);
+  pos.doc.text("Nr." + (String(d.rnr || "").trim() || nr), 196, pos.y + 7, { align: "right" });
+  pos.doc.setFontSize(9);
+  pos.y += 20;
+  pos.doc.text("Datum:", 78, pos.y);
+  pos.doc.text(String(d.datum || ""), 100, pos.y);
+  pos.doc.text("Auftraggeber:", 78, pos.y + 4.2);
+  pos.doc.text(String(d.auftraggeber || ""), 100, pos.y + 4.2);
+  pos.doc.text("Baustelle:", 78, pos.y + 8.4);
+  pos.doc.text(String(d.baustelle || ""), 100, pos.y + 8.4);
+  pos.y += 20;
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.setFontSize(9);
+  pos.doc.text("Ausgeführte Arbeiten:", mx, pos.y);
+  pos.doc.setLineWidth(0.6);
+  pos.doc.line(mx, pos.y + 2, mx + tw, pos.y + 2);
+  pos.y += 6.5;
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.setFontSize(9);
   const fs = 9,
     lh = 4.1,
     lines = [];
-  doc.setFontSize(fs);
+  pos.doc.setFontSize(fs);
   String(d.arbeiten || "")
     .split(/\n/)
     .forEach(function (p) {
-      doc.splitTextToSize(p || " ", tw).forEach(function (l) {
+      pos.doc.splitTextToSize(p || " ", tw).forEach(function (l) {
         lines.push(l);
       });
     });
   lines.forEach(function (l) {
-    if (y + 4 > bottom) {
-      doc.addPage();
-      y = top + 4;
+    if (pos.y + 4 > pos.bottom) {
+      pos.doc.addPage();
+      pos.y = pos.top + 4;
     }
-    doc.text(l, mx, y);
-    y += lh;
+    pos.doc.text(l, mx, pos.y);
+    pos.y += lh;
   });
-  y = Math.max(y + 3, 104);
-  chk(rh * 25);
+  pos.y = Math.max(pos.y + 3, 104);
+  regiePdfChk(pos, pos.rh * 25);
   const dh = rgDayHead(d.montag);
-  cell(0, 0, "");
-  cell(1, 1, "");
-  RG_DAYS.forEach(function (n, i) {
-    cell(2 + i, 2 + i, n);
-  });
-  cell(7, 7, "");
-  cell(8, 8, "");
-  cell(9, 9, "");
-  y += rh;
-  cell(0, 0, "", { fill: 1 });
-  cell(1, 1, "Datum", { fill: 1, bold: 1 });
-  dh.forEach(function (n, i) {
-    cell(2 + i, 2 + i, n, { fill: 1, bold: 1 });
-  });
-  cell(7, 7, "Total", { fill: 1, bold: 1 });
-  cell(8, 8, "Ansatz", { fill: 1, bold: 1 });
-  cell(9, 9, "Betrag", { fill: 1, bold: 1 });
-  y += rh;
-  d.rows.forEach(function (r) {
-    cell(0, 0, r.l);
-    cell(1, 1, "Std.");
-    for (let i = 0; i < 5; i++) cell(2 + i, 2 + i, num(r.h[i]) ? rgFmt(num(r.h[i])) : "", { right: 1 });
-    const s = rgSum(r.h);
-    cell(7, 7, s ? rgFmt(s) : "", { right: 1 });
-    cell(8, 8, "");
-    cell(9, 9, "");
-    y += rh;
-  });
-  cell(0, 0, "Transporte");
-  cell(1, 6, String(d.transporte || ""));
-  cell(7, 7, "");
-  cell(8, 8, "");
-  cell(9, 9, "");
-  y += rh;
-  cell(0, 0, "Material", { fill: 1, bold: 1 });
-  cell(1, 1, "Einheit", { fill: 1, bold: 1 });
-  cell(2, 6, "", { fill: 1 });
-  cell(7, 7, "Total", { fill: 1, bold: 1 });
-  cell(8, 8, "Preis", { fill: 1, bold: 1 });
-  cell(9, 9, "Betrag", { fill: 1, bold: 1 });
-  y += rh;
-  for (let k = 0; k < RG_MAT; k++) {
-    const m = d.mat[k] || { b: "", e: "", t: "" };
-    cell(0, 0, m.b);
-    cell(1, 1, m.e);
-    cell(2, 6, "");
-    cell(7, 7, m.t ? (num(m.t) ? rgFmt(num(m.t)) : m.t) : "", { right: 1 });
-    cell(8, 8, "");
-    cell(9, 9, "");
-    y += rh;
-  }
-  chk(d.sig || d.sigU ? 40 : 28);
-  y += 9;
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(9);
-  doc.text("Für die Unternehmung:", mx, y);
-  doc.text("Der Auftraggeber:", 105, y);
+  regiePdfCell(pos, 0, 0, "");
+  regiePdfCell(pos, 1, 1, "");
+  regiePdfTabellen(d, pos, dh);
+  regiePdfChk(pos, d.sig || d.sigU ? 40 : 28);
+  pos.y += 9;
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.setFontSize(9);
+  pos.doc.text("Für die Unternehmung:", mx, pos.y);
+  pos.doc.text("Der Auftraggeber:", 105, pos.y);
   [
     [d.sigU, mx],
     [d.sig, 105]
@@ -2065,25 +2050,103 @@ function buildRegiePdf(nr, d) {
           sh = 15;
           sw = g.w ? (sh * g.w) / g.h : 40;
         }
-        doc.addImage(g.img, "PNG", z[1], y + 1.5, sw, sh);
-        doc.setFontSize(7.5);
-        doc.text(String(g.name || "") + (g.ts ? " · " + g.ts : ""), z[1], y + 19.5);
-        doc.setFontSize(9);
+        pos.doc.addImage(g.img, "PNG", z[1], pos.y + 1.5, sw, sh);
+        pos.doc.setFontSize(7.5);
+        pos.doc.text(String(g.name || "") + (g.ts ? " · " + g.ts : ""), z[1], pos.y + 19.5);
+        pos.doc.setFontSize(9);
       } catch (e) {
         logFehler("08_rapporte_regie cell", e);
       }
     }
   });
-  y += 10;
-  doc.setFillColor(222, 224, 232);
-  doc.rect(cx[7] - 1, y, cx[10] - cx[7] + 1, 5.2, "F");
-  doc.setFont("helvetica", "bold");
-  doc.text("Total", cx[7] + 0.5, y + 3.8);
+  pos.y += 10;
+  pos.doc.setFillColor(222, 224, 232);
+  pos.doc.rect(pos.cx[7] - 1, pos.y, pos.cx[10] - pos.cx[7] + 1, 5.2, "F");
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.text("Total", pos.cx[7] + 0.5, pos.y + 3.8);
   if (d.total) {
-    doc.setFont("helvetica", "normal");
-    doc.text(String(d.total), cx[10] - 1.2, y + 3.8, { align: "right" });
+    pos.doc.setFont("helvetica", "normal");
+    pos.doc.text(String(d.total), pos.cx[10] - 1.2, pos.y + 3.8, { align: "right" });
   }
-  return doc;
+  return pos.doc;
+}
+
+/* Stunden pro Tag und Material */
+function regiePdfTabellen(d, pos, dh) {
+  RG_DAYS.forEach(function (n, i) {
+    regiePdfCell(pos, 2 + i, 2 + i, n);
+  });
+  regiePdfCell(pos, 7, 7, "");
+  regiePdfCell(pos, 8, 8, "");
+  regiePdfCell(pos, 9, 9, "");
+  pos.y += pos.rh;
+  regiePdfCell(pos, 0, 0, "", { fill: 1 });
+  regiePdfCell(pos, 1, 1, "Datum", { fill: 1, bold: 1 });
+  dh.forEach(function (n, i) {
+    regiePdfCell(pos, 2 + i, 2 + i, n, { fill: 1, bold: 1 });
+  });
+  regiePdfCell(pos, 7, 7, "Total", { fill: 1, bold: 1 });
+  regiePdfCell(pos, 8, 8, "Ansatz", { fill: 1, bold: 1 });
+  regiePdfCell(pos, 9, 9, "Betrag", { fill: 1, bold: 1 });
+  pos.y += pos.rh;
+  d.rows.forEach(function (r) {
+    regiePdfCell(pos, 0, 0, r.l);
+    regiePdfCell(pos, 1, 1, "Std.");
+    for (let i = 0; i < 5; i++) regiePdfCell(pos, 2 + i, 2 + i, num(r.h[i]) ? rgFmt(num(r.h[i])) : "", { right: 1 });
+    const s = rgSum(r.h);
+    regiePdfCell(pos, 7, 7, s ? rgFmt(s) : "", { right: 1 });
+    regiePdfCell(pos, 8, 8, "");
+    regiePdfCell(pos, 9, 9, "");
+    pos.y += pos.rh;
+  });
+  regiePdfCell(pos, 0, 0, "Transporte");
+  regiePdfCell(pos, 1, 6, String(d.transporte || ""));
+  regiePdfCell(pos, 7, 7, "");
+  regiePdfCell(pos, 8, 8, "");
+  regiePdfCell(pos, 9, 9, "");
+  pos.y += pos.rh;
+  regiePdfCell(pos, 0, 0, "Material", { fill: 1, bold: 1 });
+  regiePdfCell(pos, 1, 1, "Einheit", { fill: 1, bold: 1 });
+  regiePdfCell(pos, 2, 6, "", { fill: 1 });
+  regiePdfCell(pos, 7, 7, "Total", { fill: 1, bold: 1 });
+  regiePdfCell(pos, 8, 8, "Preis", { fill: 1, bold: 1 });
+  regiePdfCell(pos, 9, 9, "Betrag", { fill: 1, bold: 1 });
+  pos.y += pos.rh;
+  for (let k = 0; k < RG_MAT; k++) {
+    const m = d.mat[k] || { b: "", e: "", t: "" };
+    regiePdfCell(pos, 0, 0, m.b);
+    regiePdfCell(pos, 1, 1, m.e);
+    regiePdfCell(pos, 2, 6, "");
+    regiePdfCell(pos, 7, 7, m.t ? (num(m.t) ? rgFmt(num(m.t)) : m.t) : "", { right: 1 });
+    regiePdfCell(pos, 8, 8, "");
+    regiePdfCell(pos, 9, 9, "");
+    pos.y += pos.rh;
+  }
+}
+
+function regiePdfChk(pos, h) {
+  if (pos.y + h > pos.bottom) {
+    pos.doc.addPage();
+    pos.y = pos.top;
+  }
+}
+
+function regiePdfCell(pos, i, j, txt, o) {
+  /* Zelle von Spalte i bis j */
+  o = o || {};
+  const w = pos.cx[j + 1] - pos.cx[i];
+  pos.doc.setLineWidth(0.3);
+  if (o.fill) {
+    pos.doc.setFillColor(222, 224, 232);
+    pos.doc.rect(pos.cx[i], pos.y, w, pos.rh, "FD");
+  } else pos.doc.rect(pos.cx[i], pos.y, w, pos.rh);
+  if (txt) {
+    pos.doc.setFont("helvetica", o.bold ? "bold" : "normal");
+    pos.doc.setFontSize(8.5);
+    const t = String(txt);
+    if (o.right) pos.doc.text(t, pos.cx[j + 1] - 1.2, pos.y + 3.6, { align: "right" });
+    else pos.doc.text(t, pos.cx[i] + 1.2, pos.y + 3.6);
+  }
 }
 function closeRegie() {
   const o = $("regie");
@@ -2197,41 +2260,25 @@ function abMsg(er) {
   return sharedMsg(er);
 }
 function buildAbnahmePdf(nr, site, siteName, d) {
+  const pos = {};
   const J = window.jspdf && window.jspdf.jsPDF;
   if (!J) return null;
-  let doc = new J({ orientation: "portrait", unit: "mm", format: "a4" }),
-    mx = 15,
-    W = 180,
-    y = 16,
-    bottom = 280;
-  function chk(h) {
-    if (y + h > bottom) {
-      doc.addPage();
-      y = 16;
-    }
-  }
-  function para(txt, fs, w) {
-    doc.setFontSize(fs);
-    const out = [];
-    String(txt || "")
-      .split(/\n/)
-      .forEach(function (p) {
-        doc.splitTextToSize(p || " ", w).forEach(function (l) {
-          out.push(l);
-        });
-      });
-    return out;
-  }
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(18);
-  doc.text("Abnahmeprotokoll", mx, y + 6);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(10);
-  doc.text("Nr. " + (nr || ""), mx + W, y + 6, { align: "right" });
-  y += 14;
-  doc.setLineWidth(0.5);
-  doc.line(mx, y, mx + W, y);
-  y += 6;
+  pos.doc = new J({ orientation: "portrait", unit: "mm", format: "a4" });
+  let mx = 15,
+    W = 180;
+  pos.y = 16;
+  pos.bottom = 280;
+
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.setFontSize(18);
+  pos.doc.text("Abnahmeprotokoll", mx, pos.y + 6);
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.setFontSize(10);
+  pos.doc.text("Nr. " + (nr || ""), mx + W, pos.y + 6, { align: "right" });
+  pos.y += 14;
+  pos.doc.setLineWidth(0.5);
+  pos.doc.line(mx, pos.y, mx + W, pos.y);
+  pos.y += 6;
   const gw = [d.gew.m ? "Maler" : "", d.gew.g ? "Gipser" : "", d.gew.k ? "Kunde" : ""].filter(Boolean).join(", ");
   [
     site === AB_OHNE ? null : ["Baustelle:", site + (siteName ? "  " + siteName : "")],
@@ -2243,137 +2290,167 @@ function buildAbnahmePdf(nr, site, siteName, d) {
   ]
     .filter(Boolean)
     .forEach(function (r) {
-      const ls = para(r[1], 10, W - 34);
-      chk(ls.length * 4.6 + 1.5);
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(10);
-      doc.text(r[0], mx, y);
-      doc.setFont("helvetica", "normal");
+      const ls = abnahmePdfPara(pos, r[1], 10, W - 34);
+      abnahmePdfChk(pos, ls.length * 4.6 + 1.5);
+      pos.doc.setFont("helvetica", "bold");
+      pos.doc.setFontSize(10);
+      pos.doc.text(r[0], mx, pos.y);
+      pos.doc.setFont("helvetica", "normal");
       ls.forEach(function (l, i) {
-        doc.text(l, mx + 34, y + i * 4.6);
+        pos.doc.text(l, mx + 34, pos.y + i * 4.6);
       });
-      y += Math.max(1, ls.length) * 4.6 + 1.5;
+      pos.y += Math.max(1, ls.length) * 4.6 + 1.5;
     });
-  y += 3;
-  chk(14);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(10);
-  doc.text("Abnahme" + (d.art ? ": " + d.art : ""), mx, y);
-  doc.setLineWidth(0.3);
-  doc.line(mx, y + 1.5, mx + W, y + 1.5);
-  y += 6.5;
-  doc.setFont("helvetica", "normal");
-  para(d.arbeiten || "", 10, W).forEach(function (l) {
-    chk(5);
-    doc.text(l, mx, y);
-    y += 4.6;
+  pos.y += 3;
+  abnahmePdfChk(pos, 14);
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.setFontSize(10);
+  pos.doc.text("Abnahme" + (d.art ? ": " + d.art : ""), mx, pos.y);
+  pos.doc.setLineWidth(0.3);
+  pos.doc.line(mx, pos.y + 1.5, mx + W, pos.y + 1.5);
+  pos.y += 6.5;
+  pos.doc.setFont("helvetica", "normal");
+  abnahmePdfPara(pos, d.arbeiten || "", 10, W).forEach(function (l) {
+    abnahmePdfChk(pos, 5);
+    pos.doc.text(l, mx, pos.y);
+    pos.y += 4.6;
   });
   if (d.ausgef) {
-    y += 4;
-    chk(14);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(10);
-    doc.text("Ausgeführte Arbeiten", mx, y);
-    doc.setLineWidth(0.3);
-    doc.line(mx, y + 1.5, mx + W, y + 1.5);
-    y += 6.5;
-    doc.setFont("helvetica", "normal");
-    para(d.ausgef, 10, W).forEach(function (l) {
-      chk(5);
-      doc.text(l, mx, y);
-      y += 4.6;
+    pos.y += 4;
+    abnahmePdfChk(pos, 14);
+    pos.doc.setFont("helvetica", "bold");
+    pos.doc.setFontSize(10);
+    pos.doc.text("Ausgeführte Arbeiten", mx, pos.y);
+    pos.doc.setLineWidth(0.3);
+    pos.doc.line(mx, pos.y + 1.5, mx + W, pos.y + 1.5);
+    pos.y += 6.5;
+    pos.doc.setFont("helvetica", "normal");
+    abnahmePdfPara(pos, d.ausgef, 10, W).forEach(function (l) {
+      abnahmePdfChk(pos, 5);
+      pos.doc.text(l, mx, pos.y);
+      pos.y += 4.6;
     });
   }
-  y += 4;
-  chk(30);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(10);
-  doc.text("Ergebnis", mx, y);
-  doc.line(mx, y + 1.5, mx + W, y + 1.5);
-  y += 7;
+  pos.y += 4;
+  abnahmePdfChk(pos, 30);
+  pos.doc.setFont("helvetica", "bold");
+  pos.doc.setFontSize(10);
+  pos.doc.text("Ergebnis", mx, pos.y);
+  pos.doc.line(mx, pos.y + 1.5, mx + W, pos.y + 1.5);
+  pos.y += 7;
   AB_ERG.forEach(function (x) {
-    chk(6);
-    doc.setLineWidth(0.3);
-    doc.rect(mx, y - 3.4, 3.8, 3.8);
+    abnahmePdfChk(pos, 6);
+    pos.doc.setLineWidth(0.3);
+    pos.doc.rect(mx, pos.y - 3.4, 3.8, 3.8);
     if (d.erg === x[0]) {
-      doc.setLineWidth(0.5);
-      doc.line(mx + 0.4, y - 3, mx + 3.4, y + 0.1);
-      doc.line(mx + 3.4, y - 3, mx + 0.4, y + 0.1);
+      pos.doc.setLineWidth(0.5);
+      pos.doc.line(mx + 0.4, pos.y - 3, mx + 3.4, pos.y + 0.1);
+      pos.doc.line(mx + 3.4, pos.y - 3, mx + 0.4, pos.y + 0.1);
     }
-    doc.setFont("helvetica", d.erg === x[0] ? "bold" : "normal");
-    doc.setFontSize(10);
-    doc.text(x[1].replace(" (Liste unten)", ""), mx + 6.5, y);
-    y += 5.6;
+    pos.doc.setFont("helvetica", d.erg === x[0] ? "bold" : "normal");
+    pos.doc.setFontSize(10);
+    pos.doc.text(x[1].replace(" (Liste unten)", ""), mx + 6.5, pos.y);
+    pos.y += 5.6;
   });
-  if (d.maengel.length) {
-    y += 3;
-    chk(16);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(10);
-    doc.text("Mängel / Bemerkungen", mx, y);
-    doc.setLineWidth(0.3);
-    doc.line(mx, y + 1.5, mx + W, y + 1.5);
-    y += 6.5;
-    d.maengel.forEach(function (m, i) {
-      const ls = para(m.t, 9.5, W - 44);
-      chk(ls.length * 4.4 + 2);
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(9.5);
-      doc.text(i + 1 + ".", mx, y);
-      ls.forEach(function (l, k) {
-        doc.text(l, mx + 7, y + k * 4.4);
-      });
-      if (m.frist) doc.text("Frist: " + abFristTxt(m.frist), mx + W, y, { align: "right" });
-      y += ls.length * 4.4 + 2;
-    });
-  }
+  abnahmePdfMaengel(d, pos, mx, W);
   const sg = AB_SIG.filter(function (z) {
     return d.gew[z[0]] || d.sig[z[0]];
   });
-  y += 8;
-  chk(46);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(9);
-  doc.text("Mit der Unterschrift wird die Abnahme in diesem Umfang bestätigt.", mx, y);
-  y += 8;
+  pos.y += 8;
+  abnahmePdfChk(pos, 46);
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.setFontSize(9);
+  pos.doc.text("Mit der Unterschrift wird die Abnahme in diesem Umfang bestätigt.", mx, pos.y);
+  pos.y += 8;
   sg.forEach(function (z, i) {
-    const col = i % 2,
-      x0 = mx + col * 92;
-    if (col === 0 && i > 0) {
-      y += 36;
-      chk(36);
-    }
-    const g = d.sig[z[0]],
-      lab = z[0] === "k" ? "Der Kunde:" : "Für die Unternehmung " + z[1] + ":";
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(9);
-    doc.text(lab, x0, y);
-    if (g && g.img) {
-      try {
-        let sw = 40,
-          sh = g.w ? (sw * g.h) / g.w : 12;
-        if (sh > 15) {
-          sh = 15;
-          sw = g.w ? (sh * g.w) / g.h : 40;
-        }
-        doc.addImage(g.img, "PNG", x0, y + 1.5, sw, sh);
-      } catch (e) {
-        logFehler("08_rapporte_regie para", e);
-      }
-    }
-    doc.setLineWidth(0.3);
-    doc.line(x0, y + 19, x0 + 80, y + 19);
-    doc.setFontSize(7.5);
-    doc.text(g && g.name ? g.name + (g.ts ? " · " + g.ts : "") : "Ort, Datum, Unterschrift", x0, y + 23);
+    return abnahmePdfUnterschrift(d, pos, mx, z, i);
   });
-  const n = doc.getNumberOfPages();
+  const n = pos.doc.getNumberOfPages();
   for (let p = 1; p <= n; p++) {
-    doc.setPage(p);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(8);
-    doc.text("Seite " + p + " / " + n, mx + W, 289, { align: "right" });
+    pos.doc.setPage(p);
+    pos.doc.setFont("helvetica", "normal");
+    pos.doc.setFontSize(8);
+    pos.doc.text("Seite " + p + " / " + n, mx + W, 289, { align: "right" });
   }
-  return doc;
+  return pos.doc;
+}
+
+/* Liste der Mängel mit Frist */
+function abnahmePdfMaengel(d, pos, mx, W) {
+  if (d.maengel.length) {
+    pos.y += 3;
+    abnahmePdfChk(pos, 16);
+    pos.doc.setFont("helvetica", "bold");
+    pos.doc.setFontSize(10);
+    pos.doc.text("Mängel / Bemerkungen", mx, pos.y);
+    pos.doc.setLineWidth(0.3);
+    pos.doc.line(mx, pos.y + 1.5, mx + W, pos.y + 1.5);
+    pos.y += 6.5;
+    d.maengel.forEach(function (m, i) {
+      const ls = abnahmePdfPara(pos, m.t, 9.5, W - 44);
+      abnahmePdfChk(pos, ls.length * 4.4 + 2);
+      pos.doc.setFont("helvetica", "normal");
+      pos.doc.setFontSize(9.5);
+      pos.doc.text(i + 1 + ".", mx, pos.y);
+      ls.forEach(function (l, k) {
+        pos.doc.text(l, mx + 7, pos.y + k * 4.4);
+      });
+      if (m.frist) pos.doc.text("Frist: " + abFristTxt(m.frist), mx + W, pos.y, { align: "right" });
+      pos.y += ls.length * 4.4 + 2;
+    });
+  }
+}
+
+/* Eine Unterschrift mit Name und Datum */
+function abnahmePdfUnterschrift(d, pos, mx, z, i) {
+  const col = i % 2,
+    x0 = mx + col * 92;
+  if (col === 0 && i > 0) {
+    pos.y += 36;
+    abnahmePdfChk(pos, 36);
+  }
+  const g = d.sig[z[0]],
+    lab = z[0] === "k" ? "Der Kunde:" : "Für die Unternehmung " + z[1] + ":";
+  pos.doc.setFont("helvetica", "normal");
+  pos.doc.setFontSize(9);
+  pos.doc.text(lab, x0, pos.y);
+  if (g && g.img) {
+    try {
+      let sw = 40,
+        sh = g.w ? (sw * g.h) / g.w : 12;
+      if (sh > 15) {
+        sh = 15;
+        sw = g.w ? (sh * g.w) / g.h : 40;
+      }
+      pos.doc.addImage(g.img, "PNG", x0, pos.y + 1.5, sw, sh);
+    } catch (e) {
+      logFehler("08_rapporte_regie para", e);
+    }
+  }
+  pos.doc.setLineWidth(0.3);
+  pos.doc.line(x0, pos.y + 19, x0 + 80, pos.y + 19);
+  pos.doc.setFontSize(7.5);
+  pos.doc.text(g && g.name ? g.name + (g.ts ? " · " + g.ts : "") : "Ort, Datum, Unterschrift", x0, pos.y + 23);
+}
+
+function abnahmePdfChk(pos, h) {
+  if (pos.y + h > pos.bottom) {
+    pos.doc.addPage();
+    pos.y = 16;
+  }
+}
+
+function abnahmePdfPara(pos, txt, fs, w) {
+  pos.doc.setFontSize(fs);
+  const out = [];
+  String(txt || "")
+    .split(/\n/)
+    .forEach(function (p) {
+      pos.doc.splitTextToSize(p || " ", w).forEach(function (l) {
+        out.push(l);
+      });
+    });
+  return out;
 }
 /* ---------- Frist-Kalender: diese Woche, nächste Woche und weitere Wochen ---------- */
 var AB_WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
@@ -2430,7 +2507,9 @@ function abCal(cur, done) {
           let iso = abIso(d),
             past = d < heute,
             st =
-              "flex:1;min-width:0;text-align:center;padding:9px 0;border-radius:8px;font-size:.95rem;border:0;background:transparent;color:inherit;font-family:inherit;" +
+              "flex:1;min-width:0;text-align:center;padding:9px " +
+              "0;border-radius:8px;font-size:.95rem;border:0;background:transparent;color:inherit;" +
+              "font-family:inherit;" +
               (past ? "color:#bbb;" : d.getDay() === 0 || d.getDay() === 6 ? "color:#999;" : "");
           if (+d === +heute) st += "background:#2a1f6b;color:#f5d27a;font-weight:700;";
           if (iso === sel) st += "outline:2px solid #1e8e3e;background:#e3f4e8;color:#111;font-weight:700;";
@@ -2739,7 +2818,9 @@ function aufBadge() {
             "aria-hidden": "true",
             text: String(AUF_N),
             style:
-              "display:inline-block;min-width:22px;height:22px;line-height:22px;margin-left:8px;padding:0 6px;border-radius:11px;background:#d32f2f;color:#fff;font-size:.8rem;font-weight:700;text-align:center;vertical-align:middle"
+              "display:inline-block;min-width:22px;height:22px;line-height:22px;margin-left:8px;padding:0 " +
+              "6px;border-radius:11px;background:#d32f2f;color:#fff;font-size:.8rem;font-weight:700;" +
+              "text-align:center;vertical-align:middle"
           })
         );
         b.setAttribute("aria-label", "Aufgaben, " + AUF_N + " offen für dich");
@@ -2795,6 +2876,7 @@ function myMail() {
   }
 }
 function openMaengel() {
+  const ctx = {};
   closeMaengel();
   closeMenu();
   closeSites();
@@ -2804,21 +2886,21 @@ function openMaengel() {
   closeAbnahme();
   closeReport();
   hideSug();
-  let staff = isStaff(),
-    rowsM = [],
-    rowsA = [],
-    filt = "offen",
-    bsel = "",
-    psel = "",
-    sortUp = true,
-    openKey = "";
-  const msg = el("div", { "class": "status", role: "status", text: "Einen Moment …" }),
-    list = el("div", { "class": "slist", role: "list" }),
-    chips = el("div", { style: "display:flex;gap:6px;margin:8px 0" }),
-    sortBox = el("div", {});
+  ctx.staff = isStaff();
+  ctx.rowsM = [];
+  ctx.rowsA = [];
+  ctx.filt = "offen";
+  ctx.bsel = "";
+  ctx.psel = "";
+  ctx.sortUp = true;
+  ctx.openKey = "";
+  ctx.msg = el("div", { "class": "status", role: "status", text: "Einen Moment …" });
+  ctx.list = el("div", { "class": "slist", role: "list" });
+  ctx.chips = el("div", { style: "display:flex;gap:6px;margin:8px 0" });
+  const sortBox = el("div", {});
   const neu = el("button", { type: "button", "class": "btn primary", style: "width:100%", text: "+ Neue Aufgabe" }),
     close = el("button", { type: "button", "class": "btn", text: "Schliessen" });
-  const title = staff ? "Aufgaben" : "Meine Aufgaben";
+  const title = ctx.staff ? "Aufgaben" : "Meine Aufgaben";
   const ov = el(
     "div",
     { "class": "overlay sites", id: "maengel", role: "dialog", "aria-modal": "true", "aria-label": title },
@@ -2828,15 +2910,15 @@ function openMaengel() {
         el("div", {
           "class": "mut",
           style: "font-size:.85rem;margin-bottom:8px",
-          text: staff
+          text: ctx.staff
             ? "Freie Aufgaben und Mängel aus Abnahmeprotokollen. Erledigtes wird abgehakt."
             : "Deine Aufgaben und Mängel. Neue Aufgaben gehen direkt an Büro oder Admin."
         }),
         neu,
-        chips,
+        ctx.chips,
         sortBox,
-        msg,
-        list,
+        ctx.msg,
+        ctx.list,
         el("div", { "class": "actions" }, [close])
       ])
     ]
@@ -2846,687 +2928,757 @@ function openMaengel() {
     if (ev.target === ov) closeMaengel();
   });
   document.body.appendChild(ov);
-  function sk(s) {
-    s = String(s || "");
-    return s === "" ? AB_OHNE : s;
-  }
-  function items() {
-    const out = [],
-      heute = abIso(new Date());
-    rowsM.forEach(function (r) {
-      const d = abNorm(r.data);
-      d.maengel.forEach(function (m, i) {
-        if (m.t || m.frist)
-          out.push({
-            typ: "m",
-            r: r,
-            d: d,
-            m: m,
-            i: i,
-            site: sk(r.site_nr),
-            titel: m.t,
-            text: "",
-            frist: m.frist,
-            ok: !!m.ok,
-            okts: m.okts,
-            okvon: m.okvon,
-            zu: m.zu || [],
-            key: "m|" + r.site_nr + "|" + r.nr + "|" + i,
-            sub: "Protokoll Nr. " + r.nr
-          });
-      });
-    });
-    rowsA.forEach(function (a) {
-      const d = a.data || {};
-      out.push({
-        typ: "a",
-        a: a,
-        site: sk(a.site_nr),
-        titel: String(d.titel || ""),
-        text: String(d.text || ""),
-        frist: abFrist(d.frist),
-        ok: !!d.ok,
-        okts: d.okts,
-        okvon: d.okvon,
-        zu: Array.isArray(d.zu) ? d.zu : [],
-        key: "a|" + (a.id || a.qid),
-        sub: ""
-      });
-    });
-    out.forEach(function (x) {
-      x.ue = !x.ok && x.frist && x.frist < heute;
-    });
-    return out;
-  }
-  function siteTxt(k) {
-    if (k === AB_OHNE) return "ohne Baustelle";
-    const si = siteByNr(k);
-    return k + (si && si.n ? " " + si.n : "");
-  }
+
+  maengelFilter(ctx, sortBox);
+
+  neu.addEventListener("click", function () {
+    maengelForm(ctx, null);
+  });
+  abPersonen().then(function () {
+    try {
+      maengelDraw(ctx);
+    } catch (e) {
+      logFehler("08_rapporte_regie neu click", e);
+    }
+  });
+  ctx.pbox = el("div", { style: "margin:8px 0" });
+  ov.firstChild.insertBefore(ctx.pbox, ctx.chips);
+
+  maengelPdraw(ctx).catch(function (e) {
+    logFehler("08_rapporte_regie Farbtöne-Vorschau zeichnen", e);
+  });
+
+  (function () {
+    return maengelLaden(ctx);
+  })();
+}
+
+/* Filter nach Baustelle und Person, Sortierung */
+function maengelFilter(ctx, sortBox) {
   const sortSel = el("select", { "aria-label": "Sortierung", style: "width:100%" }, [
     el("option", { value: "up", text: "Fälligkeit (früheste zuerst)" }),
     el("option", { value: "down", text: "Fälligkeit (späteste zuerst)" })
   ]);
   sortSel.addEventListener("change", function () {
-    sortUp = sortSel.value === "up";
-    draw();
+    ctx.sortUp = sortSel.value === "up";
+    maengelDraw(ctx);
   });
-  const bSel = el("select", { "aria-label": "Baustelle", style: "width:100%;margin-bottom:8px" }),
-    pSel = el("select", { "aria-label": "Person", style: "width:100%;margin-bottom:8px" });
-  bSel.addEventListener("change", function () {
-    bsel = bSel.value;
-    draw();
+  ctx.bSel = el("select", { "aria-label": "Baustelle", style: "width:100%;margin-bottom:8px" });
+  ctx.pSel = el("select", { "aria-label": "Person", style: "width:100%;margin-bottom:8px" });
+  ctx.bSel.addEventListener("change", function () {
+    ctx.bsel = ctx.bSel.value;
+    maengelDraw(ctx);
   });
-  pSel.addEventListener("change", function () {
-    psel = pSel.value;
-    draw();
+  ctx.pSel.addEventListener("change", function () {
+    ctx.psel = ctx.pSel.value;
+    maengelDraw(ctx);
   });
   sortBox.appendChild(el("div", { "class": "lbl", text: "Baustelle" }));
-  sortBox.appendChild(bSel);
-  if (staff) {
+  sortBox.appendChild(ctx.bSel);
+  if (ctx.staff) {
     sortBox.appendChild(el("div", { "class": "lbl", text: "Person" }));
-    sortBox.appendChild(pSel);
+    sortBox.appendChild(ctx.pSel);
   }
   sortBox.appendChild(el("div", { "class": "lbl", text: "Sortierung" }));
   sortBox.appendChild(sortSel);
-  function fill() {
-    const seen = {},
-      seenP = {},
-      o = [el("option", { value: "", text: "Alle Baustellen" })],
-      op = [el("option", { value: "", text: "Alle Personen" }), el("option", { value: "-", text: "Ohne Zuständige" })];
-    items().forEach(function (x) {
-      if (!seen[x.site]) {
-        seen[x.site] = 1;
-        o.push(el("option", { value: x.site, text: x.site === AB_OHNE ? "Ohne Baustelle" : siteTxt(x.site) }));
-      }
-      x.zu.forEach(function (e) {
-        if (!seenP[e]) {
-          seenP[e] = 1;
-          op.push(el("option", { value: e, text: pName(e) }));
-        }
-      });
-    });
-    bSel.textContent = "";
-    o.forEach(function (x) {
-      bSel.appendChild(x);
-    });
-    bSel.value = bsel;
-    pSel.textContent = "";
-    op.forEach(function (x) {
-      pSel.appendChild(x);
-    });
-    pSel.value = psel;
-  }
-  async function toggle(x) {
-    const nowOk = !x.ok,
-      ts = abIso(new Date());
-    if (x.typ === "m") {
-      x.m.ok = nowOk;
-      x.m.okts = nowOk ? ts : "";
-      x.m.okvon = nowOk ? myMail() : "";
-      try {
-        if (!navigator.onLine) throw { message: "offline" };
-        const r = await sb.rpc("abnahme_mangel_ok", {
-          p_site: String(x.r.site_nr),
-          p_nr: x.r.nr,
-          p_data: { idx: x.i, ok: nowOk, ts: ts }
-        });
-        if (r.error) throw r.error;
-        pushNotify({ typ: "mangel", site: String(x.r.site_nr), nr: x.r.nr });
-      } catch (e) {
-        if (isNetErr(e)) {
-          try {
-            await oqPutRec({
-              qid: "mk" + x.r.site_nr + "_" + x.r.nr + "_" + x.i,
-              rpc: "abnahme_mangel_ok",
-              kind: "regie",
-              abn: true,
-              site: String(x.r.site_nr),
-              nr: x.r.nr,
-              data: { idx: x.i, ok: nowOk, ts: ts },
-              from: "ABN|" + x.r.site_nr + "|" + x.r.nr
-            });
-          } catch (e2) {
-            msg.textContent = "Konnte nicht gespeichert werden.";
-            msg.className = "status bad";
-          }
-        } else {
-          x.m.ok = !nowOk;
-          msg.textContent = sharedMsg(e);
-          msg.className = "status bad";
-        }
-      }
-    } else {
-      const d = x.a.data;
-      d.ok = nowOk;
-      d.okts = nowOk ? ts : "";
-      d.okvon = nowOk ? myMail() : "";
-      await aufSave(x.a, String(x.a.site_nr || ""), d);
+}
+
+/* Aufgaben, Abnahmen und Personen laden, dann anzeigen */
+async function maengelLaden(ctx) {
+  try {
+    if (!sb || !user) {
+      ctx.msg.textContent = "Bitte zuerst anmelden.";
+      return;
     }
-  }
-  async function aufSave(a, site, d, tmp) {
-    try {
-      if (isDemo()) {
-        toast(DEMO_MSG);
+    const ra = await Promise.all([
+        sb.rpc("abnahme_alle").catch(function (e) {
+          return { error: e };
+        }),
+        sb.rpc("aufgabe_list").catch(function (e) {
+          return { error: e };
+        })
+      ]),
+      rm = ra[0],
+      rl = ra[1],
+      bad = rm.error || rl.error;
+    if (bad) {
+      const m0 = String(bad.message || "");
+      if (/schema cache|does not exist|could not find/i.test(m0)) {
+        ctx.msg.textContent = "Aufgaben sind in Supabase noch nicht eingerichtet (Zusatz-SQL fehlt).";
+        ctx.msg.className = "status bad";
         return;
       }
+      if (!navigator.onLine) {
+        ctx.msg.textContent = "Keine Verbindung und noch nichts gespeichert.";
+        ctx.msg.className = "status bad";
+        return;
+      }
+      ctx.msg.textContent = sharedMsg(bad);
+      ctx.msg.className = "status bad";
+      return;
+    }
+    ctx.rowsM = rm.data || [];
+    ctx.rowsA = rl.data || [];
+    maengelDraw(ctx);
+    try {
+      const qq = (await oqAll()).filter(function (z) {
+        return z.t === "rec" && z.rpc === "aufgabe_save" && z.uid === oqUid();
+      });
+      qq.forEach(function (z) {
+        if (z.nr) {
+          const ex = ctx.rowsA.filter(function (a) {
+            return a.id === z.nr;
+          })[0];
+          if (ex) {
+            ex.data = z.data;
+            ex.site_nr = z.site;
+          }
+        } else
+          ctx.rowsA.unshift({ id: null, qid: z.qid, site_nr: z.site, data: z.data, mine: true, ersteller: myMail() });
+      });
+      if (qq.length) maengelDraw(ctx);
+    } catch (e) {
+      logFehler("08_rapporte_regie ed click", e);
+    }
+  } catch (e) {
+    ctx.msg.textContent = sharedMsg(e);
+    ctx.msg.className = "status bad";
+  }
+}
+
+function maengelSk(s) {
+  s = String(s || "");
+  return s === "" ? AB_OHNE : s;
+}
+
+function maengelItems(ctx) {
+  const out = [],
+    heute = abIso(new Date());
+  ctx.rowsM.forEach(function (r) {
+    const d = abNorm(r.data);
+    d.maengel.forEach(function (m, i) {
+      if (m.t || m.frist)
+        out.push({
+          typ: "m",
+          r: r,
+          d: d,
+          m: m,
+          i: i,
+          site: maengelSk(r.site_nr),
+          titel: m.t,
+          text: "",
+          frist: m.frist,
+          ok: !!m.ok,
+          okts: m.okts,
+          okvon: m.okvon,
+          zu: m.zu || [],
+          key: "m|" + r.site_nr + "|" + r.nr + "|" + i,
+          sub: "Protokoll Nr. " + r.nr
+        });
+    });
+  });
+  ctx.rowsA.forEach(function (a) {
+    const d = a.data || {};
+    out.push({
+      typ: "a",
+      a: a,
+      site: maengelSk(a.site_nr),
+      titel: String(d.titel || ""),
+      text: String(d.text || ""),
+      frist: abFrist(d.frist),
+      ok: !!d.ok,
+      okts: d.okts,
+      okvon: d.okvon,
+      zu: Array.isArray(d.zu) ? d.zu : [],
+      key: "a|" + (a.id || a.qid),
+      sub: ""
+    });
+  });
+  out.forEach(function (x) {
+    x.ue = !x.ok && x.frist && x.frist < heute;
+  });
+  return out;
+}
+
+function maengelSiteTxt(k) {
+  if (k === AB_OHNE) return "ohne Baustelle";
+  const si = siteByNr(k);
+  return k + (si && si.n ? " " + si.n : "");
+}
+
+function maengelFill(ctx) {
+  const seen = {},
+    seenP = {},
+    o = [el("option", { value: "", text: "Alle Baustellen" })],
+    op = [el("option", { value: "", text: "Alle Personen" }), el("option", { value: "-", text: "Ohne Zuständige" })];
+  maengelItems(ctx).forEach(function (x) {
+    if (!seen[x.site]) {
+      seen[x.site] = 1;
+      o.push(el("option", { value: x.site, text: x.site === AB_OHNE ? "Ohne Baustelle" : maengelSiteTxt(x.site) }));
+    }
+    x.zu.forEach(function (e) {
+      if (!seenP[e]) {
+        seenP[e] = 1;
+        op.push(el("option", { value: e, text: pName(e) }));
+      }
+    });
+  });
+  ctx.bSel.textContent = "";
+  o.forEach(function (x) {
+    ctx.bSel.appendChild(x);
+  });
+  ctx.bSel.value = ctx.bsel;
+  ctx.pSel.textContent = "";
+  op.forEach(function (x) {
+    ctx.pSel.appendChild(x);
+  });
+  ctx.pSel.value = ctx.psel;
+}
+
+async function maengelToggle(ctx, x) {
+  const nowOk = !x.ok,
+    ts = abIso(new Date());
+  if (x.typ === "m") {
+    x.m.ok = nowOk;
+    x.m.okts = nowOk ? ts : "";
+    x.m.okvon = nowOk ? myMail() : "";
+    try {
       if (!navigator.onLine) throw { message: "offline" };
-      const r = await sb.rpc("aufgabe_save", { p_site: site, p_nr: a && a.id ? a.id : null, p_data: d });
+      const r = await sb.rpc("abnahme_mangel_ok", {
+        p_site: String(x.r.site_nr),
+        p_nr: x.r.nr,
+        p_data: { idx: x.i, ok: nowOk, ts: ts }
+      });
       if (r.error) throw r.error;
-      if (a && !a.id) a.id = r.data;
-      pushNotify({ typ: "aufgabe", id: a && a.id ? a.id : r.data });
-      return true;
+      pushNotify({ typ: "mangel", site: String(x.r.site_nr), nr: x.r.nr });
     } catch (e) {
       if (isNetErr(e)) {
         try {
           await oqPutRec({
-            qid: a && a.id ? "a" + a.id : (a && a.qid) || "a" + Date.now().toString(36),
-            rpc: "aufgabe_save",
+            qid: "mk" + x.r.site_nr + "_" + x.r.nr + "_" + x.i,
+            rpc: "abnahme_mangel_ok",
             kind: "regie",
-            site: site,
-            nr: a && a.id ? a.id : null,
-            data: d,
-            tmp: tmp || ""
+            abn: true,
+            site: String(x.r.site_nr),
+            nr: x.r.nr,
+            data: { idx: x.i, ok: nowOk, ts: ts },
+            from: "ABN|" + x.r.site_nr + "|" + x.r.nr
           });
-          return true;
         } catch (e2) {
-          msg.textContent = "Konnte nicht gespeichert werden.";
-          msg.className = "status bad";
+          ctx.msg.textContent = "Konnte nicht gespeichert werden.";
+          ctx.msg.className = "status bad";
         }
       } else {
-        msg.textContent = sharedMsg(e);
-        msg.className = "status bad";
+        x.m.ok = !nowOk;
+        ctx.msg.textContent = sharedMsg(e);
+        ctx.msg.className = "status bad";
       }
     }
-    return false;
+  } else {
+    const d = x.a.data;
+    d.ok = nowOk;
+    d.okts = nowOk ? ts : "";
+    d.okvon = nowOk ? myMail() : "";
+    await maengelAufSave(ctx, x.a, String(x.a.site_nr || ""), d);
   }
-  function form(a) {
-    closeAufForm();
-    const d0 = a ? a.data : { titel: "", text: "", frist: "", zu: [], ok: false },
-      f = {
-        site: a ? sk(a.site_nr) : AB_OHNE,
-        titel: d0.titel || "",
-        text: d0.text || "",
-        frist: abFrist(d0.frist),
-        zu: (d0.zu || []).slice()
-      };
-    const sSel = el("select", { "aria-label": "Baustelle", style: "width:100%" }, [
-      el("option", { value: AB_OHNE, text: "Ohne Baustelle" })
-    ]);
-    try {
-      (sitesList() || []).forEach(function (s) {
-        const nr = String(s.nr || s[0] || "");
-        if (nr) sSel.appendChild(el("option", { value: nr, text: siteTxt(nr) }));
-      });
-    } catch (e) {
-      logFehler("08_rapporte_regie form", e);
-    }
-    if (
-      f.site !== AB_OHNE &&
-      !Array.prototype.some.call(sSel.options, function (o) {
-        return o.value === f.site;
-      })
-    )
-      sSel.appendChild(el("option", { value: f.site, text: siteTxt(f.site) }));
-    sSel.value = f.site;
-    sSel.addEventListener("change", function () {
-      f.site = sSel.value;
-    });
-    const t = el("input", {
-        type: "text",
-        maxlength: "200",
-        placeholder: "Was ist zu tun? z. B. Whg 3. OG streichen",
-        "aria-label": "Aufgabe"
-      }),
-      tx = el("textarea", {
-        rows: "4",
-        maxlength: "3000",
-        placeholder: "Wie und wo? (freiwillig)",
-        "aria-label": "Beschreibung"
-      });
-    t.value = f.titel;
-    tx.value = f.text;
-    t.addEventListener("input", function () {
-      f.titel = t.value;
-    });
-    tx.addEventListener("input", function () {
-      f.text = tx.value;
-    });
-    const fb = el("button", { type: "button", "class": "btn", style: "width:100%;text-align:left" }),
-      pb = el("button", { type: "button", "class": "btn", style: "width:100%;text-align:left" });
-    function lab() {
-      fb.textContent = f.frist ? "📅 " + abLang(f.frist) : "📅 Frist wählen";
-      pb.textContent = f.zu.length ? "👤 " + pNames(f.zu) : staff ? "👤 Zuständig wählen" : "👤 An Büro / Admin";
-    }
-    lab();
-    fb.addEventListener("click", function () {
-      abCal(f.frist, function (v) {
-        f.frist = v;
-        lab();
-      });
-    });
-    pb.addEventListener("click", function () {
-      abPick(f.zu, function (v) {
-        f.zu = v;
-        lab();
-      });
-    });
-    const tmpId = a && a.id ? "" : fotoRid(),
-      fcV =
-        a && a.id
-          ? fotoGet("regie", "AUF|" + a.id + "|v", { head: "Fotos vom Büro" })
-          : fotoCtl("regie", "AUF|v|n" + tmpId, { head: "Fotos zur Aufgabe" });
-    if (a && a.id) fcV.load();
-    let em = el("div", { "class": "status bad", role: "alert" }),
-      sv = el("button", { type: "button", "class": "btn primary", text: "Speichern" }),
-      no = el("button", { type: "button", "class": "btn", text: "Abbrechen" }),
-      del = null;
-    const canDel = a && (a.mine || staff);
-    if (canDel) {
-      del = el("button", { type: "button", "class": "btn", text: "Löschen" });
-    }
-    const fov = el(
-      "div",
-      {
-        "class": "overlay sites",
-        id: "aufform",
-        role: "dialog",
-        "aria-modal": "true",
-        "aria-label": a ? "Aufgabe bearbeiten" : "Neue Aufgabe"
-      },
-      [
-        el("div", { "class": "sheet" }, [
-          el("h2", { text: a ? "Aufgabe bearbeiten" : "Neue Aufgabe" }),
-          el("div", { "class": "lbl", text: "Baustelle" }),
-          sSel,
-          el("div", { "class": "lbl", text: "Aufgabe" }),
-          t,
-          el("div", { "class": "lbl", text: "Beschreibung" }),
-          tx,
-          el("div", { "class": "lbl", text: "Frist" }),
-          fb,
-          el("div", { "class": "lbl", text: "Zuständig" }),
-          pb,
-          fcV.node,
-          em,
-          el("div", { "class": "actions" }, del ? [sv, no, del] : [sv, no])
-        ])
-      ]
-    );
-    async function abbr() {
-      if (!a && fcV.items.length) {
-        try {
-          await fcV.removeAll();
-        } catch (e) {
-          logFehler("08_rapporte_regie abbr", e);
-        }
-      }
-      closeAufForm();
-    }
-    no.addEventListener("click", abbr);
-    fov.addEventListener("click", function (ev) {
-      if (ev.target === fov) abbr();
-    });
-    sv.addEventListener("click", async function () {
-      f.titel = t.value.trim();
-      if (!f.titel) {
-        em.textContent = "Bitte beschreibe kurz, was zu tun ist.";
-        return;
-      }
-      const d = {
-        titel: f.titel,
-        text: f.text.trim(),
-        frist: f.frist,
-        zu: f.zu,
-        ok: a ? !!d0.ok : false,
-        okts: a ? d0.okts || "" : "",
-        okvon: a ? d0.okvon || "" : "",
-        von: a && d0.von ? d0.von : myMail(),
-        pn: a && d0.pn ? d0.pn : [],
-        pnok: a ? !!d0.pnok : false
-      };
-      const site = f.site === AB_OHNE ? "" : f.site,
-        row = a || { id: null, qid: "a" + Date.now().toString(36), mine: true, ersteller: myMail() };
-      sv.disabled = true;
-      const good = await aufSave(row, site, d, tmpId);
-      sv.disabled = false;
-      if (!good) return;
-      if (!a && row.id && fcV.items.length) {
-        try {
-          await fcV.move("AUF|" + row.id + "|v");
-        } catch (e) {
-          logFehler("08_rapporte_regie sv click", e);
-        }
-      }
-      row.site_nr = site;
-      row.data = d;
-      if (!a) rowsA.unshift(row);
-      closeAufForm();
-      openKey = "";
-      draw();
-    });
-    if (del)
-      del.addEventListener("click", async function () {
-        if (!confirm("Diese Aufgabe löschen?")) return;
-        try {
-          if (isDemo()) {
-            toast(DEMO_MSG);
-            return;
-          }
-          if (a.id) {
-            const r = await sb.rpc("aufgabe_delete", { p_id: a.id });
-            if (r.error) throw r.error;
-          }
-          rowsA = rowsA.filter(function (z) {
-            return z !== a;
-          });
-          closeAufForm();
-          draw();
-        } catch (e) {
-          em.textContent = isNetErr(e) ? "Zum Löschen braucht es Internet." : sharedMsg(e);
-        }
-      });
-    document.body.appendChild(fov);
-  }
-  neu.addEventListener("click", function () {
-    form(null);
-  });
-  abPersonen().then(function () {
-    try {
-      draw();
-    } catch (e) {
-      logFehler("08_rapporte_regie neu click", e);
-    }
-  });
-  const pbox = el("div", { style: "margin:8px 0" });
-  ov.firstChild.insertBefore(pbox, chips);
-  async function pdraw() {
-    pbox.textContent = "";
-    if (isDemo()) return;
-    if (!pushOk()) {
-      if (pushIosHint())
-        pbox.appendChild(
-          el("div", {
-            "class": "mut",
-            style: "font-size:.85rem",
-            text: "Für Mitteilungen die App zuerst zum Home-Bildschirm hinzufügen und von dort öffnen."
-          })
-        );
+}
+
+async function maengelAufSave(ctx, a, site, d, tmp) {
+  try {
+    if (isDemo()) {
+      toast(DEMO_MSG);
       return;
     }
-    const on = !!(await pushSub()) && Notification.permission === "granted",
-      b = el("button", {
-        type: "button",
-        "class": "btn",
-        style: "width:100%",
-        text: on ? "🔔 Mitteilungen sind an (ausschalten)" : "🔔 Mitteilungen einschalten"
-      }),
-      pm = el("div", { "class": "status", role: "status" });
-    b.addEventListener("click", async function () {
-      b.disabled = true;
-      pm.textContent = "";
+    if (!navigator.onLine) throw { message: "offline" };
+    const r = await sb.rpc("aufgabe_save", { p_site: site, p_nr: a && a.id ? a.id : null, p_data: d });
+    if (r.error) throw r.error;
+    if (a && !a.id) a.id = r.data;
+    pushNotify({ typ: "aufgabe", id: a && a.id ? a.id : r.data });
+    return true;
+  } catch (e) {
+    if (isNetErr(e)) {
       try {
-        if (on) await pushAus();
-        else await pushEin();
-      } catch (e) {
-        pm.textContent = String((e && e.message) || e);
-        pm.className = "status bad";
-        b.disabled = false;
-        return;
+        await oqPutRec({
+          qid: a && a.id ? "a" + a.id : (a && a.qid) || "a" + Date.now().toString(36),
+          rpc: "aufgabe_save",
+          kind: "regie",
+          site: site,
+          nr: a && a.id ? a.id : null,
+          data: d,
+          tmp: tmp || ""
+        });
+        return true;
+      } catch (e2) {
+        ctx.msg.textContent = "Konnte nicht gespeichert werden.";
+        ctx.msg.className = "status bad";
       }
-      pdraw();
-    });
-    pbox.appendChild(b);
-    pbox.appendChild(pm);
+    } else {
+      ctx.msg.textContent = sharedMsg(e);
+      ctx.msg.className = "status bad";
+    }
   }
-  pdraw().catch(function (e) {
-    logFehler("08_rapporte_regie Farbtöne-Vorschau zeichnen", e);
+  return false;
+}
+
+function maengelForm(ctx, a) {
+  const fm = {};
+  closeAufForm();
+  const d0 = a ? a.data : { titel: "", text: "", frist: "", zu: [], ok: false };
+  fm.f = {
+    site: a ? maengelSk(a.site_nr) : AB_OHNE,
+    titel: d0.titel || "",
+    text: d0.text || "",
+    frist: abFrist(d0.frist),
+    zu: (d0.zu || []).slice()
+  };
+  const sSel = maengelFormBaustelle(fm);
+  const { t, tx } = maengelFormText(fm);
+  fm.fb = el("button", { type: "button", "class": "btn", style: "width:100%;text-align:left" });
+  fm.pb = el("button", { type: "button", "class": "btn", style: "width:100%;text-align:left" });
+
+  maengelFormLab(fm, ctx);
+  fm.fb.addEventListener("click", function () {
+    abCal(fm.f.frist, function (v) {
+      fm.f.frist = v;
+      maengelFormLab(fm, ctx);
+    });
   });
-  function draw() {
-    fill();
-    try {
-      let me0 = myMail(),
-        n0 = 0;
-      items().forEach(function (x) {
-        if (!x.ok && x.zu.indexOf(me0) >= 0) n0++;
-      });
-      AUF_N = n0;
-    } catch (e) {
-      logFehler("08_rapporte_regie draw", e);
-    }
-    const all = items().filter(function (x) {
-      return (!bsel || x.site === bsel) && (!psel || (psel === "-" ? !x.zu.length : x.zu.indexOf(psel) >= 0));
+  fm.pb.addEventListener("click", function () {
+    abPick(fm.f.zu, function (v) {
+      fm.f.zu = v;
+      maengelFormLab(fm, ctx);
     });
-    const offen = all.filter(function (x) {
-        return !x.ok;
-      }),
-      erl = all.filter(function (x) {
-        return x.ok;
-      }),
-      ue = offen.filter(function (x) {
-        return x.ue;
-      }).length;
-    chips.textContent = "";
-    [
-      ["offen", "Offen", offen.length],
-      ["ue", "Überfällig", ue],
-      ["behoben", "Erledigt", erl.length],
-      ["alle", "Alle", all.length]
-    ].forEach(function (c) {
-      const b = el(
-        "button",
-        {
-          type: "button",
-          "class": "btn" + (filt === c[0] ? " primary" : ""),
-          style:
-            "flex:1;min-width:0;padding:8px 2px;font-size:.78rem;line-height:1.25;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px"
-        },
-        [
-          el("span", { text: c[1], style: "white-space:nowrap" }),
-          el("b", { text: String(c[2]), style: "font-size:1rem" })
-        ]
-      );
-      b.setAttribute("aria-label", c[1] + " " + c[2]);
-      b.setAttribute("aria-pressed", filt === c[0] ? "true" : "false");
-      b.addEventListener("click", function () {
-        filt = c[0];
-        draw();
-      });
-      chips.appendChild(b);
-    });
-    const vis = (
-      filt === "offen"
-        ? offen
-        : filt === "ue"
-          ? offen.filter(function (x) {
-              return x.ue;
-            })
-          : filt === "behoben"
-            ? erl
-            : all
-    ).slice();
-    vis.sort(function (a, b) {
-      const fa = a.frist || "9999-99",
-        fb = b.frist || "9999-99";
-      return (sortUp ? 1 : -1) * fa.localeCompare(fb);
-    });
-    list.textContent = "";
-    list.hidden = !vis.length;
-    msg.textContent = vis.length
-      ? ue && filt !== "behoben"
-        ? ue + " überfällig"
-        : ""
-      : filt === "ue"
-        ? "Nichts überfällig."
-        : filt === "offen"
-          ? "Keine offenen Aufgaben."
-          : filt === "behoben"
-            ? "Noch nichts erledigt."
-            : "Noch keine Aufgaben.";
-    msg.className = "status" + (ue && filt !== "behoben" ? " bad" : "");
-    vis.forEach(function (x) {
-      const col = x.ok ? "#1e8e3e" : x.ue ? "#b3261e" : "#e0c200",
-        bar = x.ue ? "#f3b8b8" : "transparent",
-        open = openKey === x.key;
-      const dot = el("div", {
-        style: "width:26px;height:26px;border-radius:50%;background:" + col + (x.ok || x.ue ? "" : ";opacity:.55"),
-        role: "img",
-        "aria-label": x.ok ? "erledigt" : x.ue ? "überfällig" : "offen"
-      });
-      const sub = siteTxt(x.site) + (x.sub ? " · " + x.sub : "") + (x.zu.length ? " · " + pNames(x.zu) : "");
-      const head = el(
-        "button",
-        {
-          type: "button",
-          style:
-            "display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;padding:12px 10px 12px 12px;border-left:6px solid " +
-            bar +
-            ";text-decoration:none;font:inherit;color:inherit;cursor:pointer",
-          "aria-expanded": String(open)
-        },
-        [
-          el("div", { style: "flex:1;min-width:0" }, [
-            el("div", {
-              style: "font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap",
-              text: x.titel || "(ohne Text)"
-            }),
-            el("div", {
-              "class": "mut",
-              style: "font-size:.85rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap",
-              text: sub
-            }),
-            el("span", {
-              style: "font-size:.72rem;background:#e8e3f6;color:#2a1a5e;border-radius:10px;padding:1px 7px",
-              text: x.typ === "m" ? "Mangel" : "Aufgabe"
-            })
-          ]),
-          el("div", { style: "text-align:center;min-width:76px" }, [
-            dot,
-            el("div", {
-              "class": "mut",
-              style: "font-size:.8rem;margin-top:2px",
-              text: x.frist ? abFristTxt(x.frist) : "ohne Frist"
-            })
-          ]),
-          el("span", { "aria-hidden": "true", text: open ? "⌃" : "›", style: "font-size:1.3rem;opacity:.5" })
-        ]
-      );
-      const card = el(
-        "div",
-        { "class": "srow", style: "padding:0;display:block;border-bottom:1px solid var(--line,#ddd)" },
-        [head]
-      );
-      head.addEventListener("click", function () {
-        openKey = open ? "" : x.key;
-        draw();
-      });
-      if (open) {
-        const info =
-          (x.frist ? "Frist: " + abLang(x.frist) : "Keine Frist") +
-          (x.zu.length ? " · Zuständig: " + pNames(x.zu) : "") +
-          (x.ok && x.okts ? " · erledigt am " + abFristTxt(x.okts) + (x.okvon ? " von " + pName(x.okvon) : "") : "") +
-          (x.typ === "a" && x.a.ersteller ? " · von " + pName(x.a.ersteller) : "");
-        card.appendChild(
-          el("div", { style: "padding:0 12px 4px" }, [
-            el("div", { style: "white-space:pre-wrap;font-weight:600", text: x.titel || "" }),
-            x.text
-              ? el("div", { style: "white-space:pre-wrap;margin-top:4px", text: x.text })
-              : document.createTextNode(""),
-            el("div", { "class": "mut", style: "font-size:.85rem;margin:6px 0 10px", text: info })
-          ])
-        );
-        if (x.typ === "a" && x.a.id) {
-          const fv = fotoGet("regie", "AUF|" + x.a.id + "|v", { head: "Fotos vom Büro" }),
-            fe = fotoGet("regie", "AUF|" + x.a.id + "|e", { head: "Fotos nach der Arbeit", btn: "📷 Foto hinzufügen" });
-          fv.load();
-          fe.load();
-          card.appendChild(el("div", { "class": "fro", style: "padding:0 12px" }, [fv.node]));
-          card.appendChild(el("div", { style: "padding:0 12px" }, [fe.node]));
-        }
-        const go = el("button", {
-          type: "button",
-          "class": "btn" + (x.ok ? "" : " primary"),
-          style: "margin:0 12px 12px",
-          text: x.ok ? "Wieder öffnen" : staff ? "✓ Erledigt" : "✓ Erledigt melden"
-        });
-        go.addEventListener("click", async function () {
-          await toggle(x);
-          openKey = "";
-          draw();
-        });
-        card.appendChild(go);
-        if (x.typ === "a" && (x.a.mine || staff)) {
-          const ed = el("button", { type: "button", "class": "btn", style: "margin:0 12px 12px", text: "Bearbeiten" });
-          ed.addEventListener("click", function () {
-            form(x.a);
-          });
-          card.appendChild(ed);
-        }
-      }
-      list.appendChild(card);
-    });
+  });
+  const tmpId = a && a.id ? "" : fotoRid();
+  fm.fcV =
+    a && a.id
+      ? fotoGet("regie", "AUF|" + a.id + "|v", { head: "Fotos vom Büro" })
+      : fotoCtl("regie", "AUF|v|n" + tmpId, { head: "Fotos zur Aufgabe" });
+  if (a && a.id) fm.fcV.load();
+  let em = el("div", { "class": "status bad", role: "alert" }),
+    sv = el("button", { type: "button", "class": "btn primary", text: "Speichern" }),
+    no = el("button", { type: "button", "class": "btn", text: "Abbrechen" }),
+    del = null;
+  const canDel = a && (a.mine || ctx.staff);
+  if (canDel) {
+    del = el("button", { type: "button", "class": "btn", text: "Löschen" });
   }
-  (async function () {
+  const fov = el(
+    "div",
+    {
+      "class": "overlay sites",
+      id: "aufform",
+      role: "dialog",
+      "aria-modal": "true",
+      "aria-label": a ? "Aufgabe bearbeiten" : "Neue Aufgabe"
+    },
+    [
+      el("div", { "class": "sheet" }, [
+        el("h2", { text: a ? "Aufgabe bearbeiten" : "Neue Aufgabe" }),
+        el("div", { "class": "lbl", text: "Baustelle" }),
+        sSel,
+        el("div", { "class": "lbl", text: "Aufgabe" }),
+        t,
+        el("div", { "class": "lbl", text: "Beschreibung" }),
+        tx,
+        el("div", { "class": "lbl", text: "Frist" }),
+        fm.fb,
+        el("div", { "class": "lbl", text: "Zuständig" }),
+        fm.pb,
+        fm.fcV.node,
+        em,
+        el("div", { "class": "actions" }, del ? [sv, no, del] : [sv, no])
+      ])
+    ]
+  );
+
+  no.addEventListener("click", maengelFormAbbr.bind(null, fm, a));
+  fov.addEventListener("click", function (ev) {
+    if (ev.target === fov) maengelFormAbbr(fm, a);
+  });
+  sv.addEventListener("click", function () {
+    return maengelFormSpeichern(ctx, a, fm, d0, t, tmpId, em, sv);
+  });
+  if (del)
+    del.addEventListener("click", function () {
+      return maengelFormLoeschen(ctx, a, em);
+    });
+  document.body.appendChild(fov);
+}
+
+/* Auswahl der Baustelle */
+function maengelFormBaustelle(fm) {
+  const sSel = el("select", { "aria-label": "Baustelle", style: "width:100%" }, [
+    el("option", { value: AB_OHNE, text: "Ohne Baustelle" })
+  ]);
+  try {
+    (sitesList() || []).forEach(function (s) {
+      const nr = String(s.nr || s[0] || "");
+      if (nr) sSel.appendChild(el("option", { value: nr, text: maengelSiteTxt(nr) }));
+    });
+  } catch (e) {
+    logFehler("08_rapporte_regie form", e);
+  }
+  if (
+    fm.f.site !== AB_OHNE &&
+    !Array.prototype.some.call(sSel.options, function (o) {
+      return o.value === fm.f.site;
+    })
+  )
+    sSel.appendChild(el("option", { value: fm.f.site, text: maengelSiteTxt(fm.f.site) }));
+  sSel.value = fm.f.site;
+  sSel.addEventListener("change", function () {
+    fm.f.site = sSel.value;
+  });
+  return sSel;
+}
+
+/* Titel und Beschreibung */
+function maengelFormText(fm) {
+  const t = el("input", {
+      type: "text",
+      maxlength: "200",
+      placeholder: "Was ist zu tun? z. B. Whg 3. OG streichen",
+      "aria-label": "Aufgabe"
+    }),
+    tx = el("textarea", {
+      rows: "4",
+      maxlength: "3000",
+      placeholder: "Wie und wo? (freiwillig)",
+      "aria-label": "Beschreibung"
+    });
+  t.value = fm.f.titel;
+  tx.value = fm.f.text;
+  t.addEventListener("input", function () {
+    fm.f.titel = t.value;
+  });
+  tx.addEventListener("input", function () {
+    fm.f.text = tx.value;
+  });
+  return { t, tx };
+}
+
+/* Aufgabe speichern */
+async function maengelFormSpeichern(ctx, a, fm, d0, t, tmpId, em, sv) {
+  fm.f.titel = t.value.trim();
+  if (!fm.f.titel) {
+    em.textContent = "Bitte beschreibe kurz, was zu tun ist.";
+    return;
+  }
+  const d = {
+    titel: fm.f.titel,
+    text: fm.f.text.trim(),
+    frist: fm.f.frist,
+    zu: fm.f.zu,
+    ok: a ? !!d0.ok : false,
+    okts: a ? d0.okts || "" : "",
+    okvon: a ? d0.okvon || "" : "",
+    von: a && d0.von ? d0.von : myMail(),
+    pn: a && d0.pn ? d0.pn : [],
+    pnok: a ? !!d0.pnok : false
+  };
+  const site = fm.f.site === AB_OHNE ? "" : fm.f.site,
+    row = a || { id: null, qid: "a" + Date.now().toString(36), mine: true, ersteller: myMail() };
+  sv.disabled = true;
+  const good = await maengelAufSave(ctx, row, site, d, tmpId);
+  sv.disabled = false;
+  if (!good) return;
+  if (!a && row.id && fm.fcV.items.length) {
     try {
-      if (!sb || !user) {
-        msg.textContent = "Bitte zuerst anmelden.";
-        return;
-      }
-      const ra = await Promise.all([
-          sb.rpc("abnahme_alle").catch(function (e) {
-            return { error: e };
-          }),
-          sb.rpc("aufgabe_list").catch(function (e) {
-            return { error: e };
-          })
-        ]),
-        rm = ra[0],
-        rl = ra[1],
-        bad = rm.error || rl.error;
-      if (bad) {
-        const m0 = String(bad.message || "");
-        if (/schema cache|does not exist|could not find/i.test(m0)) {
-          msg.textContent = "Aufgaben sind in Supabase noch nicht eingerichtet (Zusatz-SQL fehlt).";
-          msg.className = "status bad";
-          return;
-        }
-        if (!navigator.onLine) {
-          msg.textContent = "Keine Verbindung und noch nichts gespeichert.";
-          msg.className = "status bad";
-          return;
-        }
-        msg.textContent = sharedMsg(bad);
-        msg.className = "status bad";
-        return;
-      }
-      rowsM = rm.data || [];
-      rowsA = rl.data || [];
-      draw();
-      try {
-        const qq = (await oqAll()).filter(function (z) {
-          return z.t === "rec" && z.rpc === "aufgabe_save" && z.uid === oqUid();
-        });
-        qq.forEach(function (z) {
-          if (z.nr) {
-            const ex = rowsA.filter(function (a) {
-              return a.id === z.nr;
-            })[0];
-            if (ex) {
-              ex.data = z.data;
-              ex.site_nr = z.site;
-            }
-          } else
-            rowsA.unshift({ id: null, qid: z.qid, site_nr: z.site, data: z.data, mine: true, ersteller: myMail() });
-        });
-        if (qq.length) draw();
-      } catch (e) {
-        logFehler("08_rapporte_regie ed click", e);
-      }
+      await fm.fcV.move("AUF|" + row.id + "|v");
     } catch (e) {
-      msg.textContent = sharedMsg(e);
-      msg.className = "status bad";
+      logFehler("08_rapporte_regie sv click", e);
     }
-  })();
+  }
+  row.site_nr = site;
+  row.data = d;
+  if (!a) ctx.rowsA.unshift(row);
+  closeAufForm();
+  ctx.openKey = "";
+  maengelDraw(ctx);
+}
+
+/* Aufgabe löschen (nach Rückfrage) */
+async function maengelFormLoeschen(ctx, a, em) {
+  if (!confirm("Diese Aufgabe löschen?")) return;
+  try {
+    if (isDemo()) {
+      toast(DEMO_MSG);
+      return;
+    }
+    if (a.id) {
+      const r = await sb.rpc("aufgabe_delete", { p_id: a.id });
+      if (r.error) throw r.error;
+    }
+    ctx.rowsA = ctx.rowsA.filter(function (z) {
+      return z !== a;
+    });
+    closeAufForm();
+    maengelDraw(ctx);
+  } catch (e) {
+    em.textContent = isNetErr(e) ? "Zum Löschen braucht es Internet." : sharedMsg(e);
+  }
+}
+
+function maengelFormLab(fm, ctx) {
+  fm.fb.textContent = fm.f.frist ? "📅 " + abLang(fm.f.frist) : "📅 Frist wählen";
+  fm.pb.textContent = fm.f.zu.length
+    ? "👤 " + pNames(fm.f.zu)
+    : ctx.staff
+      ? "👤 Zuständig wählen"
+      : "👤 An Büro / Admin";
+}
+
+async function maengelFormAbbr(fm, a) {
+  if (!a && fm.fcV.items.length) {
+    try {
+      await fm.fcV.removeAll();
+    } catch (e) {
+      logFehler("08_rapporte_regie abbr", e);
+    }
+  }
+  closeAufForm();
+}
+
+async function maengelPdraw(ctx) {
+  ctx.pbox.textContent = "";
+  if (isDemo()) return;
+  if (!pushOk()) {
+    if (pushIosHint())
+      ctx.pbox.appendChild(
+        el("div", {
+          "class": "mut",
+          style: "font-size:.85rem",
+          text: "Für Mitteilungen die App zuerst zum Home-Bildschirm hinzufügen und von dort öffnen."
+        })
+      );
+    return;
+  }
+  const on = !!(await pushSub()) && Notification.permission === "granted",
+    b = el("button", {
+      type: "button",
+      "class": "btn",
+      style: "width:100%",
+      text: on ? "🔔 Mitteilungen sind an (ausschalten)" : "🔔 Mitteilungen einschalten"
+    }),
+    pm = el("div", { "class": "status", role: "status" });
+  b.addEventListener("click", async function () {
+    b.disabled = true;
+    pm.textContent = "";
+    try {
+      if (on) await pushAus();
+      else await pushEin();
+    } catch (e) {
+      pm.textContent = String((e && e.message) || e);
+      pm.className = "status bad";
+      b.disabled = false;
+      return;
+    }
+    maengelPdraw(ctx);
+  });
+  ctx.pbox.appendChild(b);
+  ctx.pbox.appendChild(pm);
+}
+
+function maengelDraw(ctx) {
+  maengelFill(ctx);
+  try {
+    let me0 = myMail(),
+      n0 = 0;
+    maengelItems(ctx).forEach(function (x) {
+      if (!x.ok && x.zu.indexOf(me0) >= 0) n0++;
+    });
+    AUF_N = n0;
+  } catch (e) {
+    logFehler("08_rapporte_regie draw", e);
+  }
+  const all = maengelItems(ctx).filter(function (x) {
+    return (
+      (!ctx.bsel || x.site === ctx.bsel) &&
+      (!ctx.psel || (ctx.psel === "-" ? !x.zu.length : x.zu.indexOf(ctx.psel) >= 0))
+    );
+  });
+  const offen = all.filter(function (x) {
+      return !x.ok;
+    }),
+    erl = all.filter(function (x) {
+      return x.ok;
+    }),
+    ue = offen.filter(function (x) {
+      return x.ue;
+    }).length;
+  ctx.chips.textContent = "";
+  maengelChips(ctx, all, offen, erl, ue);
+  const vis = (
+    ctx.filt === "offen"
+      ? offen
+      : ctx.filt === "ue"
+        ? offen.filter(function (x) {
+            return x.ue;
+          })
+        : ctx.filt === "behoben"
+          ? erl
+          : all
+  ).slice();
+  vis.sort(function (a, b) {
+    const fa = a.frist || "9999-99",
+      fb = b.frist || "9999-99";
+    return (ctx.sortUp ? 1 : -1) * fa.localeCompare(fb);
+  });
+  ctx.list.textContent = "";
+  ctx.list.hidden = !vis.length;
+  ctx.msg.textContent = vis.length
+    ? ue && ctx.filt !== "behoben"
+      ? ue + " überfällig"
+      : ""
+    : ctx.filt === "ue"
+      ? "Nichts überfällig."
+      : ctx.filt === "offen"
+        ? "Keine offenen Aufgaben."
+        : ctx.filt === "behoben"
+          ? "Noch nichts erledigt."
+          : "Noch keine Aufgaben.";
+  ctx.msg.className = "status" + (ue && ctx.filt !== "behoben" ? " bad" : "");
+  vis.forEach(function (x) {
+    return maengelZeile(ctx, x);
+  });
+}
+
+/* Filter-Chips (offen, erledigt, alle) mit Anzahl */
+function maengelChips(ctx, all, offen, erl, ue) {
+  [
+    ["offen", "Offen", offen.length],
+    ["ue", "Überfällig", ue],
+    ["behoben", "Erledigt", erl.length],
+    ["alle", "Alle", all.length]
+  ].forEach(function (c) {
+    const b = el(
+      "button",
+      {
+        type: "button",
+        "class": "btn" + (ctx.filt === c[0] ? " primary" : ""),
+        style:
+          "flex:1;min-width:0;padding:8px " +
+          "2px;font-size:.78rem;line-height:1.25;display:flex;flex-direction:column;align-items:center;" +
+          "justify-content:center;gap:2px"
+      },
+      [
+        el("span", { text: c[1], style: "white-space:nowrap" }),
+        el("b", { text: String(c[2]), style: "font-size:1rem" })
+      ]
+    );
+    b.setAttribute("aria-label", c[1] + " " + c[2]);
+    b.setAttribute("aria-pressed", ctx.filt === c[0] ? "true" : "false");
+    b.addEventListener("click", function () {
+      ctx.filt = c[0];
+      maengelDraw(ctx);
+    });
+    ctx.chips.appendChild(b);
+  });
+}
+
+/* Eine Aufgabe oder ein Mangel in der Liste */
+function maengelZeile(ctx, x) {
+  const col = x.ok ? "#1e8e3e" : x.ue ? "#b3261e" : "#e0c200",
+    bar = x.ue ? "#f3b8b8" : "transparent",
+    open = ctx.openKey === x.key;
+  const dot = el("div", {
+    style: "width:26px;height:26px;border-radius:50%;background:" + col + (x.ok || x.ue ? "" : ";opacity:.55"),
+    role: "img",
+    "aria-label": x.ok ? "erledigt" : x.ue ? "überfällig" : "offen"
+  });
+  const sub = maengelSiteTxt(x.site) + (x.sub ? " · " + x.sub : "") + (x.zu.length ? " · " + pNames(x.zu) : "");
+  const head = el(
+    "button",
+    {
+      type: "button",
+      style:
+        "display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;" +
+        "padding:12px 10px 12px 12px;border-left:6px solid " +
+        bar +
+        ";text-decoration:none;font:inherit;color:inherit;cursor:pointer",
+      "aria-expanded": String(open)
+    },
+    [
+      el("div", { style: "flex:1;min-width:0" }, [
+        el("div", {
+          style: "font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap",
+          text: x.titel || "(ohne Text)"
+        }),
+        el("div", {
+          "class": "mut",
+          style: "font-size:.85rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap",
+          text: sub
+        }),
+        el("span", {
+          style: "font-size:.72rem;background:#e8e3f6;color:#2a1a5e;border-radius:10px;padding:1px 7px",
+          text: x.typ === "m" ? "Mangel" : "Aufgabe"
+        })
+      ]),
+      el("div", { style: "text-align:center;min-width:76px" }, [
+        dot,
+        el("div", {
+          "class": "mut",
+          style: "font-size:.8rem;margin-top:2px",
+          text: x.frist ? abFristTxt(x.frist) : "ohne Frist"
+        })
+      ]),
+      el("span", { "aria-hidden": "true", text: open ? "⌃" : "›", style: "font-size:1.3rem;opacity:.5" })
+    ]
+  );
+  const card = el(
+    "div",
+    { "class": "srow", style: "padding:0;display:block;border-bottom:1px solid var(--line,#ddd)" },
+    [head]
+  );
+  head.addEventListener("click", function () {
+    ctx.openKey = open ? "" : x.key;
+    maengelDraw(ctx);
+  });
+  if (open) {
+    const info =
+      (x.frist ? "Frist: " + abLang(x.frist) : "Keine Frist") +
+      (x.zu.length ? " · Zuständig: " + pNames(x.zu) : "") +
+      (x.ok && x.okts ? " · erledigt am " + abFristTxt(x.okts) + (x.okvon ? " von " + pName(x.okvon) : "") : "") +
+      (x.typ === "a" && x.a.ersteller ? " · von " + pName(x.a.ersteller) : "");
+    card.appendChild(
+      el("div", { style: "padding:0 12px 4px" }, [
+        el("div", { style: "white-space:pre-wrap;font-weight:600", text: x.titel || "" }),
+        x.text
+          ? el("div", { style: "white-space:pre-wrap;margin-top:4px", text: x.text })
+          : document.createTextNode(""),
+        el("div", { "class": "mut", style: "font-size:.85rem;margin:6px 0 10px", text: info })
+      ])
+    );
+    if (x.typ === "a" && x.a.id) {
+      const fv = fotoGet("regie", "AUF|" + x.a.id + "|v", { head: "Fotos vom Büro" }),
+        fe = fotoGet("regie", "AUF|" + x.a.id + "|e", { head: "Fotos nach der Arbeit", btn: "📷 Foto hinzufügen" });
+      fv.load();
+      fe.load();
+      card.appendChild(el("div", { "class": "fro", style: "padding:0 12px" }, [fv.node]));
+      card.appendChild(el("div", { style: "padding:0 12px" }, [fe.node]));
+    }
+    const go = el("button", {
+      type: "button",
+      "class": "btn" + (x.ok ? "" : " primary"),
+      style: "margin:0 12px 12px",
+      text: x.ok ? "Wieder öffnen" : ctx.staff ? "✓ Erledigt" : "✓ Erledigt melden"
+    });
+    go.addEventListener("click", async function () {
+      await maengelToggle(ctx, x);
+      ctx.openKey = "";
+      maengelDraw(ctx);
+    });
+    card.appendChild(go);
+    if (x.typ === "a" && (x.a.mine || ctx.staff)) {
+      const ed = el("button", { type: "button", "class": "btn", style: "margin:0 12px 12px", text: "Bearbeiten" });
+      ed.addEventListener("click", function () {
+        maengelForm(ctx, x.a);
+      });
+      card.appendChild(ed);
+    }
+  }
+  ctx.list.appendChild(card);
 }
 function closeAbnahme() {
   const o = $("abnahme");

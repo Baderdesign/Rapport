@@ -4,12 +4,8 @@
 var SK = "wr2:sites",
   SITES_WEEK = "_sites";
 function sitesGet() {
-  try {
-    const o = JSON.parse(lsGet(SK) || "null");
-    if (o && o.s && typeof o.s === "object") return o;
-  } catch (e) {
-    /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */
-  }
+  const o = lsJson(SK);
+  if (o && o.s && typeof o.s === "object") return o;
   return { s: {}, u: "" };
 }
 function sitesPut(o) {
@@ -45,21 +41,13 @@ var SH = "wr2:shared",
   sharedErr = "",
   noFirma = false;
 function sharedGet() {
-  try {
-    const o = JSON.parse(lsGet(SH) || "null");
-    if (o && Array.isArray(o.rows)) return o;
-  } catch (e) {
-    /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */
-  }
+  const o = lsJson(SH);
+  if (o && Array.isArray(o.rows)) return o;
   return null;
 }
 function memberGet() {
-  try {
-    const o = JSON.parse(lsGet(MB) || "null");
-    if (o && o.firma) return o;
-  } catch (e) {
-    /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */
-  }
+  const o = lsJson(MB);
+  if (o && o.firma) return o;
   return null;
 }
 function sharedOn() {
@@ -216,7 +204,8 @@ function aboCheck() {
           abo.firma +
           "» ist am " +
           dmy(new Date(abo.bis + "T00:00:00")) +
-          " abgelaufen. Deine Daten bleiben erhalten. Bitte den Anbieter der App kontaktieren, um das Abo zu verlängern."
+          " abgelaufen. Deine Daten bleiben erhalten. Bitte den Anbieter der App kontaktieren, um das Abo " +
+          "zu verlängern."
       }),
       el("div", { "class": "actions" }, [out])
     ]);
@@ -279,12 +268,8 @@ async function pullSites() {
       if (!row || !row.firma) {
         noFirma = true;
         sharedErr = faErr;
-        try {
-          localStorage.removeItem(MB);
-          localStorage.removeItem(SH);
-        } catch (e) {
-          /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */
-        }
+        lsDel(MB);
+        lsDel(SH);
       } else {
         noFirma = false;
         lsSet(MB, JSON.stringify({ firma: row.firma, rolle: row.rolle }));
@@ -391,10 +376,14 @@ function applyRole() {
     const cs = document.createElement("style");
     cs.id = "bucss";
     cs.textContent =
-      "body.buero .weeknav,body.buero label.name,body.buero #summary,body.buero #days,body.buero .foot{display:none!important}" +
+      "body.buero .weeknav,body.buero label.name,body.buero #summary,body.buero #days,body.buero " +
+      ".foot{display:none!important}" +
       "body.buero .sitesbar{display:flex;flex-direction:column;align-items:stretch;gap:14px;margin:10px 0}" +
-      "body.buero .sitesbar .btn{min-height:78px;font-size:1.25rem;font-weight:700;border-radius:22px;width:100%;box-shadow:0 4px 8px rgba(26,18,68,.18)}" +
-      "body.buero #sitesBtn{order:1}body.buero #sitesAdd{order:2}body.buero #colorsBtn{order:3}body.buero #bilanzBtn{order:4}body.buero #membersBtn{order:5}body.buero #sitesInfo{order:6;text-align:center}";
+      "body.buero .sitesbar " +
+      ".btn{min-height:78px;font-size:1.25rem;font-weight:700;border-radius:22px;width:100%;box-shadow:0 " +
+      "4px 8px rgba(26,18,68,.18)}" +
+      "body.buero #sitesBtn{order:1}body.buero #sitesAdd{order:2}body.buero #colorsBtn{order:3}body.buero " +
+      "#bilanzBtn{order:4}body.buero #membersBtn{order:5}body.buero #sitesInfo{order:6;text-align:center}";
     document.head.appendChild(cs);
   }
   document.body.classList.toggle("buero", bu);
@@ -542,11 +531,7 @@ async function pullAll() {
       if (!fsr.error && typeof fsr.data === "string" && /^\d{4}-\d{2}-\d{2}$/.test(fsr.data)) {
         localKeys().forEach(function (wk) {
           if (/^\d{4}-\d{2}-\d{2}$/.test(wk) && key(addDays(fromKey(wk), 6)) < fsr.data) {
-            try {
-              localStorage.removeItem(WK + wk);
-            } catch (e) {
-              /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */
-            }
+            lsDel(WK + wk);
             qDrop(wk);
             delete index[wk];
             delete remote[wk];
@@ -618,7 +603,8 @@ function persist(now) {
     fillPicker();
     if (window.__lsFail)
       setStatus(
-        "Achtung: Auf diesem Gerät ist kein Speicherplatz mehr frei, die Woche konnte nicht gespeichert werden. Bitte das PDF sichern.",
+        "Achtung: Auf diesem Gerät ist kein Speicherplatz mehr frei, die Woche konnte nicht gespeichert " +
+          "werden. Bitte das PDF sichern.",
         "bad"
       );
     else
@@ -664,7 +650,8 @@ var LEGAL_VER = "2026-10-31";
 function legalOk() {
   return lsGet("wr2:legal") === LEGAL_VER;
 }
-/* Einmaliger Hinweis, wenn der Reisezeitabzug sinkt (ab 1.4.2027 20 Min., ab 1.4.2028 15 Min.). Pro Gerät einmal je Stufe. */
+/* Einmaliger Hinweis, wenn der Reisezeitabzug sinkt (ab 1.4.2027 20 Min., ab 1.4.2028 15 Min.). Pro Gerät einmal je
+   Stufe. */
 function taraHinweis() {
   const lv = taraFor(key(new Date()));
   if (lv >= 25 || $("taraHint") || $("legalGate")) return;
@@ -753,7 +740,10 @@ function legalGate() {
       style: "font-weight:700;margin:0 0 8px"
     }),
     el("p", {
-      text: "Die App ist ein privater Test von Bader Design. Es gibt keine Garantie und keine Haftung, Berechnungen sind unverbindlich. Der Entwickler kann alle Daten sehen. Die Daten liegen in einer Datenbank in Zürich und werden nachts gesichert."
+      text:
+        "Die App ist ein privater Test von Bader Design. Es gibt keine Garantie und keine Haftung, " +
+        "Berechnungen sind unverbindlich. Der Entwickler kann alle Daten sehen. Die Daten liegen in einer " +
+        "Datenbank in Zürich und werden nachts gesichert."
     }),
     lb,
     el("div", { "class": "actions" }, [go])
@@ -796,8 +786,10 @@ function renderAuth() {
         ". Deine Wochen werden mit der Cloud abgeglichen." +
         (memberGet() ? " " + roleText(memberGet()) + "." : "")
       : gate
-        ? "Willkommen. Bitte melde dich mit deiner E-Mail-Adresse an. Wer noch kein Konto hat, tippt auf «Registrieren» und bestätigt danach die E-Mail."
-        : "Melde dich an, damit deine Wochen auf allen Geräten gleich sind. Ohne Anmeldung bleiben sie auf diesem Gerät.";
+        ? "Willkommen. Bitte melde dich mit deiner E-Mail-Adresse an. Wer noch kein Konto hat, tippt auf " +
+          "«Registrieren» und bestätigt danach die E-Mail."
+        : "Melde dich an, damit deine Wochen auf allen Geräten gleich sind. Ohne Anmeldung bleiben sie auf " +
+          "diesem Gerät.";
   document.querySelector(".wrap").classList.toggle("gated", gate);
   if (gate) $("auth").hidden = false;
   $("menuBtn").style.display = gate ? "none" : "";
@@ -808,7 +800,8 @@ function gateOn() {
   return !BADGE && !cloudOff && !user && lsGet(LI) !== "1";
 } /* beim ersten Start ist die Anmeldung Pflicht; danach bleibt die App auch ohne Netz benutzbar */
 function wipeAll() {
-  /* Kontowechsel auf demselben Gerät: alle Daten des Vorgängers entfernen (Einstellungen zu Rechtshinweis, Anmeldung und Darstellung bleiben) */
+  /* Kontowechsel auf demselben Gerät: alle Daten des Vorgängers entfernen (Einstellungen zu Rechtshinweis, Anmeldung
+     und Darstellung bleiben) */
   try {
     let ks = [],
       i,
@@ -822,7 +815,7 @@ function wipeAll() {
       localStorage.removeItem(x);
     });
   } catch (e) {
-    /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */
+    /* Gerätespeicher gesperrt: es gibt nichts zu entfernen */
   }
 }
 function wipeLocal() {
@@ -830,19 +823,11 @@ function wipeLocal() {
   pendingRun = null;
   wipeAll();
   localKeys().forEach(function (k) {
-    try {
-      localStorage.removeItem(WK + k);
-    } catch (e) {
-      /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */
-    }
+    lsDel(WK + k);
   });
-  try {
-    localStorage.removeItem(SK);
-    localStorage.removeItem(SH);
-    localStorage.removeItem(MB);
-  } catch (e) {
-    /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */
-  }
+  lsDel(SK);
+  lsDel(SH);
+  lsDel(MB);
   renderSitesInfo();
   qSet([]);
   index = {};
@@ -894,7 +879,8 @@ async function doAuth(mode) {
     const fv = $("regFeld").value.trim();
     if (!$("regOk").checked) {
       authMsg(
-        "Bitte zuerst bestätigen, dass du die Nutzungsbedingungen und die Datenschutzerklärung gelesen hast (Häkchen setzen).",
+        "Bitte zuerst bestätigen, dass du die Nutzungsbedingungen und die Datenschutzerklärung gelesen hast " +
+          "(Häkchen setzen).",
         "bad"
       );
       return;
@@ -925,7 +911,8 @@ async function doAuth(mode) {
         }
         if (!q1.data) {
           authMsg(
-            "Diese Firma gibt es schon. Bitte «Ich gehöre zu einer Firma» wählen und den Firmen-Code vom Chef eingeben.",
+            "Diese Firma gibt es schon. Bitte «Ich gehöre zu einer Firma» wählen und den Firmen-Code vom " +
+              "Chef eingeben.",
             "bad"
           );
           return;
@@ -1002,7 +989,13 @@ function thRender() {
     const cs = document.createElement("style");
     cs.id = "thcss";
     cs.textContent =
-      "#thBar{position:fixed;left:0;right:0;bottom:0;z-index:9;display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:#2a1f5c;color:#fff;font:600 12px system-ui,sans-serif;box-shadow:0 -2px 10px rgba(0,0,0,.25)}#thBar button{font:inherit;border:1px solid #d4b061;background:transparent;color:#f3dca0;border-radius:999px;padding:6px 12px;white-space:nowrap;min-height:34px}#thBar button.on{background:#d4b061;color:#2a1f5c}#thBar .clr{border-color:#9a93c4;color:#cfc9ee}#toast{bottom:calc(120px + env(safe-area-inset-bottom))!important}";
+      "#thBar{position:fixed;left:0;right:0;bottom:0;z-index:9;display:flex;gap:6px;align-items:center;" +
+      "justify-content:center;flex-wrap:wrap;padding:6px 8px calc(6px + env(safe-area-inset-bottom));" +
+      "background:#2a1f5c;color:#fff;font:600 12px system-ui,sans-serif;box-shadow:0 -2px 10px " +
+      "rgba(0,0,0,.25)}#thBar button{font:inherit;border:1px solid #d4b061;background:transparent;" +
+      "color:#f3dca0;border-radius:999px;padding:6px 12px;white-space:nowrap;min-height:34px}#thBar " +
+      "button.on{background:#d4b061;color:#2a1f5c}#thBar .clr{border-color:#9a93c4;color:#cfc9ee}" +
+      "#toast{bottom:calc(120px + env(safe-area-inset-bottom))!important}";
     document.head.appendChild(cs);
   }
   const m = memberGet(),
@@ -1052,7 +1045,8 @@ function thRender() {
     if (
       !sb ||
       !confirm(
-        "Alle Wochen, Baustellenrapporte und Regie löschen, die dieses Test-Handy erfasst hat? Daten anderer Personen bleiben unberührt."
+        "Alle Wochen, Baustellenrapporte und Regie löschen, die dieses Test-Handy erfasst hat? Daten " +
+          "anderer Personen bleiben unberührt."
       )
     )
       return;
@@ -1063,11 +1057,7 @@ function thRender() {
         return;
       }
       for (let i = 0, ks = localKeys(); i < ks.length; i++) {
-        try {
-          localStorage.removeItem(WK + ks[i]);
-        } catch (e) {
-          /* Gerätespeicher nicht verfügbar (z. B. privater Modus): ohne Speichern weiter */
-        }
+        lsDel(WK + ks[i]);
         qDrop(ks[i]);
         delete index[ks[i]];
       }
