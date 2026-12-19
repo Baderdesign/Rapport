@@ -336,6 +336,9 @@ const TESTS = [
       pruefe(/Archiv ist unvollständig/.test(r.status) && /Stundenkonten/.test(r.status), "Meldung: " + r.status);
     }
   ],
+  ["Jahresabschluss starten: nichts wird gelöscht, Nachfrist und Baustellen gewählt", testAbschlussStart],
+  ["Nachfrist: Hinweis für alle, Admin ändert Nachfrist und laufende Baustellen", testNachfrist],
+  ["Nach der Nachfrist: Erinnerung zum Fertigstellen nur für den Admin", testNachFristEnde],
   [
     "Laufende Baustelle: Übertrag im Abschluss, in der Auswertung, im Rapport und bei Soll/Ist",
     async (s) => {
@@ -362,7 +365,7 @@ const TESTS = [
       const { page } = await s.seite(o);
       await warte(page, 1500);
       await page.evaluate(() => window.openAbschluss());
-      await warte(page, 500);
+      await warte(page, 1200);
       await page.evaluate(() =>
         [...document.querySelectorAll("#abschl button")].find((b) => /1\. Archiv/.test(b.textContent)).click()
       );
@@ -370,7 +373,10 @@ const TESTS = [
       const zeilen = await page.evaluate(() =>
         [...document.querySelectorAll("#abschl input[type=checkbox]")].map((c) => c.getAttribute("aria-label"))
       );
-      pruefe(zeilen.length === 2, "Zwei Baustellen zum Anhaken erwartet: " + zeilen);
+      pruefe(
+        zeilen.length === 2 && zeilen.includes("Baustelle 26-045 läuft weiter"),
+        "Beide Baustellen zum Anhaken erwartet: " + zeilen
+      );
       await page.evaluate(() => {
         const c = document.querySelector('#abschl input[aria-label="Baustelle 26-045 läuft weiter"]');
         c.checked = true;
@@ -461,6 +467,135 @@ const TESTS = [
   ]
 ];
 
+/* Jahresabschluss mit Nachfrist (16_abschluss_frist.js) */
+const SITES_TEST = [
+  { nr: "26-045", name: "Lupfig" },
+  { nr: "26-051", name: "Leuthard Neubau" }
+];
+function LAUF(weiter) {
+  const s = { jahr: 2026, frist: "2027-01-15", fertig_ab: "2027-01-16", start: "2027-01-01", gestartet: "2026-12-21" };
+  if (weiter) Object.assign(s, { weiter: weiter, von: "davidbader@gmx.ch", baustellen: 2 });
+  return s;
+}
+const sichtbar = (page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll("#abschl button")].filter((b) => b.offsetParent).map((b) => b.textContent)
+  );
+const klick = (page, text) =>
+  page.evaluate((t) => [...document.querySelectorAll("#abschl button")].find((b) => b.textContent === t).click(), text);
+const aufrufe = (page, name) => page.evaluate((n) => window.__calls.filter((c) => c[0] === n).map((c) => c[1]), name);
+const hinweis = (page) => page.evaluate(() => (document.getElementById("jafHinweis") || {}).textContent || "");
+
+async function testAbschlussStart(s) {
+  const o = jaOpt(false);
+  o.zeit = "2026-12-21T10:00:00";
+  o.rpc.abschluss_status = null;
+  o.rpc.abschluss_start = Object.assign(LAUF(["26-045"]), { frist: "2027-01-20", fertig_ab: "2027-01-21" });
+  const { page } = await s.seite(o);
+  await warte(page, 1500);
+  await page.evaluate(() => window.openAbschluss());
+  await warte(page, 1500);
+  const st = await page.evaluate(() => ({
+    h2: document.querySelector("#abschl h2").textContent,
+    frist: document.querySelector("#abschl input[type=date]").value,
+    boxen: [...document.querySelectorAll("#abschl input[type=checkbox]")].map((c) => c.getAttribute("aria-label"))
+  }));
+  const kn = await sichtbar(page);
+  pruefe(st.h2 === "Jahresabschluss 2026" && st.frist === "2027-01-15", "Start: " + JSON.stringify(st));
+  pruefe(
+    kn.includes("Abschluss starten") && !kn.some((t) => /Archiv|abschliessen/.test(t)),
+    "Beim Start nur «Abschluss starten»: " + kn
+  );
+  pruefe(st.boxen.length === 2 && st.boxen.includes("Baustelle 26-045 läuft weiter"), "Baustellen: " + st.boxen);
+  await page.evaluate(() => {
+    document.querySelector("#abschl input[type=date]").value = "2027-01-20";
+    const c = document.querySelector('#abschl input[aria-label="Baustelle 26-045 läuft weiter"]');
+    c.checked = true;
+    c.dispatchEvent(new Event("change"));
+  });
+  await klick(page, "Abschluss starten");
+  await warte(page, 800);
+  const a = await aufrufe(page, "abschluss_start");
+  pruefe(
+    a.length === 1 && a[0].p_jahr === 2026 && a[0].p_frist === "2027-01-20" && a[0].p_weiter.join() === "26-045",
+    "abschluss_start: " + JSON.stringify(a)
+  );
+  const geloescht = await page.evaluate(() =>
+    window.__calls.some((c) => /^jahresabschluss|^eingang_abschluss|^konten_set/.test(c[0]))
+  );
+  pruefe(!geloescht, "Beim Start darf nichts abgeschlossen oder gelöscht werden");
+  const msg = await page.evaluate(() => document.querySelector("#abschl").innerText);
+  pruefe(/Abschluss gestartet\. Es wurde nichts gelöscht/.test(msg), "Meldung: " + msg.slice(-300));
+  pruefe((await sichtbar(page)).includes("Nachfrist ändern"), "Nach dem Start: Nachfrist-Ansicht fehlt");
+  pruefe(/bis Mi 20\.01\.2027/.test(await hinweis(page)), "Hinweis nach dem Start: " + (await hinweis(page)));
+}
+
+async function testNachfrist(s) {
+  const m = await s.seite({
+    zeit: "2027-01-10T10:00:00",
+    rpc: { abo_status: null, my_member: [{ firma: "f1", rolle: "mitarbeiter" }], abschluss_status: LAUF() }
+  });
+  await warte(m.page, 2500);
+  const hm = await hinweis(m.page);
+  pruefe(
+    /Jahresabschluss 2026.*Rapporte 2026 bis Fr 15\.01\.2027 fertig schreiben und senden/.test(hm),
+    "Hinweis: " + hm
+  );
+  const o = jaOpt(false);
+  o.zeit = "2027-01-10T10:00:00";
+  o.rpc.abschluss_aendern = LAUF(["26-045"]);
+  const { page } = await s.seite(o);
+  await warte(page, 1500);
+  await page.evaluate(() => window.openAbschluss());
+  await warte(page, 1200);
+  const p = await page.evaluate(() => document.querySelector("#abschl p").textContent);
+  pruefe(/Nachträge bis 15\.01\.2027/.test(p) && /fertigstellen ab 16\.01\.2027/.test(p), "Stand: " + p);
+  const kn = await sichtbar(page);
+  pruefe(
+    ["Archiv herunterladen", "Nachfrist ändern", "Laufende Baustellen ändern"].every((t) => kn.includes(t)) &&
+      !kn.some((t) => /abschliessen/i.test(t)),
+    "Knöpfe in der Nachfrist: " + kn
+  );
+  await klick(page, "Nachfrist ändern");
+  await page.evaluate(() => (document.querySelector("#abschl input[type=date]").value = "2027-01-22"));
+  await klick(page, "Speichern");
+  await warte(page, 600);
+  await klick(page, "Laufende Baustellen ändern");
+  await warte(page, 300);
+  await page.evaluate(() => {
+    const c = document.querySelector('#abschl input[aria-label="Baustelle 26-045 läuft weiter"]');
+    c.checked = true;
+    c.dispatchEvent(new Event("change"));
+  });
+  await klick(page, "Speichern");
+  await warte(page, 600);
+  const a = await aufrufe(page, "abschluss_aendern");
+  pruefe(
+    a.length === 2 &&
+      a[0].p_frist === "2027-01-22" &&
+      a[0].p_weiter === null &&
+      a[1].p_frist === null &&
+      a[1].p_weiter.join() === "26-045",
+    "abschluss_aendern: " + JSON.stringify(a)
+  );
+}
+
+async function testNachFristEnde(s) {
+  const a = await s.seite({
+    zeit: "2027-01-18T10:00:00",
+    rpc: { abo_status: null, my_member: [{ firma: "f1", rolle: "admin" }], abschluss_status: LAUF([]) }
+  });
+  await warte(a.page, 2500);
+  const ha = await hinweis(a.page);
+  pruefe(/Nachfrist ist vorbei: jetzt fertigstellen/.test(ha) && /Öffnen/.test(ha), "Hinweis Admin: " + ha);
+  const m = await s.seite({
+    zeit: "2027-01-18T10:00:00",
+    rpc: { abo_status: null, my_member: [{ firma: "f1", rolle: "mitarbeiter" }], abschluss_status: LAUF() }
+  });
+  await warte(m.page, 2500);
+  pruefe((await hinweis(m.page)) === "", "Mitarbeiter sieht nach der Nachfrist keinen Hinweis");
+}
+
 /* Wochen mit Stunden: Hans arbeitet auf Lupfig (2026: Nr. 26-045, 2027: Nr. 27-003) */
 const tag8 = (nr) => [{ nr: nr, obj: "Lupfig", von: "07:00", bis: "12:00", von2: "13:00", bis2: "16:00", pause: "" }];
 const WOCHE_2026 = [
@@ -483,11 +618,13 @@ const WOCHE_2027 = [
 
 function jaOpt(kontenFehler) {
   return {
-    zeit: "2026-12-21T10:00:00",
+    zeit: "2027-01-18T10:00:00",
     local: { "wr2:name": "David Bader" },
+    from: { sites: SITES_TEST },
     rpc: {
       abo_status: null,
       my_member: [{ firma: "f1", rolle: "admin" }],
+      abschluss_status: LAUF([]),
       firma_wochen: [],
       members_list: [{ email: "hans@x.ch", rolle: "mitarbeiter", name: "Hans" }],
       konten_list: kontenFehler ? { error: { message: "Netzwerkfehler" } } : [],
@@ -528,7 +665,7 @@ function jaOpt(kontenFehler) {
 async function jahresabschluss(page) {
   await warte(page, 1500);
   await page.evaluate(() => window.openAbschluss());
-  await warte(page, 500);
+  await warte(page, 1200);
   await page.evaluate(() =>
     [...document.querySelectorAll("#abschl button")].find((b) => /1\. Archiv/.test(b.textContent)).click()
   );

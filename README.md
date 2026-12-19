@@ -6,7 +6,7 @@ installierte App, auch ohne Netz (Service Worker). Daten in Supabase (PostgreSQL
 
 ## Aufbau
 
-- **Kein Build-Schritt.** Klassische Skripte, die `index.html` der Reihe nach lädt (`01_…` bis `14_…`).
+- **Kein Build-Schritt.** Klassische Skripte, die `index.html` der Reihe nach lädt (`01_…` bis `16_…`).
   Alle Funktionen liegen im gemeinsamen globalen Bereich; die Reihenfolge der Dateien ist wichtig.
 - **Hosting:** GitHub Pages (statische Dateien). **Backend:** Supabase (Auth, PostgreSQL mit RLS,
   privater Storage-Bucket `firmendateien`). Die Rechteprüfung passiert in der Datenbank
@@ -15,7 +15,7 @@ installierte App, auch ohne Netz (Service Worker). Daten in Supabase (PostgreSQL
 
 | Datei | Inhalt (wichtigste Einstiege) |
 |---|---|
-| `index.html` | Hauptseite, lädt die Teile 01–15 |
+| `index.html` | Hauptseite, lädt die Teile 01–16 |
 | `01_grundlagen.js` | Grundfunktionen, Tages-Typen, `logFehler`, `rpcFehlt` |
 | `02_baustellen_konto.js` | Anmeldung, Konto, Baustellen laden (`pullSites`), Abo-Status |
 | `03_darstellung_pdf.js` | Wochenrapport-Ansicht, Wochenrapport-PDF (`buildPdf`), Badge-Link mit Selbst-Eintrag |
@@ -31,6 +31,7 @@ installierte App, auch ohne Netz (Service Worker). Daten in Supabase (PostgreSQL
 | `13_regie_sicherung.js` | Menü (`openMenu`), Monats-/Jahresübersicht, Betreiber-Rolle (`isOwner`, `betreiberLaden`) |
 | `14_start.js` | App-Start, Service-Worker-Registrierung, Startbild |
 | `15_uebertrag.js` | Laufende Baustellen: Übertrag der Stunden ins neue Jahr (Jahresabschluss, Auswertung, Rapport, Soll/Ist) |
+| `16_abschluss_frist.js` | Jahresabschluss in zwei Schritten: Start mit Nachfrist, Hinweis für alle, Fertigstellen danach |
 | `station.html` | Badge-Station (Stempeln mit Chip, auch offline) |
 | `stempel.html` | Stempeln per Handy |
 | `kalk_*.html` | Kalkulator-Seiten, laufen im iframe, Kommunikation per `postMessage` |

@@ -65,9 +65,10 @@ const JSPDF_ATTRAPPE = `(function () {
 function supabaseAttrappe(email) {
   return `(function () {
   var calls = window.__calls = [];
-  function chain() { var c = { select: function () { return c; }, order: function () { return c; }, eq: function () { return c; },
+  function chain(t) { var c = { select: function () { return c; }, order: function () { return c; }, eq: function () { return c; },
     upsert: function () { return c; }, in: function () { return c; }, gte: function () { return c; }, lte: function () { return c; },
-    then: function (res) { res({ data: [], error: null }); } }; return c; }
+    then: function (res) { res({ data: (window.__from && window.__from[t]) || [], error: null }); } };
+    return c; }
   var user = { id: "11111111-1111-1111-1111-111111111111", email: ${JSON.stringify(email)}, user_metadata: {} };
   var sb = {
     auth: {
@@ -75,7 +76,7 @@ function supabaseAttrappe(email) {
       getSession: function () { return Promise.resolve({ data: { session: { user: user } } }); },
       getUser: function () { return Promise.resolve({ data: { user: user } }); }
     },
-    from: function () { return chain(); },
+    from: function (t) { return chain(t); },
     storage: { from: function () { return {
       upload: function (p) { calls.push(["upload", p]); return Promise.resolve({ data: { path: p }, error: null }); },
       download: function (p) { calls.push(["download", p]); return Promise.resolve({ data: new Blob(["%PDF " + p], { type: "application/pdf" }), error: null }); },
@@ -101,7 +102,9 @@ function jszipQuelle() {
   );
 }
 
-/* Neue Seite mit allen Attrappen. opt: { url, rpc, rpcText, zeit, email, local, serviceWorker, echteBibliotheken } */
+/* Neue Seite mit allen Attrappen.
+ * opt: { url, rpc, rpcText, from, zeit, email, local, serviceWorker, echteBibliotheken }
+ * from: Inhalt von Tabellen für sb.from(Tabelle), z. B. { sites: [{ nr, name }] } */
 async function neueSeite(browser, opt) {
   const ctx = await browser.newContext({
     viewport: { width: 430, height: 1200 },
@@ -123,7 +126,7 @@ async function neueSeite(browser, opt) {
   });
   if (opt.zeit) await page.clock.setFixedTime(new Date(opt.zeit));
   await page.addInitScript(
-    ({ rpc, local }) => {
+    ({ rpc, local, from }) => {
       try {
         localStorage.setItem("wr2:legal", "2026-10-31");
         Object.keys(local || {}).forEach((k) => localStorage.setItem(k, local[k]));
@@ -131,8 +134,9 @@ async function neueSeite(browser, opt) {
         /* privater Modus: ohne */
       }
       window.__rpc = rpc || {};
+      window.__from = from || {};
     },
-    { rpc: opt.rpcText ? null : opt.rpc, local: opt.local }
+    { rpc: opt.rpcText ? null : opt.rpc, local: opt.local, from: opt.from }
   );
   if (opt.rpcText) await page.addInitScript(opt.rpcText); /* Antworten mit Funktionen als Skript-Text */
   return { page, ctx, fehler };

@@ -65,58 +65,6 @@ function uebNetto(rows, nr, von, bis) {
   return m;
 }
 
-/* Jahresabschluss: Liste der Baustellen zum Anhaken (sel: {Nr: true}) */
-function uebBox(D, U, sel) {
-  const yy = D.y,
-    res = bilanz(D.rows, yy + "-01-01", yy + "-12-31"),
-    da = {};
-  res.sites.forEach(function (s) {
-    if (s.nr) da[s.nr] = s;
-  });
-  Object.keys(U.u || {}).forEach(function (nr) {
-    if (!da[nr] && siteByNr(nr)) da[nr] = { nr: nr, name: "", net: 0 };
-  });
-  const nrs = Object.keys(da).sort();
-  const box = el("div", { "class": "editbox", style: "margin-top:10px" }, [
-    el("div", { "class": "lbl", text: "Laufende Baustellen ins neue Jahr" }),
-    el("div", {
-      "class": "status",
-      text:
-        "Angehakte Baustellen bleiben erhalten mit Stundenvorgabe, Offerte, Farbtönen, Regie, Fotos und Dateien. " +
-        "Ihre Stunden " +
-        yy +
-        " werden als «Übertrag " +
-        yy +
-        "» gespeichert. Die neue Nummer gibst du im neuen Jahr unter Baustellen → «Ändern» ein; alles zieht mit."
-    })
-  ]);
-  if (U.fehler) box.appendChild(el("div", { "class": "status bad", text: U.fehler }));
-  if (!nrs.length) box.appendChild(el("div", { "class": "status", text: "Keine Baustellen mit Stunden gefunden." }));
-  nrs.forEach(function (nr) {
-    const s = da[nr],
-      info = siteByNr(nr),
-      cb = el("input", { type: "checkbox", "aria-label": "Baustelle " + nr + " läuft weiter" });
-    cb.checked = !!sel[nr];
-    cb.addEventListener("change", function () {
-      if (cb.checked) sel[nr] = true;
-      else delete sel[nr];
-    });
-    const alt = U.u && U.u[nr] ? " · bisher " + uebLabel(U.u[nr], nr) + " " + hm(U.u[nr].min) : "";
-    box.appendChild(
-      el("label", { "class": "srow", style: "display:flex;align-items:center;gap:10px;cursor:pointer" }, [
-        cb,
-        el("div", { "class": "t", style: "flex:1" }, [
-          el("b", { text: nr }),
-          document.createTextNode(" " + ((info && info.n) || s.name || "")),
-          alt ? el("small", { text: alt }) : el("span")
-        ]),
-        el("div", { "class": "h", text: hm(s.net) })
-      ])
-    );
-  });
-  return box;
-}
-
 /* Jahresabschluss: Übertrag der angehakten Baustellen berechnen (Minuten des abgeschlossenen Jahres) */
 function uebPayload(D, stamps, sel) {
   const yy = D.y,

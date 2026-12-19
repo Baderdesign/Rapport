@@ -2258,7 +2258,7 @@ function openAbschluss() {
           " prüfst du danach unter «Stunden pro Mitarbeiter» → «Konten bearbeiten»."
       })
     );
-    tab.appendChild(uebBox(D, U, sel));
+    tab.appendChild(jafListe(D.y, D, U, sel));
   }
   b1.addEventListener("click", async function () {
     if (!guard()) return;
@@ -2463,14 +2463,18 @@ function openAbschluss() {
           D.y +
           " ist abgeschlossen. Die Überträge für " +
           ny +
-          " sind gespeichert. Baustellen, Rapporte und Stunden sind entfernt" +
+          " sind gespeichert. Baustellen, Rapporte und Stunden " +
+          D.y +
+          " sind entfernt" +
           (nW ? ", ausser bei " + nW + " laufenden Baustellen (Stunden " + D.y + " als Übertrag gespeichert)" : "") +
           "; auf den Geräten verschwinden die alten Wochen beim nächsten Start der App." +
           eTxt +
-          stHint,
+          stHint +
+          jafNeuText(ar.data),
         "ok"
       );
       toast("Jahr abgeschlossen ✓");
+      jafCheck(true);
     } catch (e) {
       say((e && e.message) || String(e), "bad");
     } finally {
@@ -2508,6 +2512,7 @@ function openAbschluss() {
     if (e.target === ov) shut();
   });
   document.body.appendChild(ov);
+  jafFenster({ ov, yi, b1, b2, b3, cf, tab, msg, sel, say, load, guard });
 }
 function openLegal() {
   const old = $("legal");

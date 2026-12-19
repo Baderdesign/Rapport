@@ -580,6 +580,7 @@ async function pullAll() {
     syncErr = String((e && e.message) || e);
   }
   pullSites();
+  jafCheck();
   await flush();
 }
 

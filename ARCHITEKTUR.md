@@ -2,7 +2,8 @@
 
 ## Heutiger Stand
 
-- 14 klassische Skripte (`01_…` bis `14_…`), von `index.html` in fester Reihenfolge geladen.
+- 16 klassische Skripte (`01_…` bis `16_…`), von `index.html` in fester Reihenfolge geladen
+  (`15_…` und `16_…` vor `14_start.js`).
   Sie teilen sich einen globalen Bereich: Funktionen und oberste Variablen einer Datei sind in allen
   anderen sichtbar. 474 Funktionen liegen so auf oberster Ebene (insgesamt rund 2260 Funktionen).
 - Zustand der App liegt in globalen Variablen (z. B. `state`, `user`, `sb`).
@@ -14,7 +15,7 @@
 
 1. **Globaler Bereich:** Abhängigkeiten zwischen den Dateien sind nicht sichtbar; Namenskollisionen möglich.
 2. **Grosse Dateien:** `08`, `10`, `11` haben je über 3000 Zeilen und mehrere Themen.
-3. **Testabdeckung:** 15 Browser-Tests decken die wichtigsten Abläufe ab, nicht alle (z. B. Regie, Abnahme,
+3. **Testabdeckung:** 18 Browser-Tests decken die wichtigsten Abläufe ab, nicht alle (z. B. Regie, Abnahme,
    Offerten, Station nur Laden).
 4. **Seiten-Skripte** (`station.html`, `stempel.html`, `kalk_*.html`): noch `var`, nicht in ESLint.
 

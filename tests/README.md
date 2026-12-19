@@ -28,6 +28,10 @@ Einzelne Tests: `TEST_FILTER=Feiertag npm test` (Teil des Namens).
 | Feiertag | am Vortag erscheint der Hinweis mit Feiertagsbild |
 | Betreiber | die Rolle kommt aus der Datenbank (`ist_betreiber`) |
 | Jahresabschluss (2 Fälle) | Archiv mit Spesenbelegen und Abschluss; fehlende Stundenkonten blockieren den Abschluss |
+| Abschluss starten | nichts wird gelöscht; gewählte Nachfrist und laufende Baustellen gehen an die Datenbank |
+| Nachfrist | Hinweis für alle; Admin ändert Nachfrist und laufende Baustellen; Abschliessen nicht sichtbar |
+| Nach der Nachfrist | Erinnerung zum Fertigstellen nur für den Admin |
+| Laufende Baustelle | Übertrag im Abschluss, in der Auswertung, im Baustellenrapport und bei Soll/Ist |
 
 ## Grenzen
 
