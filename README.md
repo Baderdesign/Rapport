@@ -6,17 +6,19 @@ installierte App, auch ohne Netz (Service Worker). Daten in Supabase (PostgreSQL
 
 ## Aufbau
 
-- **Kein Build-Schritt.** Klassische Skripte, die `index.html` der Reihe nach lädt (`01_…` bis `16_…`).
+- **Kein Build-Schritt.** Klassische Skripte, die `index.html` der Reihe nach lädt (`01_…` bis `17_…`).
   Alle Funktionen liegen im gemeinsamen globalen Bereich; die Reihenfolge der Dateien ist wichtig.
+- **Fenster:** jedes Fenster ist eine Funktion `openX()` mit benannten Teilfunktionen und einem Objekt `ctx`
+  für den gemeinsamen Zustand; keine Funktion ist länger als 150 Zeilen (siehe `ARCHITEKTUR.md`).
 - **Hosting:** GitHub Pages (statische Dateien). **Backend:** Supabase (Auth, PostgreSQL mit RLS,
   privater Storage-Bucket `firmendateien`). Die Rechteprüfung passiert in der Datenbank
   (Funktionen mit `SECURITY DEFINER`, Firma über `my_member()`), nicht in der App.
-- **Bibliotheken** (über CDN, im Service Worker zwischengespeichert): supabase-js, jsPDF, JSZip, pdf.js.
+- **Bibliotheken** (lokal in `lib/`, im Service Worker zwischengespeichert): supabase-js, jsPDF, JSZip, pdf.js.
 
 | Datei | Inhalt (wichtigste Einstiege) |
 |---|---|
-| `index.html` | Hauptseite, lädt die Teile 01–16 |
-| `01_grundlagen.js` | Grundfunktionen, Tages-Typen, `logFehler`, `rpcFehlt` |
+| `index.html` | Hauptseite, lädt die Teile 01–17 |
+| `01_grundlagen.js` | Grundfunktionen, Tages-Typen, Gerätespeicher (`lsGet`, `lsSet`, `lsJson`, `lsDel`), `logFehler`, `rpcFehlt` |
 | `02_baustellen_konto.js` | Anmeldung, Konto, Baustellen laden (`pullSites`), Abo-Status |
 | `03_darstellung_pdf.js` | Wochenrapport-Ansicht, Wochenrapport-PDF (`buildPdf`), Badge-Link mit Selbst-Eintrag |
 | `04_rapport_eingang.js` | Rapport-Eingang Büro (`openEingang`), Versand ans Büro, Export Buchhaltung |
@@ -32,6 +34,7 @@ installierte App, auch ohne Netz (Service Worker). Daten in Supabase (PostgreSQL
 | `14_start.js` | App-Start, Service-Worker-Registrierung, Startbild |
 | `15_uebertrag.js` | Laufende Baustellen: Übertrag der Stunden ins neue Jahr (Jahresabschluss, Auswertung, Rapport, Soll/Ist) |
 | `16_abschluss_frist.js` | Jahresabschluss in zwei Schritten: Start mit Nachfrist, Hinweis für alle, Fertigstellen danach |
+| `17_farbprodukte.js` | Eigene Farbprodukte der Firma im Farbverbrauch-Rechner (`fpRechner`), Verwaltung mit Merkblatt-PDF (`openFarbprodukte`) |
 | `station.html` | Badge-Station (Stempeln mit Chip, auch offline) |
 | `stempel.html` | Stempeln per Handy |
 | `kalk_*.html` | Kalkulator-Seiten, laufen im iframe, Kommunikation per `postMessage` |
@@ -59,12 +62,16 @@ npm run check                  # Formatierung (Prettier) + ESLint + Browser-Test
 npm run format                 # Formatierung anwenden
 ```
 
-- **Formatierung:** Prettier (`.prettierrc.json`, max. 120 Zeichen; lange Texte bleiben ganz).
+- **Formatierung:** Prettier (`.prettierrc.json`, max. 120 Zeichen; lange Texte werden mit `+` geteilt).
 - **Statische Prüfung:** ESLint (`eslint.config.js`). Namen, die über mehrere Teile geteilt werden,
   sammelt die Konfiguration automatisch, damit `no-undef` echte Tippfehler findet.
 - **Fehlerbehandlung:** Abgefangene Fehler werden nicht verschluckt: `logFehler(ort, fehler)` schreibt in die
   Konsole; wo ein Ergebnis unvollständig wäre, sieht der Nutzer eine Meldung.
+- **Gerätespeicher:** nur über `lsGet`, `lsSet`, `lsJson` und `lsDel` (01_grundlagen.js). Sie fangen gesperrten
+  Speicher (privater Modus) ab; der Badge-Link schreibt nichts auf das Gerät.
 - **Variablen:** innerhalb von Funktionen `const`/`let`. Oberste Deklarationen bleiben bewusst `var`,
   weil die Teile als klassische Skripte einen gemeinsamen globalen Bereich teilen (siehe `ARCHITEKTUR.md`).
 - **Tests:** `tests/` (Playwright mit Attrappen für Supabase und jsPDF), siehe `tests/README.md`.
+- **Vergleichstest bei Umbauten:** `tests/vergleich_aufnahme.js` und `tests/vergleich.js` prüfen, dass sich
+  nach einem Umbau kein Fenster anders verhält als vorher (siehe `tests/README.md`).
 - **Service Worker:** Bei jeder Änderung `CACHE` in `sw.js` erhöhen; neue Dateien in `MUST` eintragen.

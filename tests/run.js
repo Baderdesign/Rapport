@@ -339,6 +339,9 @@ const TESTS = [
   ["Jahresabschluss starten: nichts wird gelöscht, Nachfrist und Baustellen gewählt", testAbschlussStart],
   ["Nachfrist: Hinweis für alle, Admin ändert Nachfrist und laufende Baustellen", testNachfrist],
   ["Nach der Nachfrist: Erinnerung zum Fertigstellen nur für den Admin", testNachFristEnde],
+  ["Kanton pro Firma: Admin wählt, alle rechnen mit dem Kanton der Firma (SQL 11)", testKanton],
+  ["Farbprodukte: Produkt wählen füllt Ergiebigkeit und Gebinde, eigene Werte kommen zurück (SQL 13)", testFarbWahl],
+  ["Farbprodukte: Admin legt Produkt mit Merkblatt an, Werte aus dem PDF", testFarbNeu],
   [
     "Laufende Baustelle: Übertrag im Abschluss, in der Auswertung, im Rapport und bei Soll/Ist",
     async (s) => {
@@ -485,6 +488,168 @@ const klick = (page, text) =>
   page.evaluate((t) => [...document.querySelectorAll("#abschl button")].find((b) => b.textContent === t).click(), text);
 const aufrufe = (page, name) => page.evaluate((n) => window.__calls.filter((c) => c[0] === n).map((c) => c[1]), name);
 const hinweis = (page) => page.evaluate(() => (document.getElementById("jafHinweis") || {}).textContent || "");
+
+/* Kanton pro Firma (SQL 11): firma_kanton liefert den Kanton, nur der Admin ändert ihn */
+function rpcKanton(rolle, kt) {
+  return `window.__rpc = new Proxy({ my_member: [{ firma: "f1", rolle: "${rolle}" }], ist_betreiber: false,
+    abo_status: null, st_cfg_get: 60, firma_kanton: ${kt},
+    firma_kanton_set: function (a) { return a.p_kanton; } },
+    { get: function (t, k) { return k in t ? t[k] : []; }, has: function () { return true; } });`;
+}
+const feiertagKanton = (page) =>
+  page.evaluate(() => {
+    const vorher = window.kanton();
+    window.openFeiertage(2026);
+    const sel = document.querySelector('select[aria-label="Kanton"]');
+    return { vorher, wert: sel.value, gesperrt: sel.disabled };
+  });
+
+async function testKanton(s) {
+  for (const rolle of ["admin", "mitarbeiter"]) {
+    const { page } = await s.seite({ rpcText: rpcKanton(rolle, '"AG"'), zeit: "2026-12-09T10:00:00+01:00" });
+    await warte(page, 2500);
+    const r = await feiertagKanton(page);
+    pruefe(r.vorher === "AG" && r.wert === "AG", rolle + ": Kanton der Firma: " + JSON.stringify(r));
+    pruefe(r.gesperrt === (rolle !== "admin"), rolle + ": Auswahl gesperrt = " + r.gesperrt);
+    if (rolle !== "admin") continue;
+    const r2 = await page.evaluate(async () => {
+      const sel = document.querySelector('select[aria-label="Kanton"]');
+      sel.value = "ZG";
+      sel.dispatchEvent(new Event("change"));
+      await new Promise((ok) => setTimeout(ok, 400));
+      return { kt: window.kanton(), set: window.__calls.filter((c) => c[0] === "firma_kanton_set").map((c) => c[1]) };
+    });
+    pruefe(r2.kt === "ZG" && r2.set.length === 1 && r2.set[0].p_kanton === "ZG", "Admin ändert: " + JSON.stringify(r2));
+  }
+  const ohne = "{ error: { message: 'Could not find the function public.firma_kanton in the schema cache' } }";
+  const { page } = await s.seite({
+    rpcText: rpcKanton("admin", ohne),
+    zeit: "2026-12-09T10:00:00+01:00",
+    local: { "wr2:kt": "OW" }
+  });
+  await warte(page, 2500);
+  const r3 = await feiertagKanton(page);
+  pruefe(r3.vorher === "OW" && !r3.gesperrt, "Ohne SQL gilt die Wahl auf dem Gerät: " + JSON.stringify(r3));
+}
+
+/* Eigene Farbprodukte im Farbverbrauch-Rechner (17_farbprodukte.js, SQL 13) */
+const PRODUKT = {
+  id: "p1",
+  hersteller: "Kabe",
+  produkt: "Meta Eco Color",
+  ergiebigkeit: 7,
+  verbrauch_g: null,
+  gebinde_l: [2.5, 12.5],
+  gebinde_kg: [],
+  bemerkung: "Saugenden Untergrund grundieren",
+  pdf_pfad: "abc/u/m.pdf",
+  pdf_name: "Meta_Eco_Color.pdf"
+};
+function rpcFarbe(rolle, liste) {
+  return `window.__rpc = new Proxy({ my_member: [{ firma: "f1", rolle: "${rolle}" }], ist_betreiber: false,
+    abo_status: null, st_cfg_get: 60, farbprodukt_liste: ${JSON.stringify(liste)},
+    speicher_pfad: "abc/u/merkblatt.pdf", farbprodukt_speichern: function () { return "neu"; } },
+    { get: function (t, k) { return k in t ? t[k] : []; }, has: function () { return true; } });`;
+}
+const fvStand = (page) =>
+  page.evaluate(() => {
+    const fv = document.getElementById("fv");
+    const er = fv.querySelector('input[aria-label="Ergiebigkeit in m² pro Liter"]');
+    const chips = [...fv.querySelectorAll(".chip")].map((b) => b.textContent).filter((t) => / l$/.test(t));
+    const knoepfe = [...fv.querySelectorAll("button")].map((b) => b.textContent);
+    return { er: er && er.value, chips, knoepfe, text: fv.querySelector(".res").innerText };
+  });
+const fvWahl = (page, id) =>
+  page.evaluate((v) => {
+    const sel = document.querySelector('#fv select[aria-label="Produkt"]');
+    sel.value = v;
+    sel.dispatchEvent(new Event("change"));
+  }, id);
+
+async function testFarbWahl(s) {
+  const eigen = { fl: "85", er: "9", an: 2, rs: "10", ug: 0, vf: 0, gb: [5, 10, 15] };
+  const { page } = await s.seite({
+    rpcText: rpcFarbe("mitarbeiter", [PRODUKT]),
+    zeit: "2026-12-09T10:00:00+01:00",
+    local: { "wr2:fv": JSON.stringify(eigen) }
+  });
+  await warte(page, 2500);
+  await page.evaluate(() => window.openFV());
+  await warte(page, 800);
+  await fvWahl(page, "p1");
+  await warte(page, 200);
+  const a = await fvStand(page);
+  pruefe(a.er === "7" && a.chips.join() === "2,5 l,12,5 l", "Produkt gewählt: " + JSON.stringify(a));
+  pruefe(/26,7 Liter/.test(a.text) && /2 × 12,5 l/.test(a.text) && /1 × 2,5 l/.test(a.text), "Ergebnis: " + a.text);
+  pruefe(a.knoepfe.includes("Merkblatt (PDF) ansehen"), "Knopf Merkblatt fehlt: " + a.knoepfe);
+  pruefe(!a.knoepfe.includes("Produkte verwalten"), "Mitarbeiter darf Produkte nicht verwalten");
+  await fvWahl(page, "");
+  await warte(page, 200);
+  const b = await fvStand(page);
+  pruefe(b.er === "9" && b.chips.length === 7, "Eigene Werte zurück: " + JSON.stringify(b));
+  const w = await page.evaluate(() => [
+    window.fpPdfWerte("Ergiebigkeit: ca. 7–8 m2/l pro Anstrich. Gebinde: 2,5 l / 12,5 l"),
+    window.fpPdfWerte("Verbrauch 120 - 150 ml/m² je Anstrich"),
+    window.fpPdfWerte("Airless ca. 150–180 g/m²"),
+    window.fpPdfWerte("Keine Angaben zum Verbrauch")
+  ]);
+  pruefe(
+    JSON.stringify(w) ===
+      JSON.stringify([
+        { erg: [7, 8], gm: null, gebinde: [2.5, 12.5] },
+        { erg: [6.67, 8.33], gm: null, gebinde: [] },
+        { erg: null, gm: [150, 180], gebinde: [] },
+        { erg: null, gm: null, gebinde: [] }
+      ]),
+    "Werte aus dem Text: " + JSON.stringify(w)
+  );
+}
+
+async function testFarbNeu(s) {
+  const { page } = await s.seite({ rpcText: rpcFarbe("admin", []), zeit: "2026-12-09T10:00:00+01:00" });
+  await warte(page, 2500);
+  await page.evaluate(() => window.openFV());
+  await warte(page, 800);
+  const knopf = (t) =>
+    page.evaluate((x) => [...document.querySelectorAll("button")].find((b) => b.textContent === x).click(), t);
+  await knopf("Produkte verwalten");
+  await warte(page, 500);
+  await knopf("+ Neues Produkt");
+  await page.fill('#fprod input[aria-label="Hersteller"]', "Kabe");
+  await page.fill('#fprod input[aria-label="Produkt"]', "Testfarbe");
+  await page.setInputFiles(
+    '#fprod input[aria-label="Merkblatt"]',
+    require("path").join(__dirname, "merkblatt_test.pdf")
+  );
+  await page.waitForFunction(() => /Im PDF gefunden/.test(document.getElementById("fprod").innerText), null, {
+    timeout: 15000
+  });
+  await knopf("Übernehmen");
+  const felder = await page.evaluate(() =>
+    ["Ergiebigkeit pro Anstrich (m²/l)", "Spritzen: Verbrauch (g/m², freiwillig)", "Gebinde (l)"].map(
+      (l) => document.querySelector('#fprod input[aria-label="' + l + '"]').value
+    )
+  );
+  pruefe(felder.join("|") === "7|180|2,5; 12,5", "Übernommen: " + felder.join("|"));
+  await knopf("Speichern");
+  await warte(page, 800);
+  const calls = await page.evaluate(() => window.__calls.filter((c) => /upload|farbprodukt_speichern/.test(c[0])));
+  const p = (calls.find((c) => c[0] === "farbprodukt_speichern") || [0, {}])[1].p || {};
+  pruefe(
+    calls[0] && calls[0][0] === "upload" && calls[0][1] === "abc/u/merkblatt.pdf",
+    "Upload: " + JSON.stringify(calls)
+  );
+  pruefe(
+    p.hersteller === "Kabe" &&
+      p.produkt === "Testfarbe" &&
+      p.ergiebigkeit === 7 &&
+      p.verbrauch_g === 180 &&
+      JSON.stringify(p.gebinde_l) === "[2.5,12.5]" &&
+      p.pdf_pfad === "abc/u/merkblatt.pdf" &&
+      p.pdf_name === "merkblatt_test.pdf",
+    "Gespeichert: " + JSON.stringify(p)
+  );
+}
 
 async function testAbschlussStart(s) {
   const o = jaOpt(false);
