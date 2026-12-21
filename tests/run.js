@@ -342,6 +342,7 @@ const TESTS = [
   ["Kanton pro Firma: Admin wählt, alle rechnen mit dem Kanton der Firma (SQL 11)", testKanton],
   ["Farbprodukte: Produkt wählen füllt Ergiebigkeit und Gebinde, eigene Werte kommen zurück (SQL 13)", testFarbWahl],
   ["Farbprodukte: Admin legt Produkt mit Merkblatt an, Werte aus dem PDF", testFarbNeu],
+  ["Feiertag-Knopf: nur am Feiertag, markiert den Tag ohne Stunden, zählt nicht doppelt", testFeiertagKnopf],
   [
     "Laufende Baustelle: Übertrag im Abschluss, in der Auswertung, im Rapport und bei Soll/Ist",
     async (s) => {
@@ -891,3 +892,54 @@ async function jahresabschluss(page) {
   console.log("\n" + ok + " bestanden, " + nok + " fehlgeschlagen");
   process.exit(nok ? 1 : 0);
 })();
+
+/* Feiertag-Knopf (18_feiertag_knopf.js): KW 52/2026, Freitag 25.12. Weihnachten (Kanton ZH) */
+async function testFeiertagKnopf(s) {
+  const e = {
+    nr: "26-045",
+    obj: "Lupfig",
+    obj2: "",
+    von: "7.00",
+    bis: "16.00",
+    von2: "",
+    bis2: "",
+    von3: "",
+    bis3: ""
+  };
+  const wk = { days: { d0: [Object.assign({}, e, { pause: "60", hin: "", zur: "", abs: "" })] }, sp: {}, sig: null };
+  const { page, fehler } = await s.seite({
+    zeit: "2026-12-23T09:00:00+01:00",
+    local: {
+      "wr2:name": "Hans Muster",
+      "wr2:w:2026-12-14": JSON.stringify(Object.assign({ name: "Hans Muster" }, wk))
+    },
+    rpc: { my_member: [{ firma: "f1", rolle: "mitarbeiter" }] }
+  });
+  await warte(page, 2500);
+  const knoepfe = await page.evaluate(() =>
+    [...document.querySelectorAll('[data-t="feiertag"]')].map((b) => b.dataset.typ)
+  );
+  pruefe(JSON.stringify(knoepfe) === '["4"]', "Knopf nur am Freitag: " + JSON.stringify(knoepfe));
+  const jahrVorher = await page.evaluate(() => JSON.stringify(window.jahrCalc(2026).yr));
+  await page.click('[data-ds="4"]'); /* Freitag aufklappen */
+  await warte(page, 500);
+  await page.click('[data-t="feiertag"]');
+  await warte(page, 500);
+  const r = await page.evaluate(() => ({
+    typ: window.state.days[4][0].typ,
+    obj: window.state.days[4][0].obj,
+    net: window.dayStats(window.state.days[4], "2026-12-25").tot,
+    box: (document.querySelectorAll(".day")[4].querySelector(".absbox b") || {}).textContent || "",
+    an: document.querySelector('[data-t="feiertag"]').getAttribute("aria-pressed"),
+    jahr: JSON.stringify(window.jahrCalc(2026).yr)
+  }));
+  pruefe(r.typ === "feiertag" && r.obj === "Weihnachten (Feiertag, bezahlt)", "Markierung: " + JSON.stringify(r));
+  pruefe(r.net === 0, "Tag trägt keine Stunden: " + r.net);
+  pruefe(r.box === "Weihnachten (Feiertag, bezahlt)" && r.an === "true", "Anzeige: " + r.box + " / " + r.an);
+  pruefe(r.jahr === jahrVorher, "Jahreskonto unverändert: " + jahrVorher + " → " + r.jahr);
+  await page.click('[data-t="feiertag"]');
+  await warte(page, 500);
+  const zur = await page.evaluate(() => window.state.days[4][0].typ || "");
+  pruefe(zur === "", "Nochmals tippen setzt zurück: " + zur);
+  pruefe(fehler.length === 0, "Programmfehler: " + fehler.join(" | "));
+}

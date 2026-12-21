@@ -1424,6 +1424,9 @@ textarea.bulk {
   font-size: 0.95rem;
   cursor: pointer;
 }
+.typb.ft {
+  border-color: var(--accent); /* Feiertag-Knopf, 18_feiertag_knopf.js */
+}
 .typb.on {
   background: var(--accent);
   color: var(--on-accent);

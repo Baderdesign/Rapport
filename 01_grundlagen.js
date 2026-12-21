@@ -22,12 +22,13 @@ function absDay(rows) {
 function typOf(rows) {
   return rows && rows[0] && rows[0].typ && ABS_T[rows[0].typ] ? rows[0].typ : "";
 }
-function typButtons(di, rows) {
+function typButtons(di, rows, dt) {
   const cur = typOf(rows);
   return (
     '<div class="typs" role="group" aria-label="Absenz ' +
     DAYS[di] +
     '">' +
+    (dt ? ftKnopf(di, cur, dt) : "") /* Feiertag-Knopf (18_feiertag_knopf.js) */ +
     ABS_BTN.map(function (k) {
       return (
         '<button type="button" class="typb' +

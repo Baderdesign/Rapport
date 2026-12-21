@@ -170,6 +170,7 @@ function setOpenDay(di) {
 }
 function daySummary(rows, ds) {
   const ty = typOf(rows);
+  if (ty === FT_TYP) return ftSumme(rows); /* 18_feiertag_knopf.js */
   if (ty) return { t: ABS_T[ty], h: ty === "frei" ? hm(ds.tot) : ds.abs ? fmtAbs(ds.abs) + " Std." : "", leer: false };
   const names = [],
     hrs = [],
@@ -245,38 +246,40 @@ function renderAll() {
       "<span>" +
       dm(addDays(mon, di)) +
       "</span></h2>" +
-      typButtons(di, rows) +
+      typButtons(di, rows, addDays(mon, di)) +
       '<div class="daytotal" data-dt></div></div>' +
-      (absDay(rows)
-        ? '<div class="absbox"><b>' +
-          esc(ABS_T[rows[0].typ]) +
-          '</b><div class="f"><span>Absenz in Std.</span><input type="text" inputmode="decimal" ' +
-          'autocomplete="off" data-ah="' +
-          di +
-          '" aria-label="Absenz in Stunden" value="' +
-          esc(rows[0].abs) +
-          '"></div><p>Keine Uhrzeit und keine Reisezeit nötig. Zum Zurücksetzen nochmals auf «' +
-          esc(ABS_T[rows[0].typ]) +
-          "» tippen.</p></div></section>"
-        : COLHEAD +
-          '<div class="rows">' +
-          rows
-            .map(function (e, ri) {
-              return rowHtml(di, ri, e);
-            })
-            .join("") +
-          "</div>" +
-          '<div class="addrow"><button type="button" class="add" data-add="' +
-          di +
-          '"' +
-          (rows.length >= MAXROWS ? " hidden" : "") +
-          '>+ Weitere Baustelle</button><div data-sp="' +
-          di +
-          '" hidden></div></div>' +
-          (di >= 5 && !dayUsed(rows)
-            ? '<button type="button" class="add" data-weoff="' + di + '">Tag entfernen</button>'
-            : "") +
-          "</section>");
+      (ftTag(rows) /* Feiertag markiert (18_feiertag_knopf.js) */
+        ? ftBox(rows)
+        : absDay(rows)
+          ? '<div class="absbox"><b>' +
+            esc(ABS_T[rows[0].typ]) +
+            '</b><div class="f"><span>Absenz in Std.</span><input type="text" inputmode="decimal" ' +
+            'autocomplete="off" data-ah="' +
+            di +
+            '" aria-label="Absenz in Stunden" value="' +
+            esc(rows[0].abs) +
+            '"></div><p>Keine Uhrzeit und keine Reisezeit nötig. Zum Zurücksetzen nochmals auf «' +
+            esc(ABS_T[rows[0].typ]) +
+            "» tippen.</p></div></section>"
+          : COLHEAD +
+            '<div class="rows">' +
+            rows
+              .map(function (e, ri) {
+                return rowHtml(di, ri, e);
+              })
+              .join("") +
+            "</div>" +
+            '<div class="addrow"><button type="button" class="add" data-add="' +
+            di +
+            '"' +
+            (rows.length >= MAXROWS ? " hidden" : "") +
+            '>+ Weitere Baustelle</button><div data-sp="' +
+            di +
+            '" hidden></div></div>' +
+            (di >= 5 && !dayUsed(rows)
+              ? '<button type="button" class="add" data-weoff="' + di + '">Tag entfernen</button>'
+              : "") +
+            "</section>");
   });
   html +=
     '<div class="weadd"' +
@@ -887,6 +890,7 @@ function recalc() {
     } catch (e) {
       logFehler("03_darstellung_pdf recalc", e);
     }
+    if (ftTag(rows)) return ftTotal(secs[di]); /* 18_feiertag_knopf.js */
     if (absDay(rows)) {
       secs[di].querySelector("[data-dt]").innerHTML = ds.abs ? "Absenz <b>" + fmtAbs(ds.abs) + " Std.</b>" : "";
       return;
@@ -1055,6 +1059,7 @@ $("days").addEventListener("click", function (ev) {
   let di = +tb.dataset.typ,
     v = tb.dataset.t,
     rows = state.days[di];
+  if (v === FT_TYP) return ftKlick(di); /* 18_feiertag_knopf.js */
   if (typOf(rows) === v) {
     /* nochmals tippen = zurück zum normalen Tag */
     if (absDay(rows)) state.days[di] = [blank()];
@@ -1069,7 +1074,7 @@ $("days").addEventListener("click", function (ev) {
   }
   if (v === "frei") {
     /* Tag bleibt normal, nur die Absenz-Stunden werden vorbelegt und sind frei änderbar */
-    if (absDay(rows)) {
+    if (absDay(rows) || ftTag(rows)) {
       state.days[di] = rows = [blank()];
     }
     rows[0].typ = "frei";
