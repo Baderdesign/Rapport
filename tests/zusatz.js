@@ -454,7 +454,7 @@ async function testExcel(s) {
   });
   await warte(page, 2500);
   const r = await page.evaluate(async () => {
-    await window.expLoad("lib/jszip-3.10.1/jszip.min.js", () => window.JSZip);
+    await window.expLoad("lib/jszip-3.10.2/jszip.min.js", () => window.JSZip);
     const bs = 'Lupfig & Söhne <AG> "Altbau"';
     const D = {
       stunden: [
@@ -573,6 +573,72 @@ async function testHandy(s) {
   pruefe(!prob.length, "Breiter als der Bildschirm: " + prob.slice(0, 4).join(" | "));
 }
 
+/* ---------- Hell/Dunkel der App geht an alle drei Rechner ---------- */
+async function testRechnerTheme(s) {
+  for (const t of ["dark", "light"]) {
+    const { page } = await s.seite({
+      rpc: { my_member: [{ firma: "f1", rolle: "admin" }] },
+      zeit: "2026-12-16T10:00:00+01:00",
+      local: { wr_theme: t }
+    });
+    await warte(page, 2500);
+    for (const fn of ["openKK", "openNC", "openNF"]) {
+      await page.evaluate((f) => window[f](), fn);
+      await warte(page, 2000);
+      const fr = page.frames().find((f) => f !== page.mainFrame());
+      const th = fr ? await fr.evaluate(() => document.documentElement.getAttribute("data-theme")) : "kein Rechner";
+      pruefe(th === t, fn + " mit App auf «" + t + "»: data-theme = " + th);
+      await page.evaluate(() => window.closeKK());
+      await warte(page, 400);
+    }
+  }
+}
+
+/* ---------- Kontrast mindestens 4,5 (WCAG AA) an den 3 Stellen aus der Prüfung vom 19.12.2026 ---------- */
+function kontrast([sel, text]) {
+  const el = text
+    ? [...document.querySelectorAll(sel)].find((e) => e.textContent.includes(text))
+    : document.querySelector(sel);
+  if (!el) return 0;
+  const rgb = (c) => (c.match(/[\d.]+/g) || []).map(Number);
+  const lum = (c) =>
+    c
+      .slice(0, 3)
+      .map((v) => v / 255)
+      .map((v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)))
+      .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+  let fg = rgb(getComputedStyle(el).color),
+    a = fg[3] === undefined ? 1 : fg[3],
+    bg = null;
+  for (let p = el; p; p = p.parentElement) {
+    a *= +getComputedStyle(p).opacity;
+    const b = rgb(getComputedStyle(p).backgroundColor);
+    if (!bg && b.length && (b[3] === undefined || b[3] > 0)) bg = b;
+  }
+  bg = bg || [255, 255, 255];
+  fg = fg.slice(0, 3).map((v, i) => v * a + bg[i] * (1 - a));
+  const l1 = lum(fg),
+    l2 = lum(bg);
+  return Math.round(((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)) * 100) / 100;
+}
+async function testKontrast(s) {
+  let r = await s.seite({ supabaseQuelle: AUTH_ATTRAPPE, zeit: "2026-12-16T10:00:00+01:00" });
+  await warte(r.page, 2500);
+  const k1 = await r.page.evaluate(kontrast, ["#legalNote"]);
+  r = await s.seite({ rpc: { my_member: [{ firma: "f1", rolle: "admin" }] }, zeit: "2026-12-16T10:00:00+01:00" });
+  await warte(r.page, 2500);
+  await r.page.evaluate(() => window.openLegal());
+  await warte(r.page, 600);
+  const k2 = await r.page.evaluate(kontrast, ["p", "Stand: "]);
+  r = await s.seite({ pfad: "station.html" });
+  await warte(r.page, 2500);
+  const k3 = await r.page.evaluate(kontrast, ["summary"]);
+  pruefe(
+    k1 >= 4.5 && k2 >= 4.5 && k3 >= 4.5,
+    "Kontrast Anmeldung / Rechtliches / Station: " + [k1, k2, k3].join(" / ")
+  );
+}
+
 module.exports = [
   ["Anmelden: zu kurzes und falsches Passwort, richtiges Passwort", testAnmelden],
   ["Registrieren: neue Firma mit Kanton, mit Firmen-Code, falscher Code", testRegistrieren],
@@ -582,5 +648,7 @@ module.exports = [
   ["Rechenregeln: Kalenderwochen, Ostern, Std.Min, Zeiteingabe, Feiertage 2027, Soll", testRechenregeln],
   ["Abnahme-PDF mit dem echten jsPDF: Mängel, Frist, Sonderzeichen", testAbnahmePdf],
   ["Excel mit der echten JSZip: lesbar, Zahlen als Zahlen, Sonderzeichen", testExcel],
-  ["Handy 390 px: kein Fenster breiter als der Bildschirm (Admin, Mitarbeiter, 5 Seiten)", testHandy]
+  ["Handy 390 px: kein Fenster breiter als der Bildschirm (Admin, Mitarbeiter, 5 Seiten)", testHandy],
+  ["Hell/Dunkel der App geht an die Rechner Maler, Novacolor, Naturofloor", testRechnerTheme],
+  ["Kontrast mindestens 4,5: Hinweis Anmeldung, «Stand» in Rechtliches, Station", testKontrast]
 ];

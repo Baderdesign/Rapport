@@ -253,7 +253,7 @@ const TESTS = [
       await page.reload();
       await warte(page, 2500);
       const r = await page.evaluate(async () => {
-        await expLoad("lib/jszip-3.10.1/jszip.min.js", () => window.JSZip);
+        await expLoad("lib/jszip-3.10.2/jszip.min.js", () => window.JSZip);
         await expLoad(PDFJS_URL, () => window.pdfjsLib);
         window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
         const d = new window.jspdf.jsPDF();

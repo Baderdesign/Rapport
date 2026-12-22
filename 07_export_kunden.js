@@ -218,7 +218,7 @@ function xlsxSpalte(n) {
   return t;
 }
 async function expXlsx(D) {
-  await expLoad("lib/jszip-3.10.1/jszip.min.js", function () {
+  await expLoad("lib/jszip-3.10.2/jszip.min.js", function () {
     return window.JSZip;
   });
   function xe(t) {
@@ -354,7 +354,7 @@ async function expXlsx(D) {
   });
 }
 async function expDocx(D, firma) {
-  await expLoad("lib/jszip-3.10.1/jszip.min.js", function () {
+  await expLoad("lib/jszip-3.10.2/jszip.min.js", function () {
     return window.JSZip;
   });
   function xe(t) {

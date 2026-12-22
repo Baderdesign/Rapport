@@ -1754,7 +1754,7 @@ function closeFeier() {
   if (o) o.remove();
 }
 /* ---------- Jahresabschluss (nur Admin): Archiv auf dem Gerät, Überträge ins neue Jahr, Aufräumen ---------- */
-var AB_JSZIP = "lib/jszip-3.10.1/jszip.min.js";
+var AB_JSZIP = "lib/jszip-3.10.2/jszip.min.js";
 function abName(t) {
   return (
     String(t == null ? "" : t)
@@ -2813,7 +2813,7 @@ function openLegal() {
     kids.push(el("h3", { text: t[0], style: "margin:14px 0 4px;font-size:15px" }));
     kids.push(el("p", { text: t[1], style: "margin:0;font-size:14px;line-height:1.5" }));
   });
-  kids.push(el("p", { text: "Stand: 2. November 2026", style: "margin:14px 0 0;font-size:12px;opacity:.7" }));
+  kids.push(el("p", { text: "Stand: 2. November 2026", style: "margin:14px 0 0;font-size:12px;color:var(--muted)" }));
   const cl = el("button", { type: "button", "class": "btn primary", text: "Schliessen" });
   kids.push(el("div", { "class": "actions", style: "margin-top:14px" }, [cl]));
   const ov = el(

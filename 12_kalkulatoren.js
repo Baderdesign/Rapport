@@ -611,8 +611,9 @@ async function openNC() {
     );
   });
   if (dk === "dark" || dk === "light")
-    html = html.replace("<html>", function () {
-      return '<html data-theme="' + dk + '">';
+    html = html.replace("<html ", function () {
+      /* Hell/Dunkel der App mitgeben; die Seite beginnt mit <html lang="de"> */
+      return '<html data-theme="' + dk + '" ';
     });
   const fr = el("iframe", {
     title: "Novacolor Kalkulator",
@@ -711,8 +712,8 @@ async function openNF() {
     );
   });
   if (dk === "dark" || dk === "light")
-    html = html.replace("<html>", function () {
-      return '<html data-theme="' + dk + '">';
+    html = html.replace("<html ", function () {
+      return '<html data-theme="' + dk + '" ';
     });
   const fr = el("iframe", {
     title: "Naturofloor Kalkulator",
@@ -774,8 +775,8 @@ async function openKK() {
     return "window.KK_KEY=" + js("wr2:kk2:" + fm) + ";window.KK_INIT=" + js(init) + ";";
   });
   if (dk === "dark" || dk === "light")
-    html = html.replace("<html>", function () {
-      return '<html data-theme="' + dk + '">';
+    html = html.replace("<html ", function () {
+      return '<html data-theme="' + dk + '" ';
     });
   const fr = el("iframe", {
     title: "Kalkulator",

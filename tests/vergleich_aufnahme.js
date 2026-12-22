@@ -321,7 +321,7 @@ function norm(s) {
 }
 
 function jszipMitProtokoll() {
-  const src = fs.readFileSync(path.join(ROOT, "lib/jszip-3.10.1/jszip.min.js"), "utf8");
+  const src = fs.readFileSync(path.join(ROOT, "lib/jszip-3.10.2/jszip.min.js"), "utf8");
   return (
     src +
     `;(function () { var o = JSZip.prototype.file; window.__zf = [];

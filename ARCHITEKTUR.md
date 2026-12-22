@@ -72,8 +72,9 @@ Ablauf und Grenzen: siehe `tests/README.md`.
 1. **Globaler Bereich:** Abhängigkeiten zwischen den Dateien sind nicht sichtbar; Namenskollisionen möglich.
    ESLint (`no-undef`) und die eindeutigen Kürzel der Teilfunktionen verringern das Risiko.
 2. **Grosse Dateien:** `08`, `10`, `11` haben je über 3500 Zeilen und mehrere Themen.
-3. **Testabdeckung:** 35 Browser-Tests decken die wichtigsten Abläufe ab (26 in `tests/run.js`, 9 in
-   `tests/zusatz.js`: Anmelden, Station, Jahreswechsel, Rechenregeln, Abnahme-PDF, Excel, Handy-Grösse).
+3. **Testabdeckung:** 37 Browser-Tests decken die wichtigsten Abläufe ab (26 in `tests/run.js`, 11 in
+   `tests/zusatz.js`: Anmelden, Station, Jahreswechsel, Rechenregeln, Abnahme-PDF, Excel, Handy-Grösse,
+   Hell/Dunkel in den Rechnern, Kontrast).
    Regie und Offerte haben noch keinen eigenen Ablauf-Test. Der Vergleichstest führt rund zwei Drittel des
    Codes aus, prüft aber nur «gleich wie vorher», nicht «richtig».
 4. **Verschachtelung:** 26 Funktionen haben eine Komplexität über 20 (am höchsten 46: `abZipBaustellen`

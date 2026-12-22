@@ -54,6 +54,8 @@ Zusatztests in `zusatz.js` (aus der Prüfung vom 19.12.2026):
 | Abnahme-PDF | mit dem echten jsPDF: gültiges PDF mit Mängeln, Frist und Sonderzeichen |
 | Excel | mit der echten JSZip: Datei lesbar, 4 Blätter, Zahlen als Zahlen, Sonderzeichen |
 | Handy 390 px | jedes Fenster (Admin, Mitarbeiter) und 5 Seiten: nichts breiter als der Bildschirm |
+| Hell/Dunkel in den Rechnern | App auf «Dunkel» bzw. «Hell»: Maler, Novacolor und Naturofloor übernehmen die Einstellung |
+| Kontrast | Hinweis auf der Anmeldung, «Stand» in Rechtliches, «Einstellungen und Test» auf der Station: mindestens 4,5 |
 
 `referenz.json` stammt nicht aus der App: Kalenderwochen und Ostern aus Python (`datetime`, `dateutil`), Feiertage
 für ZH, ZG und OW aus der Python-Bibliothek `holidays`, für die übrigen Kantone aus der SECO-Liste (Stand 12.12.2024).
