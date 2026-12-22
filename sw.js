@@ -1,5 +1,5 @@
 /* Service Worker: macht die App installierbar und startet sie auch ohne Netz. Liegt im selben Ordner wie index.html. */
-var CACHE = "wochenrapport-v3-374";
+var CACHE = "wochenrapport-v3-375";
 var MUST = [
   "index.html",
   "station.html",
@@ -26,9 +26,12 @@ var MUST = [
   "19_feiertage_ch.js",
   "20_tagessoll.js",
   "21_statuszeile.js",
+  "22_kalk_gemeinsam.js",
   "kalk_maler.html",
   "kalk_novacolor.html",
   "kalk_naturofloor.html",
+  "kalk_farbe.css",
+  "kalk_farbe.js",
   "startbild.jpg",
   "startbild_feiertag.jpg",
   "lib/supabase-js-2.45.4/supabase.js",

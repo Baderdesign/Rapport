@@ -529,7 +529,7 @@ async function kalkSeite(datei) {
   try {
     const r = await fetch(datei);
     if (!r.ok) throw new Error("HTTP " + r.status);
-    KALK_CACHE[datei] = await r.text();
+    KALK_CACHE[datei] = await kalkTeile(await r.text()); /* gemeinsame Teile einsetzen (22) */
     return KALK_CACHE[datei];
   } catch (e) {
     logFehler("Kalkulator laden " + datei, e);

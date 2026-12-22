@@ -6,7 +6,7 @@ installierte App, auch ohne Netz (Service Worker). Daten in Supabase (PostgreSQL
 
 ## Aufbau
 
-- **Kein Build-Schritt.** Klassische Skripte, die `index.html` der Reihe nach lädt (`01_…` bis `21_…`).
+- **Kein Build-Schritt.** Klassische Skripte, die `index.html` der Reihe nach lädt (`01_…` bis `22_…`).
   Alle Funktionen liegen im gemeinsamen globalen Bereich; die Reihenfolge der Dateien ist wichtig.
 - **Fenster:** jedes Fenster ist eine Funktion `openX()` mit benannten Teilfunktionen und einem Objekt `ctx`
   für den gemeinsamen Zustand; keine Funktion ist länger als 150 Zeilen (siehe `ARCHITEKTUR.md`).
@@ -39,9 +39,11 @@ installierte App, auch ohne Netz (Service Worker). Daten in Supabase (PostgreSQL
 | `19_feiertage_ch.js` | Feiertage aller 26 Kantone mit Regionen (SECO-Liste), Wahl der Region im Fenster «Feiertage» |
 | `20_tagessoll.js` | Tagessoll der Firma, von Admin und Büro festgelegt, gültig ab einem Monat |
 | `21_statuszeile.js` | Statuszeile unter dem Kopf in zwei Zeilen (Firma und Rolle, Hinweis) |
+| `22_kalk_gemeinsam.js` | Setzt `kalk_farbe.css` und `kalk_farbe.js` beim Öffnen in die Rechner-Seite ein (auch ohne Netz) |
 | `station.html` | Badge-Station (Stempeln mit Chip, auch offline) |
 | `stempel.html` | Stempeln per Handy |
 | `kalk_*.html` | Kalkulator-Seiten, laufen im iframe, Kommunikation per `postMessage` |
+| `kalk_farbe.css`, `kalk_farbe.js` | Gemeinsames Aussehen und Programm der Rechner Novacolor und Naturofloor |
 | `sw.js` | Service Worker: Offline-Cache. `CACHE` bei jeder Änderung erhöhen. |
 | `tests/` | Browser-Tests (Playwright), siehe `tests/README.md` |
 | `lib/` | Fremdbibliotheken und Schriften, lokal ausgeliefert (keine fremden Server), siehe `LIZENZEN-DRITTE.md` |

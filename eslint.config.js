@@ -62,6 +62,11 @@ module.exports = [
     rules: { "no-unused-vars": ["warn", { caughtErrors: "none" }] }
   },
   {
+    files: ["kalk_farbe.js"] /* gemeinsames Programm der Rechner Novacolor und Naturofloor; KF steht in der Seite */,
+    languageOptions: { ecmaVersion: 2022, sourceType: "script", globals: { ...globals.browser, KF: "readonly" } },
+    rules: { "no-unused-vars": ["warn", { vars: "local", args: "none", caughtErrors: "none" }] }
+  },
+  {
     files: ["tests/*.js", "eslint.config.js"],
     languageOptions: { ecmaVersion: 2022, sourceType: "commonjs", globals: { ...globals.node, ...globals.browser } },
     rules: { "no-unused-vars": ["warn", { caughtErrors: "none" }] }
