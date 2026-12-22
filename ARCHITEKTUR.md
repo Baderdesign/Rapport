@@ -1,11 +1,13 @@
 # Architektur und nächste Schritte
 
-## Heutiger Stand (v371, Dezember 2026)
+## Heutiger Stand (v373, Dezember 2026)
 
-- 17 klassische Skripte (`01_…` bis `17_…`), von `index.html` in fester Reihenfolge geladen
-  (`15_…`, `16_…` und `17_…` vor `14_start.js`). Sie teilen sich einen globalen Bereich: Funktionen und oberste
-  Variablen einer Datei sind in allen anderen sichtbar. 897 Funktionen liegen so auf oberster Ebene
-  (insgesamt 2506 Funktionen, 27 690 Zeilen in den Teilen 01–17).
+- 21 klassische Skripte (`01_…` bis `21_…`), von `index.html` in fester Reihenfolge geladen.
+  `19_feiertage_ch.js`, `20_tagessoll.js` und `21_statuszeile.js` kommen direkt nach `10_stunden.js`, weil
+  `13_regie_sicherung.js` beim Laden schon die Statuszeile und den Wochenrapport zeichnet; `15_…` bis `18_…`
+  kommen vor `14_start.js`. Die Skripte teilen sich einen globalen Bereich: Funktionen und oberste
+  Variablen einer Datei sind in allen anderen sichtbar. 926 Funktionen liegen so auf oberster Ebene
+  (insgesamt 2556 Funktionen, 28 636 Zeilen in den Teilen 01–21).
 - Keine Funktion ist länger als 150 Zeilen, keine Zeile länger als 120 Zeichen.
 - Zustand der App liegt in globalen Variablen (z. B. `state`, `user`, `sb`).
 - Seiten mit eigenem Skript: `station.html`, `stempel.html`, `kalk_*.html` (iframe, `postMessage`).
@@ -67,17 +69,18 @@ Ablauf und Grenzen: siehe `tests/README.md`.
 1. **Globaler Bereich:** Abhängigkeiten zwischen den Dateien sind nicht sichtbar; Namenskollisionen möglich.
    ESLint (`no-undef`) und die eindeutigen Kürzel der Teilfunktionen verringern das Risiko.
 2. **Grosse Dateien:** `08`, `10`, `11` haben je über 3500 Zeilen und mehrere Themen.
-3. **Testabdeckung:** 21 Browser-Tests decken die wichtigsten Abläufe ab. Regie, Abnahme, Login und Station
-   haben keinen eigenen Ablauf-Test. Der Vergleichstest führt rund zwei Drittel des Codes aus, prüft aber nur
-   «gleich wie vorher», nicht «richtig».
+3. **Testabdeckung:** 35 Browser-Tests decken die wichtigsten Abläufe ab (26 in `tests/run.js`, 9 in
+   `tests/zusatz.js`: Anmelden, Station, Jahreswechsel, Rechenregeln, Abnahme-PDF, Excel, Handy-Grösse).
+   Regie und Offerte haben noch keinen eigenen Ablauf-Test. Der Vergleichstest führt rund zwei Drittel des
+   Codes aus, prüft aber nur «gleich wie vorher», nicht «richtig».
 4. **Verschachtelung:** 26 Funktionen haben eine Komplexität über 20 (am höchsten 46: `abZipBaustellen`
    im Jahresarchiv und `oqSync` in der Offline-Warteschlange).
 5. **Seiten-Skripte** (`station.html`, `stempel.html`, `kalk_*.html`): noch `var`, nicht in ESLint;
-   Novacolor- und Naturofloor-Rechner teilen rund 2100 gleiche Zeilen.
+   Novacolor- und Naturofloor-Rechner teilen 1 440 gleiche Zeilen (jscpd, ab 50 Bausteinen).
 
 ## Empfohlener Weg zu Modulen (schrittweise, nicht in einem Zug)
 
-1. **Tests ausbauen:** pro Bereich mindestens ein Ablauf-Test (Regie, Abnahme, Offerte, Export, Station).
+1. **Tests ausbauen:** pro Bereich mindestens ein Ablauf-Test (noch offen: Regie, Offerte).
 2. **Abhängigkeiten sichtbar machen:** pro Datei aufschreiben, welche globalen Namen sie bereitstellt und nutzt
    (die ESLint-Konfiguration sammelt die bereitgestellten bereits automatisch).
 3. **Grosse Dateien nach Thema trennen** (z. B. `11_dateien_speicher.js` in Dateien, Fotos, Warteschlange,

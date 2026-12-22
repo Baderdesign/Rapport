@@ -103,12 +103,15 @@ function jszipQuelle() {
 }
 
 /* Neue Seite mit allen Attrappen.
- * opt: { url, rpc, rpcText, from, zeit, email, local, serviceWorker, echteBibliotheken }
+ * opt: { url, rpc, rpcText, from, zeit, email, local, serviceWorker, echteBibliotheken, supabaseQuelle, zeitzone }
+ * supabaseQuelle: eigene Supabase-Attrappe als Skript-Text (z. B. abgemeldet für Anmelden, Station)
+ * zeitzone: z. B. "Europe/Zurich", damit Datumstests auf jedem Rechner gleich laufen
  * from: Inhalt von Tabellen für sb.from(Tabelle), z. B. { sites: [{ nr, name }] } */
 async function neueSeite(browser, opt) {
   const ctx = await browser.newContext({
     viewport: { width: 430, height: 1200 },
-    serviceWorkers: opt.serviceWorker ? "allow" : "block"
+    serviceWorkers: opt.serviceWorker ? "allow" : "block",
+    timezoneId: opt.zeitzone
   });
   const page = await ctx.newPage();
   const fehler = [];
@@ -119,7 +122,10 @@ async function neueSeite(browser, opt) {
       if (u.includes("/lib/jspdf")) return r.fulfill({ contentType: "application/javascript", body: JSPDF_ATTRAPPE });
       if (u.includes("/lib/jszip")) return r.fulfill({ contentType: "application/javascript", body: jszipQuelle() });
       if (u.includes("/lib/supabase"))
-        return r.fulfill({ contentType: "application/javascript", body: supabaseAttrappe(opt.email || "hans@x.ch") });
+        return r.fulfill({
+          contentType: "application/javascript",
+          body: opt.supabaseQuelle || supabaseAttrappe(opt.email || "hans@x.ch")
+        });
     }
     if (u.startsWith(opt.url)) return r.continue();
     return r.fulfill({ status: 200, contentType: "text/plain", body: "" }); /* kein Internet in den Tests */

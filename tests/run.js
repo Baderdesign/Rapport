@@ -868,7 +868,8 @@ async function jahresabschluss(page) {
   let ok = 0,
     nok = 0;
   const filter = process.env.TEST_FILTER; /* nur Tests, deren Name diesen Text enthält */
-  for (const [name, fn] of TESTS.filter(([n]) => !filter || n.includes(filter))) {
+  const ALLE = TESTS.concat(require("./zusatz")); /* Zusatztests aus der Prüfung vom 19.12.2026 */
+  for (const [name, fn] of ALLE.filter(([n]) => !filter || n.includes(filter))) {
     const offen = [];
     const s = {
       seite: async (opt) => {

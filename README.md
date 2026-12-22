@@ -6,7 +6,7 @@ installierte App, auch ohne Netz (Service Worker). Daten in Supabase (PostgreSQL
 
 ## Aufbau
 
-- **Kein Build-Schritt.** Klassische Skripte, die `index.html` der Reihe nach lädt (`01_…` bis `17_…`).
+- **Kein Build-Schritt.** Klassische Skripte, die `index.html` der Reihe nach lädt (`01_…` bis `21_…`).
   Alle Funktionen liegen im gemeinsamen globalen Bereich; die Reihenfolge der Dateien ist wichtig.
 - **Fenster:** jedes Fenster ist eine Funktion `openX()` mit benannten Teilfunktionen und einem Objekt `ctx`
   für den gemeinsamen Zustand; keine Funktion ist länger als 150 Zeilen (siehe `ARCHITEKTUR.md`).
@@ -35,6 +35,10 @@ installierte App, auch ohne Netz (Service Worker). Daten in Supabase (PostgreSQL
 | `15_uebertrag.js` | Laufende Baustellen: Übertrag der Stunden ins neue Jahr (Jahresabschluss, Auswertung, Rapport, Soll/Ist) |
 | `16_abschluss_frist.js` | Jahresabschluss in zwei Schritten: Start mit Nachfrist, Hinweis für alle, Fertigstellen danach |
 | `17_farbprodukte.js` | Eigene Farbprodukte der Firma im Farbverbrauch-Rechner (`fpRechner`), Verwaltung mit Merkblatt-PDF (`openFarbprodukte`) |
+| `18_feiertag_knopf.js` | Knopf «Feiertag» im Wochenrapport an gesetzlichen Feiertagen (Montag bis Freitag) |
+| `19_feiertage_ch.js` | Feiertage aller 26 Kantone mit Regionen (SECO-Liste), Wahl der Region im Fenster «Feiertage» |
+| `20_tagessoll.js` | Tagessoll der Firma, von Admin und Büro festgelegt, gültig ab einem Monat |
+| `21_statuszeile.js` | Statuszeile unter dem Kopf in zwei Zeilen (Firma und Rolle, Hinweis) |
 | `station.html` | Badge-Station (Stempeln mit Chip, auch offline) |
 | `stempel.html` | Stempeln per Handy |
 | `kalk_*.html` | Kalkulator-Seiten, laufen im iframe, Kommunikation per `postMessage` |

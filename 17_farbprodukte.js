@@ -17,7 +17,8 @@ function fpName(p) {
 }
 /* «2,5 l und 12,5 l» */
 function fpGebindeText(arr, einheit) {
-  const t = (arr || []).map(function (g) {
+  /* Schutz: gebinde_l ist in der Datenbank eine Zahlenliste, alles andere gilt als leer */
+  const t = (Array.isArray(arr) ? arr : []).map(function (g) {
     return fvNf(+g, 2) + " " + einheit;
   });
   return t.length > 1 ? t.slice(0, -1).join(", ") + " und " + t[t.length - 1] : t.join("");

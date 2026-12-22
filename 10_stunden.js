@@ -19,9 +19,10 @@ var MNAME = [
     "Dezember"
   ],
   WDS = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
-/* Gesetzliche Feiertage Kanton Zürich (bezahlt, Tagessoll = 0). Feste Liste für 2026/2027, für andere Jahre aus dem
-   Ostersonntag berechnet. Quelle: zh.ch (Ruhetags- und Ladenöffnungsgesetz): 9 gesetzliche Feiertage. Nicht gesetzlich
-   und darum nicht enthalten: Berchtoldstag, Sechseläuten, Knabenschiessen, Fasnachtsmontag. */
+/* Gesetzliche Feiertage (bezahlt, Tagessoll = 0) für Zürich, Aargau, Zug und Obwalden; die übrigen 22 Kantone und
+   die Regionen (Bezirke, Gemeinden) fügt 19_feiertage_ch.js dazu. Codes «MM-TT» oder «e±n» (Tage ab Ostersonntag),
+   jedes Jahr neu berechnet. Zürich, Quelle zh.ch (Ruhetags- und Ladenöffnungsgesetz): 9 gesetzliche Feiertage;
+   nicht gesetzlich und darum nicht enthalten: Berchtoldstag, Sechseläuten, Knabenschiessen, Fasnachtsmontag. */
 var KANTONE = {
   ZH: {
     n: "Zürich",
@@ -126,7 +127,7 @@ function easterSunday(y) {
 function feierList(y, kt) {
   return fchListe(y, kt || kanton()); /* alle Kantone und Regionen: 19_feiertage_ch.js */
 }
-var TAGSOLL = 480; /* wie im Original-Formular: 8.00 Std. pro Arbeitstag */
+var TAGSOLL = 480; /* 8.00 Std. pro Arbeitstag, wenn die Firma kein eigenes Tagessoll hat (20_tagessoll.js) */
 /* Sechseläuten / Knabenschiessen sind im Kanton Zürich nicht gesetzlich;
    nur auf true setzen, wenn der Betrieb sie bezahlt */
 var HALBTAGE = false;

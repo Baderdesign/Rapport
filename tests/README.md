@@ -37,6 +37,26 @@ Einzelne Tests: `TEST_FILTER=Feiertag npm test` (Teil des Namens).
 | Laufende Baustelle | Übertrag im Abschluss, in der Auswertung, im Baustellenrapport und bei Soll/Ist |
 | Seiten laden | Station, Stempeln und Kalkulatoren laden ohne JavaScript-Fehler |
 | Bibliotheken | Bibliotheken und Schriften kommen aus dem eigenen Projekt; das echte jsPDF erzeugt ein PDF, pdf.js liest es |
+| Feiertag-Knopf | nur am Feiertag (Montag bis Freitag), markiert den Tag ohne Stunden, Jahreskonto unverändert |
+| Feiertage aller Kantone | Näfelser Fahrt, Genfer Bettag, Bettagsmontag, Neuenburg nur Montag, Stephanstag Appenzell, Solothurn 1. Mai halb, Aargau mit Bezirk |
+| Region und Tagessoll | Region und Tagessoll aus der Datenbank; Region nur Admin, Tagessoll Admin und Büro; Kantonswechsel löscht die Region |
+| Statuszeile | Firma «Theo Fischer Malergeschäft GmbH» ohne Baustellen: zwei Zeilen, nichts läuft bei 390 px über den Rand |
+| Jahres-PDF | negative Ferienwerte mit Minus (früher z. B. «-3.0-15» statt «-2.15») |
+
+Zusatztests in `zusatz.js` (aus der Prüfung vom 19.12.2026):
+
+| Test | Ablauf |
+|---|---|
+| Anmelden, Registrieren, temporärer Zugang | zu kurzes und falsches Passwort; neue Firma mit Kanton; Firmen-Code «abc 123» wird ABC-123; falsche und richtige PIN |
+| Station | Baustelle wählen, Chip, Einstempeln, Pause, Feierabend, unbekannter und gesperrter Chip, ohne Netz in der Warteschlange |
+| Jahreswechsel KW 53 | Woche 28.12.2026–01.01.2027, Jahreskonto über den Jahreswechsel, Dienstag-Erinnerung KW 52/53, Hinweis Neujahr |
+| Rechenregeln | gegen `referenz.json`: Kalenderwochen 2000–2040, Ostern 1900–2100, Std.Min, Zeiteingabe, Feiertage 2027 aller Kantone und Regionen, Soll Zürich |
+| Abnahme-PDF | mit dem echten jsPDF: gültiges PDF mit Mängeln, Frist und Sonderzeichen |
+| Excel | mit der echten JSZip: Datei lesbar, 4 Blätter, Zahlen als Zahlen, Sonderzeichen |
+| Handy 390 px | jedes Fenster (Admin, Mitarbeiter) und 5 Seiten: nichts breiter als der Bildschirm |
+
+`referenz.json` stammt nicht aus der App: Kalenderwochen und Ostern aus Python (`datetime`, `dateutil`), Feiertage
+für ZH, ZG und OW aus der Python-Bibliothek `holidays`, für die übrigen Kantone aus der SECO-Liste (Stand 12.12.2024).
 
 ## Vergleichstest (bei Umbauten)
 
@@ -63,6 +83,7 @@ node tests/vergleich.js vorher.jsonl nachher.jsonl
 ## Grenzen
 
 - Die Datenbank-Funktionen (SQL) werden hier nicht geprüft, nur die App.
-- Die PDFs werden nicht inhaltlich geprüft (jsPDF ist eine Attrappe), nur ob und welche PDFs entstehen.
-- `station.html` und `stempel.html` werden nur auf fehlerfreies Laden geprüft.
-- Neue Tests: in `run.js` einen Eintrag in `TESTS` ergänzen.
+- Die meisten PDFs werden nicht inhaltlich geprüft (jsPDF ist eine Attrappe), nur ob und welche PDFs entstehen.
+  Ausnahmen: Abnahme-PDF (echtes jsPDF) und die Minuswerte im Jahres-PDF.
+- `stempel.html` wird nur auf fehlerfreies Laden geprüft; der NFC-Leser der Station nicht (Chip von Hand).
+- Neue Tests: in `run.js` einen Eintrag in `TESTS` ergänzen oder in `zusatz.js` in die Liste am Schluss.

@@ -1,5 +1,5 @@
 /* ESLint-Regeln für den Wochenrapport.
- * Die Teile 01–15 sind klassische Skripte mit gemeinsamem globalem Bereich. Damit ESLint Namen aus
+ * Die Teile 01–21 sind klassische Skripte mit gemeinsamem globalem Bereich. Damit ESLint Namen aus
  * anderen Dateien kennt, werden alle obersten Deklarationen der Teile hier automatisch gesammelt.
  * Start im Projektordner:  npm install  und dann  npm run lint */
 "use strict";
