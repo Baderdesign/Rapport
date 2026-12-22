@@ -173,7 +173,7 @@ var HERO_L = "startbild.jpg",
   HERO_R = "startbild_feiertag.jpg"; /* Start- und Feiertagsbild als eigene Dateien */
 var MON2 = ["JAN", "FEB", "MÄR", "APR", "MAI", "JUN", "JUL", "AUG", "SEP", "OKT", "NOV", "DEZ"];
 function dienstIcon(kw) {
-  /* oberer Teil des Fensters: Logo «Bader Digital» mit goldenem Schimmer */
+  /* oberer Teil des Fensters: Logo «Bader Design» mit goldenem Schimmer */
   return (
     '<svg viewBox="0 0 644 456" role="img" aria-label="Rapport Abgabe KW ' +
     kw +
@@ -195,24 +195,24 @@ function feierIcon(dt) {
     '" xmlns="http://www.w3.org/2000/svg"><defs>' +
     '<linearGradient id="fiGo" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fbdd98"/><stop ' +
     'offset="1" stop-color="#eec675"/></linearGradient>' +
-    '<linearGradient id="fiNa" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0c0b3b"/><stop ' +
-    'offset="1" stop-color="#1a103d"/></linearGradient>' +
+    '<linearGradient id="fiNa" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0e0f13"/><stop ' +
+    'offset="1" stop-color="#0e0f13"/></linearGradient>' +
     '<linearGradient id="fiTx" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbe3a0"/><stop ' +
     'offset="1" stop-color="#d9ab4e"/></linearGradient></defs>' +
     '<image href="' +
     HERO_R +
     '" width="644" height="456"/>' +
-    '<rect x="296" y="205" width="52" height="24" fill="url(#fiGo)"/><rect x="281" y="235" width="82" ' +
-    'height="58" fill="url(#fiNa)"/>' +
-    '<text x="321" y="226" text-anchor="middle" font-family="' +
+    '<rect x="295" y="120" width="75" height="21" fill="url(#fiGo)"/><rect x="294" y="147" width="77" ' +
+    'height="51" fill="url(#fiNa)"/>' +
+    '<text x="332.5" y="137" text-anchor="middle" font-family="' +
     f +
-    '" font-weight="800" font-size="24" textLength="42" lengthAdjust="spacingAndGlyphs" fill="#10153a">' +
+    '" font-weight="800" font-size="18" textLength="36" lengthAdjust="spacingAndGlyphs" fill="#10153a">' +
     mo +
     "</text>" +
-    '<text x="321" y="285" text-anchor="middle" font-family="' +
+    '<text x="332.5" y="190" text-anchor="middle" font-family="' +
     f +
-    '" font-weight="800" font-size="64" ' +
-    (d.length > 1 ? 'textLength="64" lengthAdjust="spacingAndGlyphs" ' : "") +
+    '" font-weight="800" font-size="50" ' +
+    (d.length > 1 ? 'textLength="52" lengthAdjust="spacingAndGlyphs" ' : "") +
     'fill="url(#fiTx)">' +
     d +
     "</text></svg>"
