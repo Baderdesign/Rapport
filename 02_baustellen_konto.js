@@ -279,6 +279,7 @@ async function pullSites() {
         } catch (e) {
           logFehler("02_baustellen_konto pullSites", e);
         }
+        await Promise.all([fchPull(), tsPull()]); /* Region und Tagessoll der Firma (19, 20) */
         try {
           const sq = await sb.rpc("firma_spesen");
           if (!sq.error && typeof sq.data === "string") {
@@ -429,7 +430,7 @@ function renderSitesInfo() {
     parts.push(
       ed ? "Noch keine Baustellen. Tippe auf «+ Baustelle hinzufügen»." : "Noch keine Baustellen in der Liste."
     );
-  $("sitesInfo").textContent = parts.join(" · ");
+  statusZeile(parts, !!(user && m));
 }
 
 function setSync() {

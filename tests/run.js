@@ -343,6 +343,10 @@ const TESTS = [
   ["Farbprodukte: Produkt wählen füllt Ergiebigkeit und Gebinde, eigene Werte kommen zurück (SQL 13)", testFarbWahl],
   ["Farbprodukte: Admin legt Produkt mit Merkblatt an, Werte aus dem PDF", testFarbNeu],
   ["Feiertag-Knopf: nur am Feiertag, markiert den Tag ohne Stunden, zählt nicht doppelt", testFeiertagKnopf],
+  ["Feiertage aller Kantone: Sonderregeln, Regionen, halbe Tage, Registrierung", testFeiertageCH],
+  ["Region und Tagessoll der Firma: Admin und Büro, gilt ab Monat, Kantonswechsel (SQL 14)", testFirmaTagessoll],
+  ["Statuszeile: zwei Zeilen, nichts läuft am Handy über den Rand", testStatuszeile],
+  ["Jahres-PDF: negative Ferienwerte mit Minus", testJahrPdfMinus],
   [
     "Laufende Baustelle: Übertrag im Abschluss, in der Auswertung, im Rapport und bei Soll/Ist",
     async (s) => {
@@ -942,4 +946,198 @@ async function testFeiertagKnopf(s) {
   const zur = await page.evaluate(() => window.state.days[4][0].typ || "");
   pruefe(zur === "", "Nochmals tippen setzt zurück: " + zur);
   pruefe(fehler.length === 0, "Programmfehler: " + fehler.join(" | "));
+}
+
+/* Feiertage aller Kantone (19_feiertage_ch.js): Sonderregeln, Regionen, halbe Tage, Liste bei der Registrierung */
+async function testFeiertageCH(s) {
+  const { page, fehler } = await s.seite({ zeit: "2026-12-23T09:00:00+01:00", local: { "wr2:name": "Hans Muster" } });
+  await warte(page, 2000);
+  const r = await page.evaluate(() => {
+    const L = (y, kt) => window.feierList(y, kt).map((f) => f[0] + (f[2] ? "h" : ""));
+    const hat = (y, kt, md) => L(y, kt).includes(md);
+    const anz = {};
+    Object.keys(window.KANTONE).forEach((k) => (anz[k] = L(2027, k).length));
+    localStorage.setItem("wr2:kt", "SO");
+    const so = {
+      feier: window.feierDay(new Date(2026, 4, 1), 100),
+      knopf: window.ftName(new Date(2026, 4, 1)),
+      std: window.fchStd(new Date(2026, 4, 1), ["05-01", "Tag der Arbeit", "h"])
+    };
+    localStorage.setItem("wr2:kt", "AG");
+    const agOhne = L(2027, "AG").length;
+    localStorage.setItem("wr2:rg", "baden");
+    const agBaden = { fronl: window.feiertag(new Date(2027, 4, 27)), n: L(2027, "AG").length };
+    localStorage.setItem("wr2:rg", "gibtsnicht");
+    const agFalsch = L(2027, "AG").length;
+    const reg = document.getElementById("regKt");
+    return {
+      anz,
+      zahl: Object.keys(window.KANTONE).length,
+      fahrt26: hat(2026, "GL", "04-09"),
+      fahrt27: hat(2027, "GL", "04-01"),
+      jeune: hat(2026, "GE", "09-10"),
+      bettmo: hat(2026, "VD", "09-21"),
+      ne23: hat(2023, "NE", "01-02"),
+      ne27: hat(2027, "NE", "01-02"),
+      ai26: hat(2026, "AI", "12-26") /* Samstag: nicht drei Ruhetage */,
+      ai29: hat(2029, "AI", "12-26") /* Mittwoch */,
+      ar29: hat(2029, "AR", "12-26"),
+      ar34: hat(2034, "AR", "12-26") /* Weihnachten Montag */,
+      zh: JSON.stringify(L(2027, "ZH")),
+      so,
+      agOhne,
+      agBaden,
+      agFalsch,
+      reg: { n: reg.options.length, wert: reg.value }
+    };
+  });
+  pruefe(r.zahl === 26, "26 Kantone: " + r.zahl);
+  const fehlt = Object.keys(r.anz).filter((k) => r.anz[k] < 5 || r.anz[k] > 10);
+  pruefe(!fehlt.length, "Anzahl Feiertage 2027 pro Kanton unplausibel: " + JSON.stringify(r.anz));
+  pruefe(r.fahrt26 && r.fahrt27, "Näfelser Fahrt 9.4.2026 / 1.4.2027: " + r.fahrt26 + " / " + r.fahrt27);
+  pruefe(r.jeune && r.bettmo, "Genfer Bettag 10.9.2026, Bettagsmontag 21.9.2026: " + r.jeune + " / " + r.bettmo);
+  pruefe(r.ne23 && !r.ne27, "Neuenburg 2.1. nur am Montag: " + r.ne23 + " / " + r.ne27);
+  pruefe(!r.ai26 && r.ai29 && r.ar29 && !r.ar34, "Stephanstag Appenzell: " + JSON.stringify(r));
+  const zh = '["01-01","03-26","03-29","05-01","05-06","05-17","08-01","12-25","12-26"]';
+  pruefe(r.zh === zh, "Zürich 2027 unverändert: " + r.zh);
+  pruefe(
+    r.so.feier === 240 && r.so.knopf === "" && r.so.std === "4.00",
+    "Solothurn 1. Mai halb: " + JSON.stringify(r.so)
+  );
+  pruefe(r.agOhne === 5 && r.agBaden.n === 9 && r.agBaden.fronl === "Fronleichnam", "Aargau: " + JSON.stringify(r));
+  pruefe(r.agFalsch === 5, "Unbekannte Region: nur die überall gültigen Tage: " + r.agFalsch);
+  pruefe(r.reg.n === 26 && r.reg.wert === "ZH", "Registrierung: " + JSON.stringify(r.reg));
+  pruefe(fehler.length === 0, "Programmfehler: " + fehler.join(" | "));
+}
+
+/* Region und Tagessoll der Firma (19, 20, SQL 14) */
+function rpcFirma(rolle, firma) {
+  return `window.__rpc = new Proxy({ my_member: [{ firma: "${firma || "f1"}", rolle: "${rolle}" }],
+    ist_betreiber: false, abo_status: null, st_cfg_get: 60, firma_kanton: "AG", firma_region: "baden",
+    firma_tagessoll_liste: [{ ab: "2027-01-01", minuten: 510 }],
+    firma_kanton_set: function (a) { return a.p_kanton; },
+    firma_region_set: function (a) { return a.p_region || null; },
+    firma_tagessoll_set: function () { return null; } },
+    { get: function (t, k) { return k in t ? t[k] : []; }, has: function () { return true; } });`;
+}
+async function testFirmaTagessoll(s) {
+  for (const rolle of ["admin", "buero", "mitarbeiter"]) {
+    const { page } = await s.seite({ rpcText: rpcFirma(rolle), zeit: "2026-12-23T09:00:00+01:00" });
+    await warte(page, 2500);
+    const r = await page.evaluate(() => {
+      window.openFeiertage(2027);
+      const rs = document.querySelector('select[aria-label="Region"]');
+      const zeile = [...document.querySelectorAll("#feier .srow")][0];
+      return {
+        fronl: window.feiertag(new Date(2027, 4, 27)),
+        alt: window.tagSollAm(new Date(2026, 11, 28)),
+        neu: window.sollDay(new Date(2027, 0, 4), 100),
+        halb: window.feierDay(new Date(2027, 0, 1), 50),
+        region: rs ? rs.value + (rs.disabled ? " gesperrt" : "") : "",
+        feld: !!document.querySelector('#feier input[aria-label="Neues Tagessoll in Std.Min"]'),
+        std: zeile ? zeile.querySelector(".h").textContent : "",
+        text: document.querySelector("#feier .tsfeld p").textContent,
+        lesen: ["8.30", "8,30", "8.3", "13", "8.75", "", "0.30"].map((t) => String(window.tsLesen(t)))
+      };
+    });
+    pruefe(r.fronl === "Fronleichnam" && r.region.startsWith("baden"), rolle + ": Region Baden: " + JSON.stringify(r));
+    pruefe(r.region.endsWith("gesperrt") === (rolle !== "admin"), rolle + ": Region nur Admin: " + r.region);
+    pruefe(r.alt === 480 && r.neu === 510 && r.halb === 255, rolle + ": Tagessoll ab 1.1.2027: " + JSON.stringify(r));
+    pruefe(r.std === "8.30" && /8\.00 Std/.test(r.text), rolle + ": Anzeige: " + r.std + " / " + r.text);
+    pruefe(/Geplant: ab 01\.01\.2027: 8\.30/.test(r.text), rolle + ": geplante Änderung: " + r.text);
+    pruefe(r.feld === (rolle !== "mitarbeiter"), rolle + ": Eingabe nur Admin und Büro: " + r.feld);
+    pruefe(r.lesen.join() === "510,510,510,NaN,NaN,null,NaN", "Std.Min lesen: " + r.lesen.join());
+    if (rolle === "mitarbeiter") continue;
+    const r2 = await page.evaluate(async () => {
+      document.querySelector('#feier input[aria-label="Neues Tagessoll in Std.Min"]').value = "8.15";
+      document.querySelector('#feier select[aria-label="Gilt ab"]').value = "2027-02-01";
+      [...document.querySelectorAll("#feier .tsrow button")][0].click();
+      await new Promise((ok) => setTimeout(ok, 400));
+      const set = window.__calls.filter((c) => c[0] === "firma_tagessoll_set").map((c) => c[1]);
+      const ohne = window.__calls.filter((c) => c[0] === "firma_region_set").length;
+      let kt = null;
+      if (window.isAdmin()) {
+        const sel = document.querySelector('select[aria-label="Kanton"]');
+        sel.value = "ZH";
+        sel.dispatchEvent(new Event("change"));
+        await new Promise((ok) => setTimeout(ok, 400));
+        kt = window.__calls.filter((c) => c[0] === "firma_region_set").map((c) => c[1]);
+      }
+      return { set, ohne, kt, monate: document.querySelector('#feier select[aria-label="Gilt ab"]').options.length };
+    });
+    pruefe(
+      r2.set.length === 1 && r2.set[0].p_ab === "2027-02-01" && r2.set[0].p_min === 495,
+      "Speichern: " + JSON.stringify(r2)
+    );
+    pruefe(r2.ohne === 0, "Region nicht ungefragt geändert: " + r2.ohne);
+    if (rolle === "admin")
+      pruefe(JSON.stringify(r2.kt) === '[{"p_region":""}]', "Kantonswechsel löscht Region: " + JSON.stringify(r2.kt));
+  }
+}
+
+/* Statuszeile (21_statuszeile.js): Admin ohne Baustellen, 390 px breit, nichts läuft über den Rand */
+async function testStatuszeile(s) {
+  const rpcText = rpcFirma("admin", "Theo Fischer Malergeschäft GmbH");
+  const { page } = await s.seite({ rpcText, zeit: "2026-12-23T09:00:00+01:00" });
+  await page.setViewportSize({ width: 390, height: 900 });
+  await warte(page, 2500);
+  const r = await page.evaluate(() => {
+    const b = document.getElementById("sitesInfo"),
+      t = document.createRange();
+    t.selectNodeContents(b);
+    return {
+      z1: (b.querySelector(".sz1") || {}).textContent || "",
+      z2: (b.querySelector(".sz2") || {}).textContent || "",
+      ueber: Math.round(t.getBoundingClientRect().right - b.getBoundingClientRect().right),
+      seite: document.documentElement.scrollWidth - document.documentElement.clientWidth
+    };
+  });
+  pruefe(
+    r.z1 === "Firma Theo Fischer Malergeschäft GmbH · Administrator" && /Noch keine Baustellen/.test(r.z2),
+    "Zeilen: " + JSON.stringify(r)
+  );
+  pruefe(r.ueber <= 0 && r.seite <= 0, "Läuft über den Rand: " + JSON.stringify(r));
+}
+
+/* Jahres-PDF: negative Werte mit Minus (Ferien Vorjahr, Ferien-Korrektur) */
+async function testJahrPdfMinus(s) {
+  const e = { nr: "26-001", obj: "Test", obj2: "", von: "7.00", bis: "16.00", pause: "60" };
+  const { page } = await s.seite({
+    zeit: "2026-12-16T10:00:00+01:00",
+    local: {
+      "wr2:name": "Hans Muster",
+      "wr2:w:2026-03-02": JSON.stringify({ days: { d0: [e] }, sp: {}, sig: null, name: "Hans Muster" }),
+      "wr2:mon:2026-03": JSON.stringify({ k3: "-5.30" }),
+      "wr2:jahr:2026": JSON.stringify({ fv: "-2.15" })
+    },
+    rpc: { my_member: [{ firma: "f1", rolle: "mitarbeiter" }] }
+  });
+  await warte(page, 2500);
+  const r = await page.evaluate(() => {
+    const texte = [];
+    const alt = window.jspdf.jsPDF;
+    window.jspdf.jsPDF = function () {
+      const d = alt.apply(this, arguments);
+      return new Proxy(d, {
+        get: (t, k) =>
+          k === "text"
+            ? function (s) {
+                texte.push(String(s));
+                return t.text.apply(t, arguments);
+              }
+            : t[k]
+      });
+    };
+    const R = window.jahrCalc(2026);
+    window.buildJahrPdf(R, "Hans Muster", "Bader");
+    return { texte, fv: R.fv, k3: R.yr.k3, total: window.hmS(R.fv + R.fg) };
+  });
+  pruefe(r.k3 === -330 && r.fv === -135, "Werte: " + JSON.stringify({ k3: r.k3, fv: r.fv }));
+  pruefe(
+    r.texte.includes("-5.30") && r.texte.includes("-2.15"),
+    "Minus im PDF: " + r.texte.filter((t) => /^-/.test(t))
+  );
+  pruefe(r.texte.includes(r.total), "Ferienguthaben total " + r.total + " im PDF");
+  const kaputt = r.texte.filter((t) => /\d-\d/.test(t)); /* früher z. B. «-3.0-15» statt «-2.15» */
+  pruefe(!kaputt.length, "Falsch geschriebene Minuswerte im PDF: " + kaputt.join(", "));
 }

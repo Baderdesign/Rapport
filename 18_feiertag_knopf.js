@@ -11,7 +11,7 @@ ABS_T[FT_TYP] = "Feiertag";
 /* Name des Feiertags an diesem Datum, sonst "" */
 function ftName(dt) {
   try {
-    return feiertag(dt) || "";
+    return fchHalb(dt) ? "" : feiertag(dt) || ""; /* halber Feiertag (19): Vormittag wird gearbeitet */
   } catch (e) {
     logFehler("18_feiertag_knopf ftName", e);
     return "";

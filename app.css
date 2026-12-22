@@ -1980,10 +1980,41 @@ body:not(.buero) #bilanzBtn {
   display: block;
   text-align: center;
   margin: 0;
-  white-space: nowrap;
+  white-space: normal;
   font-size: 0.75rem;
   line-height: 1.25;
   color: var(--muted);
+}
+#sitesInfo .sz1,
+#sitesInfo .sz2 {
+  display: block;
+}
+#sitesInfo .sz1 {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fchreg,
+.tsfeld {
+  margin: 8px 0;
+}
+.fchreg select {
+  width: 100%;
+}
+.tsfeld p {
+  margin: 0 0 6px;
+}
+.tsrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.tsrow input {
+  width: 6em;
+}
+.tsrow select {
+  flex: 1 1 10em;
 }
 .o2add {
   margin-left: 8px;

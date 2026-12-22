@@ -124,20 +124,7 @@ function easterSunday(y) {
   return new Date(y, mo - 1, dy);
 }
 function feierList(y, kt) {
-  const K = KANTONE[kt || kanton()],
-    e = easterSunday(y),
-    md = function (dt) {
-      return pad(dt.getMonth() + 1) + "-" + pad(dt.getDate());
-    };
-  return K.r
-    .map(function (r) {
-      let c = r[0];
-      if (c.charAt(0) === "e") c = md(addDays(e, parseInt(c.slice(1), 10)));
-      return [c, r[1]];
-    })
-    .sort(function (a, b) {
-      return a[0] < b[0] ? -1 : 1;
-    });
+  return fchListe(y, kt || kanton()); /* alle Kantone und Regionen: 19_feiertage_ch.js */
 }
 var TAGSOLL = 480; /* wie im Original-Formular: 8.00 Std. pro Arbeitstag */
 /* Sechseläuten / Knabenschiessen sind im Kanton Zürich nicht gesetzlich;
@@ -156,7 +143,7 @@ function halbtag(dt) {
 function sollDay(dt, pct) {
   const w = dt.getDay();
   if (w < 1 || w > 5) return 0;
-  return Math.round((TAGSOLL * pct) / 100);
+  return Math.round((tagSollAm(dt) * pct) / 100); /* Tagessoll der Firma: 20_tagessoll.js */
 }
 function absSoll(dt, pct) {
   return sollDay(dt, pct) - feierDay(dt, pct);
@@ -164,7 +151,12 @@ function absSoll(dt, pct) {
 function feierDay(dt, pct) {
   const w = dt.getDay();
   if (w < 1 || w > 5) return 0;
-  return feiertag(dt) ? Math.round((TAGSOLL * pct) / 100) : halbtag(dt) ? Math.round((TAGSOLL * pct) / 200) : 0;
+  const s = tagSollAm(dt);
+  return feiertag(dt)
+    ? Math.round((s * pct) / (fchHalb(dt) ? 200 : 100))
+    : halbtag(dt)
+      ? Math.round((s * pct) / 200)
+      : 0;
 }
 function feiertag(dt) {
   const k = pad(dt.getMonth() + 1) + "-" + pad(dt.getDate()),
@@ -929,7 +921,7 @@ function jahrPdfFerien(R, pos, YR, yTop) {
   pos.doc.text("Ferienkontrolle", pos.mx + 1, pos.y + 4.2);
   pos.doc.text("Ferienguthaben Vorjahr", pos.mx + pos.cg + 1, pos.y + 4.2);
   pos.doc.setFont("helvetica", "normal");
-  pos.doc.text(hm(R.fv), pos.x0 + pos.cm - 1.2, pos.y + 4.2, { align: "right" });
+  pos.doc.text(hmS(R.fv), pos.x0 + pos.cm - 1.2, pos.y + 4.2, { align: "right" });
   pos.doc.setFont("helvetica", "bold");
   pos.doc.text("Ferienguthaben nach GAV", pos.x0 + pos.cm + 1, pos.y + 4.2);
   pos.doc.setFont("helvetica", "normal");
@@ -937,7 +929,7 @@ function jahrPdfFerien(R, pos, YR, yTop) {
   pos.doc.setFont("helvetica", "bold");
   pos.doc.text("Ferienguthaben total", pos.x0 + 5 * pos.cm + 1, pos.y + 4.2);
   pos.doc.setFont("helvetica", "normal");
-  pos.doc.text(hm(R.fv + R.fg), pos.x0 + 7.6 * pos.cm, pos.y + 4.2, { align: "right" });
+  pos.doc.text(hmS(R.fv + R.fg), pos.x0 + 7.6 * pos.cm, pos.y + 4.2, { align: "right" });
   pos.doc.setFont("helvetica", "bold");
   pos.doc.text("Ferien bezogen", pos.x0 + 8 * pos.cm, pos.y + 4.2);
   pos.doc.setFont("helvetica", "normal");
@@ -945,7 +937,7 @@ function jahrPdfFerien(R, pos, YR, yTop) {
   pos.doc.setFont("helvetica", "bold");
   pos.doc.text("Ferien (Korrekturen)", pos.x0 + 10.6 * pos.cm, pos.y + 4.2);
   pos.doc.setFont("helvetica", "normal");
-  pos.doc.text(hm(YR.k3), pos.x0 + 12 * pos.cm + pos.cj - 1.2, pos.y + 4.2, { align: "right" });
+  pos.doc.text(hmS(YR.k3), pos.x0 + 12 * pos.cm + pos.cj - 1.2, pos.y + 4.2, { align: "right" });
   pos.y += 6.2;
   pos.doc.setLineWidth(0.5);
   pos.doc.rect(pos.mx, yTop - 5, pos.tw, pos.y - yTop + 5);
@@ -2883,6 +2875,7 @@ function openFeiertage(y) {
     } catch (e) {
       /* Gerätespeicher gesperrt: der bisherige Kanton bleibt */
     }
+    await fchRegionWeg(); /* Region gehört zum alten Kanton */
     openFeiertage(y);
   });
   var ktInfo = el("small", {
@@ -2906,6 +2899,8 @@ function openFeiertage(y) {
     }),
     ktSel,
     ktInfo,
+    fchFeld(y),
+    tsFeld(y),
     list,
     foot,
     el("div", { "class": "actions" }, [pv, nx, cl])
@@ -2925,9 +2920,10 @@ function openFeiertage(y) {
     if (!we) n++;
     const t = el("div", { "class": "t" });
     t.appendChild(el("b", { text: pad(dt.getDate()) + "." + pad(dt.getMonth() + 1) + "." + y + "  " + f[1] }));
-    t.appendChild(el("small", { text: WD[dt.getDay()] + (we ? " · fällt aufs Wochenende" : " · bezahlt, Soll 0") }));
+    const zu = we ? " · fällt aufs Wochenende" : f[2] === "h" ? " · halber Tag, ab Mittag" : " · bezahlt, Soll 0";
+    t.appendChild(el("small", { text: WD[dt.getDay()] + zu }));
     list.appendChild(
-      el("div", { "class": "srow", role: "listitem" }, [t, el("div", { "class": "h", text: we ? "–" : "8.00" })])
+      el("div", { "class": "srow", role: "listitem" }, [t, el("div", { "class": "h", text: fchStd(dt, f) })])
     );
   });
   foot.textContent = n + " Feiertage unter der Woche, " + feierList(y).length + " gesetzliche insgesamt.";
