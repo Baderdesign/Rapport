@@ -1456,8 +1456,6 @@ function stempelDrawAll(ctx) {
 }
 
 /* ---------- Offerte ohne Preise und Stundenvorgabe pro Baustelle ---------- */
-var PDFJS_URL = "lib/pdfjs-3.11.174/pdf.min.js",
-  PDFJS_WORKER = "lib/pdfjs-3.11.174/pdf.worker.min.js";
 var OFF_LONG = 1800,
   OFF_MAXP = 12,
   OFF_MAXCHARS = 5400000;
@@ -2248,14 +2246,7 @@ async function offEditAddFiles(ctx, list) {
       break;
     }
     if (/pdf/i.test(file.type) || /\.pdf$/i.test(file.name || "")) {
-      await expLoad(PDFJS_URL, function () {
-        return window.pdfjsLib;
-      });
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
-      const pdf = await window.pdfjsLib.getDocument({
-        data: await file.arrayBuffer(),
-        isEvalSupported: false /* Schutz vor CVE-2024-4367 (pdf.js 3.x): kein eval beim Lesen fremder PDFs */
-      }).promise;
+      const pdf = await pdfOeffnen(file); /* pdf.js 6: 23_pdfjs.js */
       for (let p = 1; p <= pdf.numPages; p++) {
         if (ctx.pages.length >= OFF_MAXP) {
           ctx.say("Es sind höchstens " + OFF_MAXP + " Seiten möglich. Weitere wurden nicht geladen.", "bad");

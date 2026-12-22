@@ -6,7 +6,7 @@ installierte App, auch ohne Netz (Service Worker). Daten in Supabase (PostgreSQL
 
 ## Aufbau
 
-- **Kein Build-Schritt.** Klassische Skripte, die `index.html` der Reihe nach lädt (`01_…` bis `22_…`).
+- **Kein Build-Schritt.** Klassische Skripte, die `index.html` der Reihe nach lädt (`01_…` bis `23_…`).
   Alle Funktionen liegen im gemeinsamen globalen Bereich; die Reihenfolge der Dateien ist wichtig.
 - **Fenster:** jedes Fenster ist eine Funktion `openX()` mit benannten Teilfunktionen und einem Objekt `ctx`
   für den gemeinsamen Zustand; keine Funktion ist länger als 150 Zeilen (siehe `ARCHITEKTUR.md`).
@@ -40,6 +40,7 @@ installierte App, auch ohne Netz (Service Worker). Daten in Supabase (PostgreSQL
 | `20_tagessoll.js` | Tagessoll der Firma, von Admin und Büro festgelegt, gültig ab einem Monat |
 | `21_statuszeile.js` | Statuszeile unter dem Kopf in zwei Zeilen (Firma und Rolle, Hinweis) |
 | `22_kalk_gemeinsam.js` | Setzt `kalk_farbe.css` und `kalk_farbe.js` beim Öffnen in die Rechner-Seite ein (auch ohne Netz) |
+| `23_pdfjs.js` | Lädt pdf.js 6 (Modul) und öffnet PDFs: Offerte einfügen (Seiten als Bild), Merkblatt lesen (Farbprodukte) |
 | `station.html` | Badge-Station (Stempeln mit Chip, auch offline) |
 | `stempel.html` | Stempeln per Handy |
 | `kalk_*.html` | Kalkulator-Seiten, laufen im iframe, Kommunikation per `postMessage` |

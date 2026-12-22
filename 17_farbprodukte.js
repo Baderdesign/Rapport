@@ -231,11 +231,7 @@ function fpPdfWerte(text) {
 
 /* Text eines PDFs lesen (höchstens 8 Seiten); bei einem eingescannten PDF bleibt er leer */
 async function fpPdfText(file) {
-  await expLoad(PDFJS_URL, function () {
-    return window.pdfjsLib;
-  });
-  window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
-  const pdf = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
+  const pdf = await pdfOeffnen(file); /* pdf.js 6: 23_pdfjs.js */
   let text = "";
   for (let i = 1; i <= Math.min(pdf.numPages, 8); i++) {
     const tc = await (await pdf.getPage(i)).getTextContent();

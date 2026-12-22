@@ -1,5 +1,5 @@
 /* Service Worker: macht die App installierbar und startet sie auch ohne Netz. Liegt im selben Ordner wie index.html. */
-var CACHE = "wochenrapport-v3-376";
+var CACHE = "wochenrapport-v3-377";
 var MUST = [
   "index.html",
   "station.html",
@@ -27,6 +27,7 @@ var MUST = [
   "20_tagessoll.js",
   "21_statuszeile.js",
   "22_kalk_gemeinsam.js",
+  "23_pdfjs.js",
   "kalk_maler.html",
   "kalk_novacolor.html",
   "kalk_naturofloor.html",
@@ -52,8 +53,8 @@ var LIBS = [
   /* bei Bedarf geladen; beim Installieren mitgespeichert, fehlen sie, startet die App trotzdem */
   "lib/supabase-js-2.45.4/591.supabase.js",
   "lib/jszip-3.10.2/jszip.min.js",
-  "lib/pdfjs-3.11.174/pdf.min.js",
-  "lib/pdfjs-3.11.174/pdf.worker.min.js",
+  "lib/pdfjs-6.5.438/pdf.min.js",
+  "lib/pdfjs-6.5.438/pdf.worker.min.js",
   "lib/fonts/barlow-latin-400-normal.woff2",
   "lib/fonts/barlow-latin-500-normal.woff2",
   "lib/fonts/barlow-latin-600-normal.woff2",

@@ -2,12 +2,12 @@
 
 ## Heutiger Stand (v373, Dezember 2026)
 
-- 22 klassische Skripte (`01_…` bis `22_…`), von `index.html` in fester Reihenfolge geladen.
+- 23 klassische Skripte (`01_…` bis `23_…`), von `index.html` in fester Reihenfolge geladen.
   `19_feiertage_ch.js`, `20_tagessoll.js` und `21_statuszeile.js` kommen direkt nach `10_stunden.js`, weil
-  `13_regie_sicherung.js` beim Laden schon die Statuszeile und den Wochenrapport zeichnet; `15_…` bis `18_…`
-  und `22_…` kommen vor `14_start.js`. Die Skripte teilen sich einen globalen Bereich: Funktionen und oberste
-  Variablen einer Datei sind in allen anderen sichtbar. 927 Funktionen liegen so auf oberster Ebene
-  (insgesamt 2558 Funktionen, 28 665 Zeilen in den Teilen 01–22).
+  `13_regie_sicherung.js` beim Laden schon die Statuszeile und den Wochenrapport zeichnet; `15_…` bis `18_…`,
+  `22_…` und `23_…` kommen vor `14_start.js`. Die Skripte teilen sich einen globalen Bereich: Funktionen und
+  oberste Variablen einer Datei sind in allen anderen sichtbar. 930 Funktionen liegen so auf oberster Ebene
+  (insgesamt 2559 Funktionen, 28 694 Zeilen in den Teilen 01–23).
 - Keine Funktion ist länger als 150 Zeilen, keine Zeile länger als 120 Zeichen.
 - Zustand der App liegt in globalen Variablen (z. B. `state`, `user`, `sb`).
 - Seiten mit eigenem Skript: `station.html`, `stempel.html`, `kalk_*.html` (iframe, `postMessage`).

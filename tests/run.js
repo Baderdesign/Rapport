@@ -2,7 +2,7 @@
  * Start im Projektordner:  npm install  →  npx playwright install chromium  →  npm test
  * Jeder Test öffnet die App in einem frischen Browser mit Attrappen (siehe helfer.js). */
 "use strict";
-/* global isOwner, expLoad, PDFJS_URL, PDFJS_WORKER */ /* App-Namen, die in page.evaluate im Browser verwendet werden */
+/* global isOwner, expLoad */ /* App-Namen, die in page.evaluate im Browser verwendet werden */
 const { chromium } = require("playwright");
 const { startServer, neueSeite, pruefe, warte } = require("./helfer");
 
@@ -254,12 +254,9 @@ const TESTS = [
       await warte(page, 2500);
       const r = await page.evaluate(async () => {
         await expLoad("lib/jszip-3.10.2/jszip.min.js", () => window.JSZip);
-        await expLoad(PDFJS_URL, () => window.pdfjsLib);
-        window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
         const d = new window.jspdf.jsPDF();
         d.text("Test", 10, 10);
-        const pdf = await window.pdfjsLib.getDocument({ data: d.output("arraybuffer"), isEvalSupported: false })
-          .promise;
+        const pdf = await window.pdfOeffnen(d.output("blob")); /* pdf.js 6 (23_pdfjs.js) */
         const seiten = pdf.numPages;
         const fonts = [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family);
         return {
