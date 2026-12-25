@@ -168,9 +168,9 @@ function setOpenDay(di) {
   const sec = document.querySelectorAll(".day")[di];
   zeigen(sec, { block: "start", behavior: "smooth" });
 }
-function daySummary(rows, ds) {
+function daySummary(rows, ds, dt) {
   const ty = typOf(rows);
-  if (ty === FT_TYP) return ftSumme(rows); /* 18_feiertag_knopf.js */
+  if (ty === FT_TYP) return ftSumme(rows, dt); /* 18_feiertag_knopf.js */
   if (ty) return { t: ABS_T[ty], h: ty === "frei" ? hm(ds.tot) : ds.abs ? fmtAbs(ds.abs) + " Std." : "", leer: false };
   const names = [],
     hrs = [],
@@ -249,7 +249,7 @@ function renderAll() {
       typButtons(di, rows, addDays(mon, di)) +
       '<div class="daytotal" data-dt></div></div>' +
       (ftTag(rows) /* Feiertag markiert (18_feiertag_knopf.js) */
-        ? ftBox(rows)
+        ? ftBox(rows, addDays(mon, di))
         : absDay(rows)
           ? '<div class="absbox"><b>' +
             esc(ABS_T[rows[0].typ]) +
@@ -859,12 +859,13 @@ function recalc() {
     "<small>Std.Min</small></b></div>" +
     '<div><span class="lbl">Absenzen</span><b>' +
     (fmtAbs(t.abs) || "0") +
-    "<small>Std.</small></b></div>";
+    "<small>Std.</small></b></div>" +
+    ftWocheBox(state.days, state.week); /* Feiertag (18_feiertag_knopf.js) */
   const secs = document.querySelectorAll(".day");
   state.days.forEach(function (rows, di) {
     const ds = dayStats(rows, key(addDays(fromKey(state.week), di)));
     try {
-      const sm = daySummary(rows, ds),
+      const sm = daySummary(rows, ds, addDays(fromKey(state.week), di)),
         db = secs[di].querySelector(".dsum");
       db.className = "dsum" + (sm.leer ? " leer" : "");
       db.innerHTML =
@@ -890,7 +891,7 @@ function recalc() {
     } catch (e) {
       logFehler("03_darstellung_pdf recalc", e);
     }
-    if (ftTag(rows)) return ftTotal(secs[di]); /* 18_feiertag_knopf.js */
+    if (ftTag(rows)) return ftTotal(secs[di], addDays(fromKey(state.week), di)); /* 18_feiertag_knopf.js */
     if (absDay(rows)) {
       secs[di].querySelector("[data-dt]").innerHTML = ds.abs ? "Absenz <b>" + fmtAbs(ds.abs) + " Std.</b>" : "";
       return;
@@ -1257,7 +1258,8 @@ function buildPdf(st, prev) {
   pos.doc.rect(mx, pos.y, W + pos.KW, th);
   pos.rh = th;
   wochePdfTxt(pos, 0, pos.y, "Total", 8.5, true);
-  if (t.abs) wochePdfTxt(pos, 9, pos.y, fmtAbs(t.abs), 8, true, "c");
+  const tAbs = t.abs + ftWoche(pos.st.days, mon) / 60; /* mit Feiertag (18) */
+  if (tAbs) wochePdfTxt(pos, 9, pos.y, fmtAbs(tAbs), 8, true, "c");
   wochePdfKtxt(pos, pos.y, hm(t.tot), 8.5, true);
   let vy = pos.y + th + 12,
     spW = pos.st.sp && spMode() !== "keine" ? spWeekOf(pos.st.sp) : 0;
@@ -1344,7 +1346,7 @@ function wochePdfTag(pos, mx, mon, fri, lastDi, bottom, di) {
       y1 = pos.y + ry * pos.rh,
       y2 = y1 + pos.rh;
     if (e.nr) wochePdfTxt(pos, 1, y1, e.nr, 7.5, false, "c");
-    if (e.obj) wochePdfTxt(pos, 2, y1, e.obj, 7.5);
+    if (e.obj) wochePdfTxt(pos, 2, y1, ftTag(rows) ? ftText(e.obj) : e.obj, 7.5); /* ohne «bezahlt» (18) */
     if (e.obj2) wochePdfTxt(pos, 2, y2, e.obj2, 7.5);
     if (c.hasTime) {
       wochePdfTxt(
@@ -1370,6 +1372,7 @@ function wochePdfTag(pos, mx, mon, fri, lastDi, bottom, di) {
     if (c.hin) wochePdfTxt(pos, 6, y1, Math.round(c.hin), 7.5, false, "c");
     if (c.zur) wochePdfTxt(pos, 7, y1, Math.round(c.zur), 7.5, false, "c");
     if (c.abs) wochePdfTxt(pos, 9, y1, fmtAbs(c.abs), 7.5, false, "c");
+    if (!k && ftTag(rows)) wochePdfTxt(pos, 9, y1, fmtAbs(ftMin(addDays(mon, di)) / 60), 7.5, false, "c"); /* 18 */
     ry += wochePdfErows(e);
   });
   if (ds.reise)

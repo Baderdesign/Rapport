@@ -339,7 +339,7 @@ const TESTS = [
   ["Kanton pro Firma: Admin wählt, alle rechnen mit dem Kanton der Firma (SQL 11)", testKanton],
   ["Farbprodukte: Produkt wählen füllt Ergiebigkeit und Gebinde, eigene Werte kommen zurück (SQL 13)", testFarbWahl],
   ["Farbprodukte: Admin legt Produkt mit Merkblatt an, Werte aus dem PDF", testFarbNeu],
-  ["Feiertag-Knopf: nur am Feiertag, markiert den Tag ohne Stunden, zählt nicht doppelt", testFeiertagKnopf],
+  ["Feiertag-Knopf: nur am Feiertag, zeigt 8.00 Std., speichert keine Stunden, zählt nicht doppelt", testFeiertagKnopf],
   ["Feiertage aller Kantone: Sonderregeln, Regionen, halbe Tage, Registrierung", testFeiertageCH],
   ["Region und Tagessoll der Firma: Admin und Büro, gilt ab Monat, Kantonswechsel (SQL 14)", testFirmaTagessoll],
   ["Statuszeile: zwei Zeilen, nichts läuft am Handy über den Rand", testStatuszeile],
@@ -931,14 +931,60 @@ async function testFeiertagKnopf(s) {
     typ: window.state.days[4][0].typ,
     obj: window.state.days[4][0].obj,
     net: window.dayStats(window.state.days[4], "2026-12-25").tot,
-    box: (document.querySelectorAll(".day")[4].querySelector(".absbox b") || {}).textContent || "",
+    box: (document.querySelectorAll(".day")[4].querySelector(".absbox b") || {}).firstChild.textContent || "",
+    total: document.querySelectorAll(".day")[4].querySelector("[data-dt]").textContent,
+    woche: document.getElementById("summary").textContent,
+    info: document.querySelector(".ftinfo").hidden,
     an: document.querySelector('[data-t="feiertag"]').getAttribute("aria-pressed"),
     jahr: JSON.stringify(window.jahrCalc(2026).yr)
   }));
-  pruefe(r.typ === "feiertag" && r.obj === "Weihnachten (Feiertag, bezahlt)", "Markierung: " + JSON.stringify(r));
+  pruefe(r.typ === "feiertag" && r.obj === "Weihnachten (Feiertag)", "Markierung: " + JSON.stringify(r));
   pruefe(r.net === 0, "Tag trägt keine Stunden: " + r.net);
-  pruefe(r.box === "Weihnachten (Feiertag, bezahlt)" && r.an === "true", "Anzeige: " + r.box + " / " + r.an);
+  pruefe(r.box === "Weihnachten (Feiertag)" && r.an === "true", "Anzeige: " + r.box + " / " + r.an);
+  pruefe(
+    r.total === "Feiertag 8.00 Std." && /Feiertag\s*8\.00/.test(r.woche),
+    "8.00 Std.: " + r.total + " / " + r.woche
+  );
+  pruefe(r.info === true, "Erklärung zuerst versteckt");
+  await page.click("[data-fti]");
+  const info2 = await page.evaluate(() =>
+    [
+      document.querySelector(".ftinfo").hidden,
+      document.querySelector("[data-fti]").getAttribute("aria-expanded")
+    ].join()
+  );
+  pruefe(info2 === "false,true", "«i» zeigt die Erklärung: " + info2);
   pruefe(r.jahr === jahrVorher, "Jahreskonto unverändert: " + jahrVorher + " → " + r.jahr);
+  const p2 = await page.evaluate(() => {
+    const texte = [],
+      alt = window.jspdf.jsPDF;
+    window.jspdf.jsPDF = function () {
+      const d = alt.apply(this, arguments);
+      return new Proxy(d, {
+        get: (t, k) =>
+          k === "text"
+            ? function (x) {
+                texte.push(String(x));
+                return t.text.apply(t, arguments);
+              }
+            : t[k]
+      });
+    };
+    window.buildPdf();
+    window.jspdf.jsPDF = alt;
+    window.state.days[4][0].obj = "Weihnachten (Feiertag, bezahlt)"; /* gespeicherter Text von vor v379 */
+    window.renderAll();
+    localStorage.setItem("wr2:jahr:2026", JSON.stringify({ pct: "50" }));
+    return {
+      name: texte.includes("Weihnachten (Feiertag)"),
+      acht: texte.filter((x) => x === "8").length,
+      alt: document.querySelectorAll(".day")[4].querySelector(".absbox b").firstChild.textContent,
+      teilzeit: window.ftMin(new Date(2026, 11, 25))
+    };
+  });
+  pruefe(p2.name && p2.acht >= 2, "PDF: Name und 8 Std. (Tag und Total): " + JSON.stringify(p2));
+  pruefe(p2.alt === "Weihnachten (Feiertag)", "Alter Text ohne «bezahlt»: " + p2.alt);
+  pruefe(p2.teilzeit === 240, "50 %: 4.00 Std.: " + p2.teilzeit);
   await page.click('[data-t="feiertag"]');
   await warte(page, 500);
   const zur = await page.evaluate(() => window.state.days[4][0].typ || "");

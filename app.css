@@ -1444,6 +1444,24 @@ textarea.bulk {
   font-size: 1.5rem;
   line-height: 42px;
 }
+.absbox .fti {
+  width: 24px;
+  height: 24px;
+  margin-left: 8px;
+  padding: 0;
+  border: 1.5px solid var(--accent);
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font:
+    italic 700 14px/1 Georgia,
+    serif;
+  vertical-align: middle;
+  cursor: pointer;
+}
+.absbox .fti[aria-expanded="true"] {
+  background: var(--accent);
+}
 .absbox .f {
   display: flex;
   flex-direction: column;
