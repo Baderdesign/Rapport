@@ -945,6 +945,11 @@ async function testFeiertagKnopf(s) {
     r.total === "Feiertag 8.00 Std." && /Feiertag\s*8\.00/.test(r.woche),
     "8.00 Std.: " + r.total + " / " + r.woche
   );
+  const luecke = await page.evaluate(() => {
+    const su = document.getElementById("summary");
+    return su.clientWidth - su.querySelector(".ftw").offsetWidth;
+  });
+  pruefe(luecke === 0, "Feiertag über die ganze Breite, kein leeres Feld: " + luecke);
   pruefe(r.info === true, "Erklärung zuerst versteckt");
   await page.click("[data-fti]");
   const info2 = await page.evaluate(() =>

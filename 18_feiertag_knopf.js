@@ -120,7 +120,7 @@ function ftWoche(days, mon) {
 /* Kästchen «Feiertag» unter der Woche, nur wenn ein Tag markiert ist */
 function ftWocheBox(days, mon) {
   const m = ftWoche(days, mon);
-  return m ? '<div><span class="lbl">Feiertag</span><b>' + hm(m) + "<small>Std.</small></b></div>" : "";
+  return m ? '<div class="ftw"><span class="lbl">Feiertag</span><b>' + hm(m) + "<small>Std.</small></b></div>" : "";
 }
 
 /* Klick auf «Feiertag»: markieren oder wieder zurücksetzen */

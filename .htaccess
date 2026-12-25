@@ -12,3 +12,8 @@ RewriteRule (.*) https://rapport.baderdesign.ch/$1 [R=301,L]
 <IfModule mod_headers.c>
 Header set Cache-Control "max-age=600"
 </IfModule>
+
+# 3. Wie bisher bei GitHub: Dateityp für die Beschreibung der App (Startbildschirm).
+<IfModule mod_mime.c>
+AddType application/manifest+json .webmanifest
+</IfModule>

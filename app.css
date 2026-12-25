@@ -1946,6 +1946,16 @@ label.name input {
 .summary b small {
   font-size: 0.8rem;
 }
+.summary .ftw {
+  /* Feiertag: eine Zeile über die ganze Breite, 18_feiertag_knopf.js */
+  grid-column: 1 / -1;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.summary .ftw b {
+  font-size: 1.4rem;
+}
 /* Home v3 */
 .weeknav {
   grid-template-columns: 64px 1fr 1fr 64px;
