@@ -1,0 +1,14 @@
+# Rapport auf dem Webspace bei Infomaniak (Apache). GitHub Pages beachtet diese Datei nicht.
+
+# 1. Immer https: Der Browser hält Anmeldung und Einstellungen je Adresse getrennt,
+#    darum darf die App nur unter einer einzigen Adresse laufen.
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteCond %{HTTPS} off
+RewriteRule (.*) https://rapport.baderdesign.ch/$1 [R=301,L]
+</IfModule>
+
+# 2. Wie bisher bei GitHub: Der Browser darf Dateien zehn Minuten behalten, dann fragt er nach.
+<IfModule mod_headers.c>
+Header set Cache-Control "max-age=600"
+</IfModule>

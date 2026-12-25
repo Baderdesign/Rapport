@@ -1,0 +1,84 @@
+name: Zu Infomaniak kopieren
+
+# Kopiert die App nach jedem Hochladen auf den Webspace bei Infomaniak (rapport.baderdesign.ch).
+# Es wird nur dazugelegt oder Geändertes ersetzt. Gelöscht wird auf dem Webspace nie etwas.
+# Der Zugang steht unter Settings → Secrets and variables → Actions:
+#   INFOMANIAK_HOST, INFOMANIAK_BENUTZER, INFOMANIAK_PASSWORT
+# Fehlt einer davon, macht der Lauf nichts und endet ohne Fehler.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: infomaniak
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  kopieren:
+    runs-on: ubuntu-latest
+    env:
+      HOST: ${{ secrets.INFOMANIAK_HOST }}
+      BENUTZER: ${{ secrets.INFOMANIAK_BENUTZER }}
+      SSHPASS: ${{ secrets.INFOMANIAK_PASSWORT }}
+      ZIEL: sites/rapport.baderdesign.ch
+      ADRESSE: https://rapport.baderdesign.ch
+    steps:
+      - name: Ist der Zugang eingetragen?
+        id: zugang
+        run: |
+          if [ -z "$HOST" ] || [ -z "$BENUTZER" ] || [ -z "$SSHPASS" ]; then
+            echo "::notice::Der Zugang zu Infomaniak ist noch nicht eingetragen. Nichts kopiert."
+            echo "da=nein" >> "$GITHUB_OUTPUT"
+          else
+            echo "da=ja" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.zugang.outputs.da == 'ja'
+
+      - name: Werkzeug bereitstellen
+        if: steps.zugang.outputs.da == 'ja'
+        run: |
+          command -v sshpass >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q sshpass; }
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          ssh-keyscan -t ed25519,rsa "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          echo "Schlüssel des Servers:"
+          ssh-keygen -lf ~/.ssh/known_hosts | awk '{print $1, $2, $4}'
+
+      - name: Ordner auf dem Webspace prüfen
+        if: steps.zugang.outputs.da == 'ja'
+        run: |
+          sshpass -e ssh -o PubkeyAuthentication=no "$BENUTZER@$HOST" \
+            "test -d '$ZIEL' && echo 'Ordner ist da. Inhalt oberste Ebene:' && ls '$ZIEL' | head -n 20"
+
+      - name: Kopieren (ohne Löschen)
+        if: steps.zugang.outputs.da == 'ja'
+        run: |
+          # Zuerst alles ausser sw.js, ganz am Schluss sw.js: Erst dann holen die Geräte die neue Version.
+          # Technische Dateien (Tests, Beschreibung für Entwickler) kommen nicht auf den Webspace.
+          sshpass -e rsync -rlz --checksum --itemize-changes \
+            --exclude '.git/' --exclude '.github/' --exclude 'tests/' --exclude 'node_modules/' \
+            --exclude '/.gitignore' --exclude '/.prettierignore' --exclude '/.prettierrc.json' \
+            --exclude '/eslint.config.js' --exclude '/package.json' \
+            --exclude '/README.md' --exclude '/ARCHITEKTUR.md' --exclude '/sw.js' \
+            -e 'ssh -o PubkeyAuthentication=no' \
+            ./ "$BENUTZER@$HOST:$ZIEL/" > /tmp/kopiert.txt
+          sshpass -e rsync -lz --checksum --itemize-changes \
+            -e 'ssh -o PubkeyAuthentication=no' \
+            ./sw.js "$BENUTZER@$HOST:$ZIEL/" >> /tmp/kopiert.txt
+          echo "Neu oder geändert: $(grep -c '^<f' /tmp/kopiert.txt || true) Dateien"
+          head -n 30 /tmp/kopiert.txt
+
+      - name: Nachsehen, ob die Adresse dieselbe Seite zeigt
+        if: steps.zugang.outputs.da == 'ja'
+        run: |
+          for f in index.html sw.js; do
+            hier=$(sha256sum < "$f" | cut -c1-16)
+            dort=$(curl -fsSL "$ADRESSE/$f?t=$GITHUB_RUN_ID" | sha256sum | cut -c1-16)
+            echo "$f  hochgeladen $hier  bei $ADRESSE $dort"
+            test "$hier" = "$dort"
+          done
